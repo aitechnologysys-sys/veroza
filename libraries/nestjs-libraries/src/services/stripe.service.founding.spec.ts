@@ -351,3 +351,54 @@ describe('subscription deleted → seat released', () => {
     expect(foundingSeats.release).not.toHaveBeenCalledWith('sub_survivor');
   });
 });
+
+describe('a founding member changes plan', () => {
+  const existing = {
+    data: [{ id: 'sub_1', status: 'active', items: { data: [{ id: 'si_1', price: { unit_amount: 2320 } }] } }],
+  };
+
+  function member() {
+    const ctx = makeStripeService();
+    ctx.foundingSeats.isMember.mockResolvedValue(true);
+    ctx.subscriptionService.getSubscription.mockResolvedValue({ id: 'row_1' });
+    mockStripe.subscriptions.list.mockResolvedValue(existing);
+    return ctx;
+  }
+
+  it('gets the yearly founding discount when switching monthly → yearly', async () => {
+    const { service } = member();
+    stubCatalog('STANDARD', 'YEARLY');
+
+    await service.subscribe('ud', ORG.id, 'user_1', yearly, false);
+
+    expect(mockStripe.subscriptions.update.mock.calls[0][1].discounts).toEqual([{ coupon: 'founding_yearly' }]);
+  });
+
+  it('keeps the monthly founding discount on a tier change', async () => {
+    const { service } = member();
+    stubCatalog('PRO', 'MONTHLY');
+
+    await service.subscribe('ud', ORG.id, 'user_1', { billing: 'PRO', period: 'MONTHLY' } as any, false);
+
+    expect(mockStripe.subscriptions.update.mock.calls[0][1].discounts).toEqual([{ coupon: 'founding_monthly' }]);
+  });
+
+  it('previews the upgrade with the founding discount it will get', async () => {
+    const { service } = member();
+    stubCatalog('STANDARD', 'YEARLY');
+    mockStripe.invoices.createPreview.mockResolvedValue({ amount_due: 15290 });
+
+    await expect(service.prorate(ORG.id, yearly)).resolves.toEqual({ price: 152.9 });
+    expect(mockStripe.invoices.createPreview.mock.calls[0][0].discounts).toEqual([{ coupon: 'founding_yearly' }]);
+  });
+
+  it('changes nothing about discounts for a customer who is not a founding member', async () => {
+    const { service, foundingSeats } = member();
+    foundingSeats.isMember.mockResolvedValue(false);
+    stubCatalog('STANDARD', 'YEARLY');
+
+    await service.subscribe('ud', ORG.id, 'user_1', yearly, false);
+
+    expect(mockStripe.subscriptions.update.mock.calls[0][1]).not.toHaveProperty('discounts');
+  });
+});

@@ -74,6 +74,7 @@ export function stubCatalog(billing: string, period: 'MONTHLY' | 'YEARLY') {
     data: [
       {
         id: 'price_1',
+        nickname: billing + ' ' + period,
         unit_amount: amount,
         currency: 'usd',
         recurring: { interval: period === 'MONTHLY' ? 'month' : 'year' },

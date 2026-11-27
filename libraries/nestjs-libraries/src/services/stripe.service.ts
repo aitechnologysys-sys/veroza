@@ -725,6 +725,7 @@ export class StripeService extends PaymentProviderAbstract {
       const price = await stripe.invoices.createPreview({
         customer,
         subscription: existingSubscription?.id,
+        ...(await this.foundingDiscountsFor(organizationId, body.period)),
         subscription_details: {
           proration_behavior: 'always_invoice',
           items: [
@@ -1644,6 +1645,7 @@ export class StripeService extends PaymentProviderAbstract {
             quantity: 1,
           },
         ],
+        ...(await this.foundingDiscountsFor(organizationId, body.period)),
       });
 
       await this._billingEventsService.record({
@@ -2423,6 +2425,21 @@ export class StripeService extends PaymentProviderAbstract {
     } catch (err) {
       console.error(`founding_seat_${step}_failed`, err);
     }
+  }
+
+  /**
+   * A founding member who switches plan or period keeps their discount, at the
+   * rate of the period they switch to (20% monthly, 45% yearly).
+   */
+  private async foundingDiscountsFor(
+    organizationId: string,
+    period: 'MONTHLY' | 'YEARLY'
+  ): Promise<{ discounts?: { coupon: string }[] }> {
+    if (!(await this._foundingSeatService.isMember(organizationId))) {
+      return {};
+    }
+    const coupon = (await this.getFoundingCoupons())[period];
+    return coupon ? { discounts: [{ coupon: coupon.id }] } : {};
   }
 
   /** The founding discount this org gets at checkout for this period, if any. */

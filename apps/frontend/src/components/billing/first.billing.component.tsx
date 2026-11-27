@@ -27,6 +27,12 @@ import useCookie from 'react-use-cookie';
 import { LogoutComponent } from '@gitroom/frontend/components/layout/logout.component';
 import { DeveloperIconComponent } from '@gitroom/frontend/components/developer/developer.icon.component';
 import { InvoicesComponent } from '@gitroom/frontend/components/layout/invoices.component';
+import {
+  FoundingOfferBanner,
+  FoundingSeatsTaken,
+  type FoundingOffer,
+} from '@gitroom/frontend/components/billing/founding.offer.banner';
+import { useFoundingCheckout } from '@gitroom/frontend/components/billing/use.founding.checkout';
 
 const ModeComponent = dynamic(
   () => import('@gitroom/frontend/components/layout/mode.component'),
@@ -116,6 +122,14 @@ export const FirstBillingComponent = () => {
     () => Object.entries(pricing).filter(([key, value]) => key !== 'FREE'),
     []
   );
+
+  const founding: FoundingOffer | undefined = data?.founding;
+  const reloadCheckout = useCallback(
+    () => mutate(`/billing-${tier}-${period}`),
+    [tier, period]
+  );
+  const { seatsTaken, seatsLeft, seatsTotal, reserveSeat, priceFor } =
+    useFoundingCheckout(founding, reloadCheckout);
 
   const JoinOver = () => {
     return (
@@ -210,12 +224,23 @@ export const FirstBillingComponent = () => {
               )}
             </div>
           ) : !isLoading && data?.client_secret && stripe ? (
-            <EmbeddedBilling
-              stripe={stripe}
-              secret={data.client_secret}
-              showCoupon={period === 'MONTHLY'}
-              autoApplyCoupon={data.auto_apply_coupon}
-            />
+            <>
+              {seatsTaken && !founding && <FoundingSeatsTaken />}
+              {founding && (
+                <FoundingOfferBanner
+                  offer={founding}
+                  left={seatsLeft}
+                  total={seatsTotal}
+                />
+              )}
+              <EmbeddedBilling
+                stripe={stripe}
+                secret={data.client_secret}
+                showCoupon={period === 'MONTHLY' && !founding}
+                autoApplyCoupon={data.auto_apply_coupon}
+                beforeConfirm={reserveSeat}
+              />
+            </>
           ) : (
             <LoadingComponent />
           )}
@@ -276,12 +301,22 @@ export const FirstBillingComponent = () => {
                     <div className="text-[24px] mobile:text-[18px] font-[400]">
                       <span className="text-[44px] mobile:text-[30px] font-[600]">
                         $
-                        {
+                        {priceFor(
                           value[
                             period === 'MONTHLY' ? 'month_price' : 'year_price'
                           ]
-                        }
+                        )}
                       </span>{' '}
+                      {founding && (
+                        <span className="text-[16px] text-textItemBlur line-through">
+                          $
+                          {
+                            value[
+                              period === 'MONTHLY' ? 'month_price' : 'year_price'
+                            ]
+                          }
+                        </span>
+                      )}{' '}
                       {period === 'MONTHLY'
                         ? t('billing_per_month', '/ month')
                         : t('billing_per_year', '/ year')}

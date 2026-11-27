@@ -62,8 +62,13 @@ export const useFoundingCheckout = (
     }
   }, [onSeatsTaken]);
 
-  const priceFor = (full: number) =>
-    founding ? Math.round(full * (100 - founding.percent)) / 100 : full;
+  // "23.20", or "29" when there are no cents.
+  const priceFor = (full: number) => {
+    const price = founding
+      ? Math.round(full * (100 - founding.percent)) / 100
+      : full;
+    return Number.isInteger(price) ? String(price) : price.toFixed(2);
+  };
 
   return {
     seatsTaken,

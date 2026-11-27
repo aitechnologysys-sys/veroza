@@ -31,7 +31,7 @@ describe('useFoundingCheckout', () => {
     const { result } = renderHook(() => useFoundingCheckout(undefined, jest.fn()), { wrapper: fresh });
 
     expect(result.current.reserveSeat).toBeUndefined();
-    expect(result.current.priceFor(29)).toBe(29);
+    expect(result.current.priceFor(29)).toBe('29');
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
@@ -40,8 +40,8 @@ describe('useFoundingCheckout', () => {
     const monthlyHook = renderHook(() => useFoundingCheckout(monthly, jest.fn()), { wrapper: fresh });
     const yearlyHook = renderHook(() => useFoundingCheckout({ percent: 45, period: 'YEARLY' }, jest.fn()), { wrapper: fresh });
 
-    expect(monthlyHook.result.current.priceFor(29)).toBe(23.2);
-    expect(yearlyHook.result.current.priceFor(278)).toBe(152.9);
+    expect(monthlyHook.result.current.priceFor(29)).toBe('23.20');
+    expect(yearlyHook.result.current.priceFor(278)).toBe('152.90');
   });
 
   it('shows the live seat count while the offer is open', async () => {

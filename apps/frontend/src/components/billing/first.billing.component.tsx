@@ -33,6 +33,11 @@ import {
   type FoundingOffer,
 } from '@gitroom/frontend/components/billing/founding.offer.banner';
 import { useFoundingCheckout } from '@gitroom/frontend/components/billing/use.founding.checkout';
+import {
+  FoundingPill,
+  FoundingPriceLine,
+  PriceFigure,
+} from '@gitroom/frontend/components/billing/founding.price';
 
 const ModeComponent = dynamic(
   () => import('@gitroom/frontend/components/layout/mode.component'),
@@ -51,33 +56,6 @@ const EmbeddedBilling = dynamic(
   }
 );
 
-// The period toggle's discount pill while the founding offer is live.
-const FoundingPill: FC<{ percent: number }> = ({ percent }) => (
-  <span className="ms-[8px] rounded-[8px] bg-btnPrimary/[0.12] px-[6px] py-[1px] font-mono text-[11px] text-btnPrimary mobile:hidden">
-    −{percent}%
-  </span>
-);
-
-// "$23" large and ".20" small, so a founding price fits the card on one line;
-// a yearly founding price ("$152.90") steps down a size.
-const PriceFigure: FC<{ price: string }> = ({ price }) => {
-  const [whole, cents] = price.split('.');
-  return (
-    <span
-      className={clsx(
-        'font-[600]',
-        cents && whole.length > 2
-          ? 'text-[36px] mobile:text-[26px]'
-          : 'text-[44px] mobile:text-[30px]'
-      )}
-    >
-      ${whole}
-      {cents && (
-        <span className="text-[24px] mobile:text-[18px]">.{cents}</span>
-      )}
-    </span>
-  );
-};
 
 export const FirstBillingComponent = () => {
   const { stripeClient } = useVariables();
@@ -287,26 +265,34 @@ export const FirstBillingComponent = () => {
                   className={clsx(
                     'h-[32px] mobile:flex-1 rounded-[6px] text-[16px] px-[12px] flex justify-center items-center',
                     period === 'MONTHLY'
-                      ? 'bg-boxFocused text-textItemFocused'
+                      ? 'bg-boxFocused text-newTextColor'
                       : 'cursor-pointer'
                   )}
                   onClick={() => setPeriod('MONTHLY')}
                 >
                   {t('billing_monthly', 'Monthly')}
-                  {percents && <FoundingPill percent={percents.MONTHLY} />}
+                  {percents && (
+                    <FoundingPill
+                      percent={percents.MONTHLY}
+                      active={period === 'MONTHLY'}
+                    />
+                  )}
                 </div>
                 <div
                   className={clsx(
                     'gap-[10px] h-[32px] mobile:flex-1 rounded-[6px] text-[16px] px-[12px] flex justify-center items-center',
                     period === 'YEARLY'
-                      ? 'bg-boxFocused text-textItemFocused'
+                      ? 'bg-boxFocused text-newTextColor'
                       : 'cursor-pointer'
                   )}
                   onClick={() => setPeriod('YEARLY')}
                 >
                   <div>{t('billing_yearly', 'Yearly')}</div>
                   {percents ? (
-                    <FoundingPill percent={percents.YEARLY} />
+                    <FoundingPill
+                      percent={percents.YEARLY}
+                      active={period === 'YEARLY'}
+                    />
                   ) : (
                     <div className="bg-[#AA0FA4] text-[white] px-[8px] rounded-[4px] mobile:hidden">
                       {t('billing_20_percent_off', '20% Off')}
@@ -315,19 +301,19 @@ export const FirstBillingComponent = () => {
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-[8px] mobile:!grid-cols-2 tablet:grid-cols-4">
+            <div className="grid grid-cols-2 gap-[16px] mobile:!grid-cols-2 mobile:gap-[8px] tablet:grid-cols-4">
               {price.map(
                 ([key, value]) => (
                   <div
                     onClick={() => setTier(key)}
                     key={key}
                     className={clsx(
-                      'cursor-pointer select-none w-[266px] tablet:w-full p-[24px] tablet:p-[15px] rounded-[20px] flex flex-col',
+                      'cursor-pointer select-none w-full p-[24px] tablet:p-[15px] rounded-[20px] flex flex-col',
                       founding
                         ? 'min-h-[138px] tablet:min-h-[124px]'
                         : 'h-[138px] tablet:h-[124px]',
                       key === tier
-                        ? 'border-[1.5px] border-[#618DFF]'
+                        ? 'border-[1.5px] border-btnPrimary'
                         : 'border-[1.5px] border-newColColor'
                     )}
                   >
@@ -342,24 +328,22 @@ export const FirstBillingComponent = () => {
                           ]
                         )}
                       />{' '}
-                      {period === 'MONTHLY'
-                        ? t('billing_per_month', '/ month')
-                        : t('billing_per_year', '/ year')}
+                      <span className="text-[15px] text-newTextColor/70">
+                        {period === 'MONTHLY'
+                          ? t('billing_per_month', '/ month')
+                          : t('billing_per_year', '/ year')}
+                      </span>
                     </div>
                     {founding && (
-                      <div className="mt-[4px] flex items-center gap-[8px] font-mono text-[11px] tabular-nums">
-                        <span className="text-newTextColor/70 line-through">
-                          $
-                          {
+                      <div className="mt-[4px]">
+                        <FoundingPriceLine
+                          regular={
                             value[
                               period === 'MONTHLY' ? 'month_price' : 'year_price'
                             ]
                           }
-                        </span>
-                        <span className="uppercase tracking-[0.08em] text-btnPrimary">
-                          {t('billing_founding_label', 'Founding')} −
-                          {founding.percent}%
-                        </span>
+                          percent={founding.percent}
+                        />
                       </div>
                     )}
                   </div>

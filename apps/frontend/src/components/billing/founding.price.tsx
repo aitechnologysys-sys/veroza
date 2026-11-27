@@ -1,0 +1,78 @@
+'use client';
+
+import { FC } from 'react';
+import clsx from 'clsx';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+
+/** "23.20", or "29" when there are no cents. */
+export const foundingPrice = (full: number, percent?: number | null) => {
+  const price = percent ? Math.round(full * (100 - percent)) / 100 : full;
+  return Number.isInteger(price) ? String(price) : price.toFixed(2);
+};
+
+// "$23" large and ".20" small, so a founding price fits the card on one line;
+// a yearly founding price ("$152.90") steps down a size.
+export const PriceFigure: FC<{ price: string }> = ({ price }) => {
+  const [whole, cents] = price.split('.');
+  return (
+    <span
+      className={clsx(
+        'font-[600]',
+        cents && whole.length > 2
+          ? 'text-[36px] mobile:text-[26px]'
+          : 'text-[44px] mobile:text-[30px]'
+      )}
+    >
+      ${whole}
+      {cents && (
+        <span className="text-[24px] mobile:text-[18px]">.{cents}</span>
+      )}
+    </span>
+  );
+};
+
+// The period toggle's discount pill while founding pricing applies;
+// Ember only on the selected period.
+export const FoundingPill: FC<{ percent: number; active: boolean }> = ({
+  percent,
+  active,
+}) => (
+  <span
+    className={clsx(
+      'ms-[8px] rounded-[8px] px-[6px] py-[1px] font-mono text-[12px] tabular-nums mobile:hidden',
+      active ? 'bg-accentSoft text-accentText' : 'text-newTextColor/60'
+    )}
+  >
+    −{percent}%
+  </span>
+);
+
+/** The struck regular price and the founding tag under a founding price. */
+export const FoundingPriceLine: FC<{
+  regular: number;
+  percent: number;
+  /** On the Ember gradient of the current plan card. */
+  inverted?: boolean;
+}> = ({ regular, percent, inverted }) => {
+  const t = useT();
+  return (
+    <div className="flex items-center gap-[8px] font-mono text-[12px] tabular-nums">
+      <span
+        className={clsx(
+          'line-through',
+          inverted ? 'text-white/75' : 'text-newTextColor/70'
+        )}
+      >
+        ${regular}
+      </span>
+      <span
+        className={clsx(
+          'uppercase tracking-[0.08em]',
+          inverted ? 'text-white' : 'text-accentText'
+        )}
+      >
+        {t('billing_founding_label', 'Founding')} −{percent}%
+      </span>
+    </div>
+  );
+};

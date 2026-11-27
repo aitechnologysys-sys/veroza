@@ -1,8 +1,8 @@
 /**
  * @jest-environment @happy-dom/jest-environment
  */
-import { createElement, type ReactNode } from 'react';
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { createElement, type ReactElement, type ReactNode } from 'react';
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
 const mockFetch = jest.fn();
@@ -10,14 +10,21 @@ jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({ useFetch: () => mockFe
 jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string) => fallback,
 }));
+const mockCloseCurrent = jest.fn();
+jest.mock('@gitroom/frontend/components/layout/new-modal', () => ({
+  useModals: () => ({ closeCurrent: mockCloseCurrent }),
+}));
+jest.mock('@gitroom/react/form/button', () => ({
+  Button: ({ children, secondary, ...props }: any) => <button {...props}>{children}</button>,
+}));
 
 import {
   FoundingMemberCard,
-  foundingCancelWarning,
+  confirmFoundingCancel,
   useFoundingMembership,
 } from '@gitroom/frontend/components/billing/founding.member';
 
-const t = (_key: string, fallback: string) => fallback;
+const MEMBER = { member: true, period: 'YEARLY' as const, percent: 45, percents: { MONTHLY: 20, YEARLY: 45 } };
 
 describe('FoundingMemberCard', () => {
   it('shows a founding member their locked discount', () => {
@@ -40,16 +47,42 @@ describe('FoundingMemberCard', () => {
   });
 });
 
-describe('foundingCancelWarning', () => {
-  it('warns a founding member that the price ends for good', () => {
-    expect(foundingCancelWarning(t, { member: true, period: 'MONTHLY', percent: 20 })).toContain(
-      "it won't come back if you subscribe again"
-    );
+describe('confirmFoundingCancel', () => {
+  const open = (notes: string[] = []) => {
+    let modal: { title: string; onClose: () => void; children: ReactElement } | undefined;
+    const answer = confirmFoundingCancel((params: any) => (modal = params), 'Cancel subscription', MEMBER, notes);
+    render(modal!.children);
+    return { answer, modal: modal! };
+  };
+
+  beforeEach(() => mockCloseCurrent.mockClear());
+
+  it('warns that the founding price ends for good, with keeping it as the main action', async () => {
+    const { answer, modal } = open(['Your team members will be disabled']);
+
+    expect(modal.title).toBe('Cancel subscription');
+    expect(screen.getByRole('alert').textContent).toContain('Founding member · 45% off yearly');
+    expect(screen.getByRole('alert').textContent).toContain("it won't come back if you subscribe again");
+    expect(screen.getByText('Your team members will be disabled')).toBeTruthy();
+    const [keep, cancel] = screen.getAllByRole('button');
+    expect(keep.textContent).toBe('Keep my founding price');
+    expect(cancel.textContent).toBe('Cancel anyway');
+
+    fireEvent.click(keep);
+    await expect(answer).resolves.toBe(false);
+    expect(mockCloseCurrent).toHaveBeenCalled();
   });
 
-  it('adds nothing for everyone else', () => {
-    expect(foundingCancelWarning(t, { member: false })).toBe('');
-    expect(foundingCancelWarning(t, undefined)).toBe('');
+  it('cancels only on "Cancel anyway"', async () => {
+    const { answer } = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel anyway' }));
+    await expect(answer).resolves.toBe(true);
+  });
+
+  it('keeps the subscription when the dialog is closed', async () => {
+    const { answer, modal } = open();
+    modal.onClose();
+    await expect(answer).resolves.toBe(false);
   });
 });
 

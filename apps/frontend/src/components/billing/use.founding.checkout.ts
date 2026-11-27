@@ -6,6 +6,7 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import type { FoundingOffer } from '@gitroom/frontend/components/billing/founding.offer.banner';
+import { foundingPrice } from '@gitroom/frontend/components/billing/founding.price';
 
 export interface FoundingSeats {
   total: number;
@@ -63,13 +64,7 @@ export const useFoundingCheckout = (
     }
   }, [onSeatsTaken]);
 
-  // "23.20", or "29" when there are no cents.
-  const priceFor = (full: number) => {
-    const price = founding
-      ? Math.round(full * (100 - founding.percent)) / 100
-      : full;
-    return Number.isInteger(price) ? String(price) : price.toFixed(2);
-  };
+  const priceFor = (full: number) => foundingPrice(full, founding?.percent);
 
   return {
     seatsTaken,

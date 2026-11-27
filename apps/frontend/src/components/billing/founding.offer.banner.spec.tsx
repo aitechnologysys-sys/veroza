@@ -16,7 +16,7 @@ describe('FoundingOfferBanner', () => {
     expect(screen.getByRole('region', { name: 'Founding offer' })).toBeTruthy();
     expect(screen.getByText('45%')).toBeTruthy();
     expect(screen.getByText('45% off yearly')).toBeTruthy();
-    expect(screen.getByText('63 of 100 left')).toBeTruthy();
+    expect(screen.getByText('63 of 100 seats left')).toBeTruthy();
     expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('37');
   });
 

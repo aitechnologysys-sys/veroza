@@ -8,6 +8,10 @@ export interface FoundingOffer {
   period: 'MONTHLY' | 'YEARLY';
 }
 
+// Any claimed seat stays visible, even 1 of 100.
+const meterWidth = (claimed: number, total: number) =>
+  claimed > 0 ? `max(8px, ${(claimed / total) * 100}%)` : '0%';
+
 /** Founding offer on the paywall (design B: one big number). */
 export const FoundingOfferBanner: FC<{
   offer: FoundingOffer;
@@ -19,13 +23,13 @@ export const FoundingOfferBanner: FC<{
     <div
       role="region"
       aria-label={t('billing_founding_region', 'Founding offer')}
-      className="mb-[24px] flex items-center gap-[20px] rounded-[16px] border border-newColColor bg-boxFocused px-[22px] py-[18px] mobile:flex-col mobile:items-start mobile:gap-[10px]"
+      className="mb-[24px] flex items-center gap-[20px] rounded-[16px] border border-cardAccentBorder bg-accentSoft px-[22px] py-[18px] mobile:flex-col mobile:items-start mobile:gap-[10px]"
     >
-      <div className="w-[104px] shrink-0 font-serif text-[44px] font-[500] leading-none tabular-nums text-btnPrimary mobile:w-auto">
+      <div className="w-[104px] shrink-0 font-serif text-[44px] font-[500] leading-none tabular-nums text-accentText mobile:w-auto">
         {offer.percent}%
       </div>
       <div className="flex-1 text-[14px] leading-[1.5]">
-        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-btnPrimary">
+        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-accentText">
           {t('billing_founding_eyebrow', 'Founding 100')}
         </div>
         <div className="mt-[2px]">
@@ -53,12 +57,12 @@ export const FoundingOfferBanner: FC<{
             >
               <div
                 className="h-full rounded-full bg-btnPrimary"
-                style={{ width: `${((total - left) / total) * 100}%` }}
+                style={{ width: meterWidth(total - left, total) }}
               />
             </div>
             <div className="mt-[6px] font-mono text-[12px] tabular-nums text-newTextColor/80">
               {left} {t('billing_founding_of', 'of')} {total}{' '}
-              {t('billing_founding_left_short', 'left')}
+              {t('billing_founding_seats_left', 'seats left')}
             </div>
           </div>
         )}

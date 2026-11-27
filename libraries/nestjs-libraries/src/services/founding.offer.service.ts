@@ -56,7 +56,12 @@ export class FoundingOfferService {
     }
     const subscription = await this._subscriptionService.getSubscription(organizationId);
     const period = subscription?.period ?? null;
-    const coupon = period ? (await this._stripeService.getFoundingCoupons())[period] : undefined;
-    return { member: true as const, period, percent: coupon?.percent ?? null };
+    const coupons = await this._stripeService.getFoundingCoupons();
+    // Both periods: a member who switches keeps founding pricing (the coupon is swapped).
+    const percents =
+      coupons.MONTHLY && coupons.YEARLY
+        ? { MONTHLY: coupons.MONTHLY.percent, YEARLY: coupons.YEARLY.percent }
+        : null;
+    return { member: true as const, period, percent: period ? coupons[period]?.percent ?? null : null, percents };
   }
 }

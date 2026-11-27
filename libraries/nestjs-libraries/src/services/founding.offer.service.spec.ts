@@ -79,18 +79,41 @@ describe('membership', () => {
     await expect(makeService().service.membership('org_1')).resolves.toEqual({ member: false });
   });
 
-  it('gives a member the percent of their current period', async () => {
+  it('gives a member the percent of their current period and of both periods', async () => {
     const { service, seats } = makeService();
     seats.isMember.mockResolvedValue(true);
 
-    await expect(service.membership('org_1')).resolves.toEqual({ member: true, period: 'YEARLY', percent: 45 });
+    await expect(service.membership('org_1')).resolves.toEqual({
+      member: true,
+      period: 'YEARLY',
+      percent: 45,
+      percents: { MONTHLY: 20, YEARLY: 45 },
+    });
   });
 
-  it('still says "member" when the coupon or subscription row is missing', async () => {
+  it('still says "member" when the subscription row is missing', async () => {
     const { service, seats, subscriptions } = makeService();
     seats.isMember.mockResolvedValue(true);
     subscriptions.getSubscription.mockResolvedValue(null);
 
-    await expect(service.membership('org_1')).resolves.toEqual({ member: true, period: null, percent: null });
+    await expect(service.membership('org_1')).resolves.toEqual({
+      member: true,
+      period: null,
+      percent: null,
+      percents: { MONTHLY: 20, YEARLY: 45 },
+    });
+  });
+
+  it('gives no prices when a founding coupon is missing', async () => {
+    const { service, seats, stripe } = makeService();
+    seats.isMember.mockResolvedValue(true);
+    stripe.getFoundingCoupons.mockResolvedValue({ YEARLY: COUPONS.YEARLY });
+
+    await expect(service.membership('org_1')).resolves.toEqual({
+      member: true,
+      period: 'YEARLY',
+      percent: 45,
+      percents: null,
+    });
   });
 });

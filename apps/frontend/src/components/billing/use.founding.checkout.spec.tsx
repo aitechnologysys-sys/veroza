@@ -87,6 +87,21 @@ describe('useFoundingCheckout', () => {
     expect(result.current.seatsTaken).toBe(true);
   });
 
+  it('reloads the checkout without the "seats taken" message when the org is not eligible', async () => {
+    mockFetch.mockImplementation(async (url: string) =>
+      url === '/billing/founding/reserve' ? json({ result: 'ineligible' }) : json({ total: 100, left: 63, state: 'open' })
+    );
+    const onTaken = jest.fn();
+    const { result } = renderHook(() => useFoundingCheckout(monthly, onTaken), { wrapper: fresh });
+
+    await act(async () => {
+      await result.current.reserveSeat!();
+    });
+
+    expect(onTaken).toHaveBeenCalled();
+    expect(result.current.seatsTaken).toBe(false);
+  });
+
   it('stops the payment and asks to retry when the reservation call fails', async () => {
     mockFetch.mockImplementation(async (url: string) =>
       url === '/billing/founding/reserve' ? json({}, false) : json({ total: 100, left: 63, state: 'open' })

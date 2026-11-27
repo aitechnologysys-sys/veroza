@@ -96,15 +96,41 @@ describe('embedded checkout with the founding offer', () => {
     expect(mockStripe.coupons.list).toHaveBeenCalledTimes(1);
   });
 
-  it('treats a failed coupon lookup as "no founding coupons" and tries again next time', async () => {
-    const { service } = makeStripeService();
-    mockStripe.coupons.list.mockReturnValueOnce({
-      autoPagingToArray: jest.fn().mockRejectedValue(new Error('stripe down')),
-    });
-    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  describe('when Stripe fails', () => {
+    const down = () =>
+      mockStripe.coupons.list.mockReturnValueOnce({
+        autoPagingToArray: jest.fn().mockRejectedValue(new Error('stripe down')),
+      });
+    let now: jest.SpyInstance;
 
-    await expect(service.getFoundingCoupons()).resolves.toEqual({});
-    await expect(service.getFoundingCoupons()).resolves.toHaveProperty('MONTHLY');
+    beforeEach(() => {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000_000);
+    });
+    afterEach(() => now.mockRestore());
+
+    it('keeps offering the coupons it saw last', async () => {
+      const { service } = makeStripeService();
+      await service.getFoundingCoupons();
+
+      now.mockReturnValue(1_000_000_000 + 6 * 60_000);
+      down();
+
+      await expect(service.getFoundingCoupons()).resolves.toHaveProperty('MONTHLY');
+    });
+
+    it('asks Stripe again only after 30 seconds', async () => {
+      const { service } = makeStripeService();
+      down();
+
+      await expect(service.getFoundingCoupons()).resolves.toEqual({});
+      now.mockReturnValue(1_000_000_000 + 29_000);
+      await expect(service.getFoundingCoupons()).resolves.toEqual({});
+      expect(mockStripe.coupons.list).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(1_000_000_000 + 31_000);
+      await expect(service.getFoundingCoupons()).resolves.toHaveProperty('MONTHLY');
+    });
   });
 });
 

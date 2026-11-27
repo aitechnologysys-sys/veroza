@@ -47,7 +47,7 @@ export const useFoundingCheckout = (
       if (result === 'reserved') {
         return true;
       }
-      setSeatsTaken(true);
+      setSeatsTaken(result === 'full' || result === 'closed');
       onSeatsTaken();
       return false;
     } catch (err) {

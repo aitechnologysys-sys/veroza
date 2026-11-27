@@ -2375,7 +2375,14 @@ export class StripeService extends PaymentProviderAbstract {
       }
     } catch (err) {
       console.error('founding_coupons_lookup_failed', err);
-      return value;
+      // Keep the last coupons we saw, and ask Stripe again in 30 seconds
+      // rather than on every request.
+      const last = cached?.value ?? {};
+      StripeService.foundingCoupons = {
+        value: last,
+        at: Date.now() - FOUNDING_COUPONS_CACHE_MS + 30_000,
+      };
+      return last;
     }
     StripeService.foundingCoupons = { value, at: Date.now() };
     return value;

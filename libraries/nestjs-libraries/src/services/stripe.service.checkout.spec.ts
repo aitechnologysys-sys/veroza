@@ -1,79 +1,18 @@
 // Behaviour of checkout and the subscription webhooks that the founding offer
-// must not change for customers who don't get it.
-const mockStripe = {
-  customers: { create: jest.fn(), update: jest.fn() },
-  products: { list: jest.fn(), create: jest.fn() },
-  prices: { list: jest.fn(), create: jest.fn() },
-  promotionCodes: { list: jest.fn() },
-  coupons: { list: jest.fn() },
-  checkout: { sessions: { create: jest.fn() } },
-  subscriptions: { list: jest.fn(), retrieve: jest.fn(), update: jest.fn() },
-  invoices: { list: jest.fn() },
-  billingPortal: {
-    sessions: { create: jest.fn() },
-    configurations: { list: jest.fn(), create: jest.fn(), update: jest.fn() },
-  },
-};
-jest.mock('stripe', () => jest.fn().mockImplementation(() => mockStripe));
+// must not change for customers who don't get it (no founding coupons here).
+jest.mock('stripe', () =>
+  jest.requireActual('./stripe.service.spec-helpers').stripeModuleMock()
+);
 
-import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
-import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
+import {
+  ORG,
+  makeStripeService as makeService,
+  mockStripe,
+  resetStripeMocks,
+  stubCatalog,
+} from './stripe.service.spec-helpers';
 
-const ORG = { id: 'org_1', name: 'Acme', paymentId: 'cus_1' } as any;
-
-function makeService() {
-  const subscriptionService = {
-    getSubscription: jest.fn().mockResolvedValue(null),
-    setSubscriptionStatus: jest.fn(),
-    deleteSubscription: jest.fn(),
-    createOrUpdateSubscription: jest.fn(),
-    updateCustomerId: jest.fn(),
-  };
-  const organizationService = {
-    getOrgById: jest.fn().mockResolvedValue(ORG),
-    getOrgByCustomerId: jest.fn().mockResolvedValue(ORG),
-  };
-  const userService = {
-    getUserById: jest.fn().mockResolvedValue({ email: 'dana@example.com' }),
-  };
-  const billingEvents = { record: jest.fn() };
-  const service = new StripeService(
-    subscriptionService as any,
-    organizationService as any,
-    userService as any,
-    {} as any,
-    billingEvents as any,
-    {} as any
-  );
-  return { service, subscriptionService, billingEvents };
-}
-
-function stubCatalog(billing: 'STANDARD' | 'PRO', period: 'MONTHLY' | 'YEARLY') {
-  const amount =
-    (period === 'MONTHLY' ? pricing[billing].month_price : pricing[billing].year_price) * 100;
-  mockStripe.products.list.mockResolvedValue({ data: [{ id: 'prod_1', name: billing }] });
-  mockStripe.prices.list.mockResolvedValue({
-    data: [
-      {
-        id: 'price_1',
-        unit_amount: amount,
-        currency: 'usd',
-        recurring: { interval: period === 'MONTHLY' ? 'month' : 'year' },
-      },
-    ],
-  });
-}
-
-beforeEach(() => {
-  jest.clearAllMocks();
-  mockStripe.subscriptions.list.mockResolvedValue({ data: [] });
-  mockStripe.checkout.sessions.create.mockResolvedValue({ client_secret: 'cs_secret', url: 'https://stripe.test/c' });
-  mockStripe.promotionCodes.list.mockResolvedValue({ data: [] });
-  mockStripe.invoices.list.mockResolvedValue({ data: [] });
-  mockStripe.billingPortal.configurations.list.mockResolvedValue({ data: [] });
-  mockStripe.billingPortal.configurations.create.mockResolvedValue({ id: 'bpc_1' });
-  mockStripe.billingPortal.sessions.create.mockResolvedValue({ url: 'https://stripe.test/portal' });
-});
+beforeEach(resetStripeMocks);
 
 describe('embedded checkout (paywall)', () => {
   it('lets monthly customers type a promo code and looks up auto-apply codes', async () => {

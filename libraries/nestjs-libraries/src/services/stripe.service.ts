@@ -21,6 +21,7 @@ import {
   PaymentProviderAbstract,
 } from '@gitroom/nestjs-libraries/services/payment/payment.provider.interface';
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
+import { FoundingSeatService } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.service';
 
 // Pinned explicitly rather than inheriting whatever the installed stripe-node
 // happens to pin. The Stripe webhook endpoint must be configured with this same
@@ -62,6 +63,28 @@ const toSubscriptionStatus = (
   subscription: Pick<Stripe.Subscription, 'status'>
 ): SubscriptionStatus => stripeStatusMap[subscription.status] || 'ACTIVE';
 
+// Another live subscription of the same customer came first: this one is the
+// duplicate that createSubscription cancels.
+const isLaterDuplicate = (
+  live: Pick<Stripe.Subscription, 'id' | 'created'>[],
+  subscription: Pick<Stripe.Subscription, 'id' | 'created'>
+) =>
+  live.some(
+    (f) =>
+      f.id !== subscription.id &&
+      (f.created < subscription.created ||
+        (f.created === subscription.created && f.id < subscription.id))
+  );
+
+export interface FoundingCoupon {
+  id: string;
+  percent: number;
+}
+type FoundingCoupons = Partial<Record<'MONTHLY' | 'YEARLY', FoundingCoupon>>;
+const FOUNDING_COUPONS_CACHE_MS = 5 * 60_000;
+// Stripe's minimum is 30 minutes; the seat reservation outlives it.
+const FOUNDING_HOSTED_SESSION_SECONDS = 31 * 60;
+
 @PaymentProvider({ provider: STRIPE_PROVIDER })
 export class StripeService extends PaymentProviderAbstract {
   platform: PaymentPlatform = 'web';
@@ -72,7 +95,8 @@ export class StripeService extends PaymentProviderAbstract {
     private _userService: UsersService,
     private _trackService: TrackService,
     private _billingEventsService: BillingEventsService,
-    private _notificationService: NotificationService
+    private _notificationService: NotificationService,
+    private _foundingSeatService: FoundingSeatService
   ) {
     super();
   }
@@ -237,13 +261,7 @@ export class StripeService extends PaymentProviderAbstract {
     const liveSubscriptions = await this.getLiveSubscriptions(
       event.data.object.customer as string
     );
-    const isDuplicate = liveSubscriptions.some(
-      (f) =>
-        f.id !== event.data.object.id &&
-        (f.created < event.data.object.created ||
-          (f.created === event.data.object.created &&
-            f.id < event.data.object.id))
-    );
+    const isDuplicate = isLaterDuplicate(liveSubscriptions, event.data.object);
     if (isDuplicate) {
       if (liveSubscriptions.some((f) => f.id === event.data.object.id)) {
         await stripe.subscriptions.cancel(event.data.object.id);
@@ -273,6 +291,21 @@ export class StripeService extends PaymentProviderAbstract {
     } catch (err) {
       return { ok: false };
     }
+
+    await this.foundingSeatStep('hold', async () => {
+      if (!(await this.carriesFoundingCoupon(event.data.object))) {
+        return;
+      }
+      const organizationId = await this.orgIdByCustomer(
+        event.data.object.customer as string
+      );
+      if (organizationId) {
+        await this._foundingSeatService.hold(
+          organizationId,
+          event.data.object.id
+        );
+      }
+    });
 
     await this.record(event.data.object.customer as string, {
       type: 'SUBSCRIPTION_CREATED',
@@ -354,6 +387,10 @@ export class StripeService extends PaymentProviderAbstract {
 
   async deleteSubscription(event: Stripe.CustomerSubscriptionDeletedEvent) {
     const customer = event.data.object.customer as string;
+
+    await this.foundingSeatStep('release', () =>
+      this._foundingSeatService.release(event.data.object.id)
+    );
 
     await this.record(customer, {
       type: 'SUBSCRIPTION_DELETED',
@@ -1055,7 +1092,8 @@ export class StripeService extends PaymentProviderAbstract {
     body: BillingSubscribeDto,
     price: string,
     userId: string,
-    allowTrial: boolean
+    allowTrial: boolean,
+    founding: FoundingCoupon | null
   ) {
     const user = await this._userService.getUserById(userId);
 
@@ -1076,9 +1114,10 @@ export class StripeService extends PaymentProviderAbstract {
       });
     } catch (err) {}
 
-    // Check for auto-apply promotion code (only for monthly plans)
+    // Check for auto-apply promotion code (only for monthly plans, and never
+    // on top of the founding discount)
     let autoApplyPromoCode: string | null = null;
-    if (body.period === 'MONTHLY') {
+    if (!founding && body.period === 'MONTHLY') {
       autoApplyPromoCode = await this.findAutoApplyPromotionCode();
     }
 
@@ -1108,7 +1147,10 @@ export class StripeService extends PaymentProviderAbstract {
             },
           }
         : {}),
-      allow_promotion_codes: body.period === 'MONTHLY',
+      // Stripe rejects a session that has both.
+      ...(founding
+        ? { discounts: [{ coupon: founding.id }] }
+        : { allow_promotion_codes: body.period === 'MONTHLY' }),
       line_items: [
         {
           price,
@@ -1121,6 +1163,9 @@ export class StripeService extends PaymentProviderAbstract {
     return {
       client_secret,
       ...(autoApplyPromoCode ? { auto_apply_coupon: autoApplyPromoCode } : {}),
+      ...(founding
+        ? { founding: { percent: founding.percent, period: body.period } }
+        : {}),
     };
   }
 
@@ -1131,7 +1176,8 @@ export class StripeService extends PaymentProviderAbstract {
     body: BillingSubscribeDto,
     price: string,
     userId: string,
-    allowTrial: boolean
+    allowTrial: boolean,
+    founding: FoundingCoupon | null
   ) {
     const isUtm = body.utm ? `&utm_source=${body.utm}` : '';
 
@@ -1161,7 +1207,13 @@ export class StripeService extends PaymentProviderAbstract {
           ud,
         },
       },
-      allow_promotion_codes: body.period === 'MONTHLY',
+      ...(founding
+        ? {
+            discounts: [{ coupon: founding.id }],
+            expires_at:
+              Math.floor(Date.now() / 1000) + FOUNDING_HOSTED_SESSION_SECONDS,
+          }
+        : { allow_promotion_codes: body.period === 'MONTHLY' }),
       line_items: [
         {
           price,
@@ -1470,7 +1522,8 @@ export class StripeService extends PaymentProviderAbstract {
       body,
       findPrice!.id,
       userId,
-      allowTrial
+      allowTrial,
+      await this.foundingOfferFor(organizationId, body.period)
     );
   }
 
@@ -1533,6 +1586,10 @@ export class StripeService extends PaymentProviderAbstract {
       await this._subscriptionService.getSubscription(organizationId);
 
     if (!getCurrentSubscriptions) {
+      const founding = await this.foundingOfferFor(organizationId, body.period);
+      const seat = founding
+        ? await this._foundingSeatService.reserve(organizationId)
+        : null;
       return this.createCheckoutSession(
         uniqueId,
         id,
@@ -1540,7 +1597,8 @@ export class StripeService extends PaymentProviderAbstract {
         body,
         findPrice!.id,
         userId,
-        allowTrial
+        allowTrial,
+        seat === 'reserved' ? founding : null
       );
     }
 
@@ -1632,13 +1690,35 @@ export class StripeService extends PaymentProviderAbstract {
       return { ok: true };
     }
     const subscription = await stripe.subscriptions.retrieve(
-      typeof subscriptionId === 'string' ? subscriptionId : subscriptionId.id
+      typeof subscriptionId === 'string' ? subscriptionId : subscriptionId.id,
+      { expand: ['discounts.source.coupon'] }
     );
 
     const customer =
       typeof subscription.customer === 'string'
         ? subscription.customer
         : subscription.customer?.id;
+
+    if (
+      customer &&
+      event.data.object.amount_paid > 0 &&
+      this.isFoundingSubscription(subscription)
+    ) {
+      await this.foundingSeatStep('confirm', async () => {
+        // A cancelled duplicate's payment must not take over the org's seat.
+        const live = await this.getLiveSubscriptions(customer);
+        if (isLaterDuplicate(live, subscription)) {
+          return;
+        }
+        const organizationId = await this.orgIdByCustomer(customer);
+        if (organizationId) {
+          await this._foundingSeatService.confirm(
+            organizationId,
+            subscription.id
+          );
+        }
+      });
+    }
 
     if (customer) {
       await this.record(customer, {
@@ -2274,5 +2354,88 @@ export class StripeService extends PaymentProviderAbstract {
         success: false,
       };
     }
+  }
+
+  // Postaryx: the founding offer (features/founding-offer).
+  private static foundingCoupons: { value: FoundingCoupons; at: number } | null =
+    null;
+
+  /** Founding coupons in Stripe (metadata founding=true + period), cached. */
+  async getFoundingCoupons(): Promise<FoundingCoupons> {
+    const cached = StripeService.foundingCoupons;
+    if (cached && Date.now() - cached.at < FOUNDING_COUPONS_CACHE_MS) {
+      return cached.value;
+    }
+    const value: FoundingCoupons = {};
+    try {
+      // Every page: the admin coupon tool adds a coupon per use.
+      const coupons = await stripe.coupons
+        .list({ limit: 100 })
+        .autoPagingToArray({ limit: 10_000 });
+      for (const coupon of coupons) {
+        const period = coupon.metadata?.period;
+        if (
+          coupon.valid &&
+          coupon.metadata?.founding === 'true' &&
+          coupon.percent_off &&
+          (period === 'MONTHLY' || period === 'YEARLY')
+        ) {
+          value[period] = { id: coupon.id, percent: coupon.percent_off };
+        }
+      }
+    } catch (err) {
+      console.error('founding_coupons_lookup_failed', err);
+      return value;
+    }
+    StripeService.foundingCoupons = { value, at: Date.now() };
+    return value;
+  }
+
+  static resetFoundingCouponsCache() {
+    StripeService.foundingCoupons = null;
+  }
+
+  private isFoundingSubscription(subscription: Stripe.Subscription) {
+    return (subscription.discounts || []).some(
+      (discount) =>
+        typeof discount !== 'string' &&
+        typeof discount.source?.coupon === 'object' &&
+        discount.source.coupon?.metadata?.founding === 'true'
+    );
+  }
+
+  // Webhook payloads carry discount ids only, so the coupon is read here.
+  private async carriesFoundingCoupon(subscription: Stripe.Subscription) {
+    if (!subscription.discounts?.length) {
+      return false;
+    }
+    const full = await stripe.subscriptions.retrieve(subscription.id, {
+      expand: ['discounts.source.coupon'],
+    });
+    return this.isFoundingSubscription(full);
+  }
+
+  // Seat bookkeeping must never fail a webhook (Stripe would retry it and
+  // record the payment twice).
+  private async foundingSeatStep(step: string, run: () => Promise<unknown>) {
+    try {
+      await run();
+    } catch (err) {
+      console.error(`founding_seat_${step}_failed`, err);
+    }
+  }
+
+  /** The founding discount this org gets at checkout for this period, if any. */
+  private async foundingOfferFor(
+    organizationId: string,
+    period: 'MONTHLY' | 'YEARLY'
+  ): Promise<FoundingCoupon | null> {
+    const coupon = (await this.getFoundingCoupons())[period];
+    if (!coupon) {
+      return null;
+    }
+    return (await this._foundingSeatService.isEligible(organizationId))
+      ? coupon
+      : null;
   }
 }

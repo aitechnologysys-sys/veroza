@@ -36,6 +36,7 @@ describe('seatsStatus', () => {
       left: 63,
       state: 'open',
       filledAt: null,
+      percents: { MONTHLY: 20, YEARLY: 45 },
     });
   });
 
@@ -48,6 +49,7 @@ describe('seatsStatus', () => {
       left: 0,
       state: 'closed',
       filledAt: '2026-12-20T09:00:00.000Z',
+      percents: { MONTHLY: 20, YEARLY: 45 },
     });
   });
 

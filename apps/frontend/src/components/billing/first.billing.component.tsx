@@ -51,6 +51,13 @@ const EmbeddedBilling = dynamic(
   }
 );
 
+// The period toggle's discount pill while the founding offer is live.
+const FoundingPill: FC<{ percent: number }> = ({ percent }) => (
+  <span className="ms-[8px] rounded-[8px] bg-btnPrimary/[0.12] px-[6px] py-[1px] font-mono text-[11px] text-btnPrimary mobile:hidden">
+    −{percent}%
+  </span>
+);
+
 // "$23" large and ".20" small, so a founding price fits the card on one line;
 // a yearly founding price ("$152.90") steps down a size.
 const PriceFigure: FC<{ price: string }> = ({ price }) => {
@@ -149,7 +156,7 @@ export const FirstBillingComponent = () => {
     () => mutate(`/billing-${tier}-${period}`),
     [tier, period]
   );
-  const { seatsTaken, seatsLeft, seatsTotal, reserveSeat, priceFor } =
+  const { seatsTaken, seatsLeft, seatsTotal, reserveSeat, priceFor, percents } =
     useFoundingCheckout(founding, reloadCheckout);
 
   const JoinOver = () => {
@@ -286,6 +293,7 @@ export const FirstBillingComponent = () => {
                   onClick={() => setPeriod('MONTHLY')}
                 >
                   {t('billing_monthly', 'Monthly')}
+                  {percents && <FoundingPill percent={percents.MONTHLY} />}
                 </div>
                 <div
                   className={clsx(
@@ -297,9 +305,13 @@ export const FirstBillingComponent = () => {
                   onClick={() => setPeriod('YEARLY')}
                 >
                   <div>{t('billing_yearly', 'Yearly')}</div>
-                  <div className="bg-[#AA0FA4] text-[white] px-[8px] rounded-[4px] mobile:hidden">
-                    {t('billing_20_percent_off', '20% Off')}
-                  </div>
+                  {percents ? (
+                    <FoundingPill percent={percents.YEARLY} />
+                  ) : (
+                    <div className="bg-[#AA0FA4] text-[white] px-[8px] rounded-[4px] mobile:hidden">
+                      {t('billing_20_percent_off', '20% Off')}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -310,24 +322,17 @@ export const FirstBillingComponent = () => {
                     onClick={() => setTier(key)}
                     key={key}
                     className={clsx(
-                      'cursor-pointer select-none w-[266px] h-[138px] tablet:w-full tablet:h-[124px] p-[24px] tablet:p-[15px] rounded-[20px] flex flex-col',
+                      'cursor-pointer select-none w-[266px] tablet:w-full p-[24px] tablet:p-[15px] rounded-[20px] flex flex-col',
+                      founding
+                        ? 'min-h-[138px] tablet:min-h-[124px]'
+                        : 'h-[138px] tablet:h-[124px]',
                       key === tier
                         ? 'border-[1.5px] border-[#618DFF]'
                         : 'border-[1.5px] border-newColColor'
                     )}
                   >
-                    <div className="flex items-baseline justify-between gap-[8px] text-[20px] mobile:text-[18px] font-[500]">
+                    <div className="text-[20px] mobile:text-[18px] font-[500]">
                       {capitalize(key)}
-                      {founding && (
-                        <span className="font-mono text-[13px] font-[400] text-textItemBlur line-through">
-                          $
-                          {
-                            value[
-                              period === 'MONTHLY' ? 'month_price' : 'year_price'
-                            ]
-                          }
-                        </span>
-                      )}
                     </div>
                     <div className="whitespace-nowrap text-[24px] mobile:text-[18px] font-[400] tabular-nums">
                       <PriceFigure
@@ -341,6 +346,22 @@ export const FirstBillingComponent = () => {
                         ? t('billing_per_month', '/ month')
                         : t('billing_per_year', '/ year')}
                     </div>
+                    {founding && (
+                      <div className="mt-[4px] flex items-center gap-[8px] font-mono text-[11px] tabular-nums">
+                        <span className="text-newTextColor/70 line-through">
+                          $
+                          {
+                            value[
+                              period === 'MONTHLY' ? 'month_price' : 'year_price'
+                            ]
+                          }
+                        </span>
+                        <span className="uppercase tracking-[0.08em] text-btnPrimary">
+                          {t('billing_founding_label', 'Founding')} −
+                          {founding.percent}%
+                        </span>
+                      </div>
+                    )}
                   </div>
                 ),
                 []

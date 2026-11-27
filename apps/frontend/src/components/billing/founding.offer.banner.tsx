@@ -21,7 +21,7 @@ export const FoundingOfferBanner: FC<{
       aria-label={t('billing_founding_region', 'Founding offer')}
       className="mb-[24px] flex items-center gap-[20px] rounded-[16px] border border-newColColor bg-boxFocused px-[22px] py-[18px] mobile:flex-col mobile:items-start mobile:gap-[10px]"
     >
-      <div className="font-serif text-[44px] font-[500] leading-none text-btnPrimary">
+      <div className="w-[104px] shrink-0 font-serif text-[44px] font-[500] leading-none tabular-nums text-btnPrimary mobile:w-auto">
         {offer.percent}%
       </div>
       <div className="flex-1 text-[14px] leading-[1.5]">
@@ -37,17 +37,32 @@ export const FoundingOfferBanner: FC<{
               : t('billing_founding_off_monthly', 'off monthly')}
           </strong>
           {t('billing_founding_kept', ', for as long as you stay subscribed.')}{' '}
-          <span className="text-textItemBlur">
+          <span className="text-newTextColor/80">
             {t('billing_founding_applied', 'Applied automatically at checkout.')}
           </span>
         </div>
+        {typeof left === 'number' && (
+          <div className="mt-[12px]">
+            <div
+              role="meter"
+              aria-label={t('billing_founding_claimed', 'Founding seats claimed')}
+              aria-valuemin={0}
+              aria-valuemax={total}
+              aria-valuenow={total - left}
+              className="h-[4px] overflow-hidden rounded-full bg-newTextColor/15"
+            >
+              <div
+                className="h-full rounded-full bg-btnPrimary"
+                style={{ width: `${((total - left) / total) * 100}%` }}
+              />
+            </div>
+            <div className="mt-[6px] font-mono text-[12px] tabular-nums text-newTextColor/80">
+              {left} {t('billing_founding_of', 'of')} {total}{' '}
+              {t('billing_founding_left_short', 'left')}
+            </div>
+          </div>
+        )}
       </div>
-      {typeof left === 'number' && (
-        <div className="whitespace-nowrap text-end font-mono text-[12px] tabular-nums">
-          {left} / {total}
-          <div className="text-textItemBlur">{t('billing_founding_left', 'seats left')}</div>
-        </div>
-      )}
     </div>
   );
 };

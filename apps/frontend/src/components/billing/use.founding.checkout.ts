@@ -11,6 +11,7 @@ export interface FoundingSeats {
   total: number;
   left: number;
   state: 'open' | 'closed' | 'off';
+  percents?: { MONTHLY: number; YEARLY: number };
 }
 
 const useFoundingSeats = (enabled: boolean) => {
@@ -74,6 +75,7 @@ export const useFoundingCheckout = (
     seatsTaken,
     seatsLeft: seats?.state === 'open' ? seats.left : null,
     seatsTotal: seats?.total,
+    percents: founding && seats?.state === 'open' ? seats.percents : undefined,
     reserveSeat: founding ? reserveSeat : undefined,
     priceFor,
   };

@@ -12,6 +12,7 @@ export interface FoundingSeatsStatus {
   left: number;
   state: 'open' | 'closed' | 'off';
   filledAt: string | null;
+  percents?: { MONTHLY: number; YEARLY: number };
 }
 
 /** What the landing and the app show about the founding offer. */
@@ -44,6 +45,7 @@ export class FoundingOfferService {
       left,
       state: filledAt ? 'closed' : 'open',
       filledAt: filledAt?.toISOString() ?? null,
+      percents: { MONTHLY: coupons.MONTHLY.percent, YEARLY: coupons.YEARLY.percent },
     };
   }
 

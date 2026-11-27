@@ -16,14 +16,15 @@ describe('FoundingOfferBanner', () => {
     expect(screen.getByRole('region', { name: 'Founding offer' })).toBeTruthy();
     expect(screen.getByText('45%')).toBeTruthy();
     expect(screen.getByText('45% off yearly')).toBeTruthy();
-    expect(screen.getByText('63 / 100')).toBeTruthy();
+    expect(screen.getByText('63 of 100 left')).toBeTruthy();
+    expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('37');
   });
 
   it('shows the monthly discount without a count when none is known', () => {
     render(<FoundingOfferBanner offer={{ percent: 20, period: 'MONTHLY' }} left={null} />);
 
     expect(screen.getByText('20% off monthly')).toBeTruthy();
-    expect(screen.queryByText(/seats left/)).toBeNull();
+    expect(screen.queryByRole('meter')).toBeNull();
   });
 });
 

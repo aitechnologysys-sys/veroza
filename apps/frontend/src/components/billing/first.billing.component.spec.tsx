@@ -72,7 +72,7 @@ describe('paywall', () => {
 
     await waitFor(() => expect(screen.getByRole('region', { name: 'Founding offer' })).toBeTruthy());
     await waitFor(() => expect(screen.getByText('63 / 100')).toBeTruthy());
-    expect(within(standardCard()).getByText('$23.20')).toBeTruthy();
+    expect(within(standardCard()).getByText('.20')).toBeTruthy();
     expect(within(standardCard()).getByText('$29')).toBeTruthy();
     const props = mockEmbedded.mock.calls.at(-1)[0];
     expect(props.showCoupon).toBe(false);

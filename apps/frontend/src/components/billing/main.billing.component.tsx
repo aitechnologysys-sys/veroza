@@ -785,7 +785,7 @@ export const MainBillingComponent: FC<{
         }
         setLoading(false);
       },
-    [monthlyOrYearly, subscription, user, utm, paymentAction]
+    [monthlyOrYearly, subscription, user, utm, paymentAction, foundingMembership]
   );
   if (user?.isLifetime) {
     router.replace('/');

@@ -51,6 +51,27 @@ const EmbeddedBilling = dynamic(
   }
 );
 
+// "$23" large and ".20" small, so a founding price fits the card on one line;
+// a yearly founding price ("$152.90") steps down a size.
+const PriceFigure: FC<{ price: string }> = ({ price }) => {
+  const [whole, cents] = price.split('.');
+  return (
+    <span
+      className={clsx(
+        'font-[600]',
+        cents && whole.length > 2
+          ? 'text-[36px] mobile:text-[26px]'
+          : 'text-[44px] mobile:text-[30px]'
+      )}
+    >
+      ${whole}
+      {cents && (
+        <span className="text-[24px] mobile:text-[18px]">.{cents}</span>
+      )}
+    </span>
+  );
+};
+
 export const FirstBillingComponent = () => {
   const { stripeClient } = useVariables();
   const user = useUser();
@@ -295,20 +316,10 @@ export const FirstBillingComponent = () => {
                         : 'border-[1.5px] border-newColColor'
                     )}
                   >
-                    <div className="text-[20px] mobile:text-[18px] font-[500]">
+                    <div className="flex items-baseline justify-between gap-[8px] text-[20px] mobile:text-[18px] font-[500]">
                       {capitalize(key)}
-                    </div>
-                    <div className="text-[24px] mobile:text-[18px] font-[400]">
-                      <span className="text-[44px] mobile:text-[30px] font-[600]">
-                        $
-                        {priceFor(
-                          value[
-                            period === 'MONTHLY' ? 'month_price' : 'year_price'
-                          ]
-                        )}
-                      </span>{' '}
                       {founding && (
-                        <span className="text-[16px] text-textItemBlur line-through">
+                        <span className="font-mono text-[13px] font-[400] text-textItemBlur line-through">
                           $
                           {
                             value[
@@ -316,7 +327,16 @@ export const FirstBillingComponent = () => {
                             ]
                           }
                         </span>
-                      )}{' '}
+                      )}
+                    </div>
+                    <div className="whitespace-nowrap text-[24px] mobile:text-[18px] font-[400] tabular-nums">
+                      <PriceFigure
+                        price={priceFor(
+                          value[
+                            period === 'MONTHLY' ? 'month_price' : 'year_price'
+                          ]
+                        )}
+                      />{' '}
                       {period === 'MONTHLY'
                         ? t('billing_per_month', '/ month')
                         : t('billing_per_year', '/ year')}

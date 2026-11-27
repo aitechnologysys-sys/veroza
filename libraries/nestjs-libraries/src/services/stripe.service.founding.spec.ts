@@ -402,3 +402,36 @@ describe('a founding member changes plan', () => {
     expect(mockStripe.subscriptions.update.mock.calls[0][1]).not.toHaveProperty('discounts');
   });
 });
+
+describe('trial pixel value', () => {
+  it('reports the founding price a founding trial will pay', async () => {
+    const { service } = makeStripeService();
+    mockStripe.subscriptions.retrieve.mockResolvedValue({ id: 'sub_1', discounts: [foundingDiscount] });
+    const track = jest.spyOn(service as any, 'trackSubscription').mockResolvedValue(undefined);
+
+    await service.createSubscription(created({ status: 'trialing' }));
+
+    expect(track.mock.calls[0][3].value).toBeCloseTo(23.2);
+  });
+
+  it('reports the full price for a regular trial', async () => {
+    const { service } = makeStripeService();
+    const track = jest.spyOn(service as any, 'trackSubscription').mockResolvedValue(undefined);
+
+    await service.createSubscription(created({ status: 'trialing', discounts: [] }));
+
+    expect(track.mock.calls[0][3].value).toBe(29);
+  });
+});
+
+describe('Stripe unreachable while reading the coupon', () => {
+  it('creates the subscription and holds no seat', async () => {
+    const { service, foundingSeats, subscriptionService } = makeStripeService();
+    mockStripe.subscriptions.retrieve.mockRejectedValue(new Error('stripe down'));
+
+    await service.createSubscription(created());
+
+    expect(foundingSeats.hold).not.toHaveBeenCalled();
+    expect(subscriptionService.createOrUpdateSubscription).toHaveBeenCalled();
+  });
+});

@@ -11,7 +11,8 @@ export const mockStripe = {
   checkout: { sessions: { create: jest.fn() } },
   subscriptions: { list: jest.fn(), retrieve: jest.fn(), update: jest.fn(), cancel: jest.fn() },
   invoices: { list: jest.fn(), createPreview: jest.fn(), retrieve: jest.fn(), pay: jest.fn() },
-  paymentMethods: { retrieve: jest.fn() },
+  paymentMethods: { retrieve: jest.fn(), list: jest.fn() },
+  charges: { list: jest.fn() },
   paymentIntents: { create: jest.fn(), cancel: jest.fn() },
   billingPortal: {
     sessions: { create: jest.fn() },

@@ -292,8 +292,11 @@ export class StripeService extends PaymentProviderAbstract {
       return { ok: false };
     }
 
+    const founding = await this.carriesFoundingCoupon(event.data.object).catch(
+      () => false
+    );
     await this.foundingSeatStep('hold', async () => {
-      if (!(await this.carriesFoundingCoupon(event.data.object))) {
+      if (!founding) {
         return;
       }
       const organizationId = await this.orgIdByCustomer(
@@ -332,16 +335,16 @@ export class StripeService extends PaymentProviderAbstract {
     );
 
     if (event.data.object.status === 'trialing') {
+      const fullPrice =
+        pricing[billing][period === 'YEARLY' ? 'year_price' : 'month_price'];
+      const foundingPercent = founding
+        ? (await this.getFoundingCoupons())[period]?.percent ?? 0
+        : 0;
       this.trackSubscription(
         event.data.object.metadata,
         event.data.object.id,
         TrackEnum.StartTrial,
-        {
-          value:
-            pricing[billing][
-              period === 'YEARLY' ? 'year_price' : 'month_price'
-            ],
-        }
+        { value: fullPrice * (1 - foundingPercent / 100) }
       ).catch((err) => {});
     }
 
@@ -946,24 +949,9 @@ export class StripeService extends PaymentProviderAbstract {
         // Plan changes must go through POST /billing (prorate + subscribe) so we
         // control the proration behaviour and record a PLAN_CHANGED event.
         subscription_update: { enabled: false },
-        subscription_cancel: {
-          enabled: true,
-          mode: 'at_period_end',
-          proration_behavior: 'none',
-          cancellation_reason: {
-            enabled: true,
-            options: [
-              'too_expensive',
-              'missing_features',
-              'switched_service',
-              'unused',
-              'customer_service',
-              'too_complex',
-              'low_quality',
-              'other',
-            ],
-          },
-        },
+        // Postaryx: cancelling happens in the app, which warns founding members
+        // that they lose the founding price for good.
+        subscription_cancel: { enabled: false },
       };
 
     try {
@@ -1404,7 +1392,7 @@ export class StripeService extends PaymentProviderAbstract {
 
   async applyDiscount(organization: Organization) {
     const customer = organization.paymentId;
-    const check = this.checkDiscount(organization);
+    const check = await this.checkDiscount(organization);
     if (!check) {
       return false;
     }

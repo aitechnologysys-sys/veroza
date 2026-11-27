@@ -7,6 +7,11 @@ import { Subscription } from '@prisma/client';
 import { useDebouncedCallback } from 'use-debounce';
 import ReactLoading from '@gitroom/frontend/components/layout/loading';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
+import {
+  FoundingMemberCard,
+  foundingCancelWarning,
+  useFoundingMembership,
+} from '@gitroom/frontend/components/billing/founding.member';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { capitalize } from 'lodash';
@@ -477,6 +482,7 @@ export const MainBillingComponent: FC<{
   const [finishTrial, setFinishTrial] = useState(
     !!queryParams.get('finishTrial')
   );
+  const { data: foundingMembership } = useFoundingMembership();
 
   const finishTrialNow = useCallback(async () => {
     if (
@@ -622,7 +628,9 @@ export const MainBillingComponent: FC<{
             subscription?.cancelAt ||
             (await deleteDialog(
               `Are you sure you want to cancel your subscription?
-              ${messages.join(', ')}`,
+              ${[foundingCancelWarning(t, foundingMembership), ...messages]
+                .filter(Boolean)
+                .join(', ')}`,
               'Yes, cancel',
               'Cancel Subscription',
               'No, keep it'
@@ -905,6 +913,7 @@ export const MainBillingComponent: FC<{
           </div>
         </div>
       </div>
+      {isGeneral && <FoundingMemberCard membership={foundingMembership} />}
       {subscription?.cancelAt && isGeneral && (
         <div className="flex items-center gap-[12px] rounded-[12px] border border-[#FFAC30]/30 bg-[#FFAC30]/10 px-[16px] py-[12px] text-[14px]">
           <div className="w-[8px] h-[8px] rounded-full bg-[#FFAC30] shrink-0" />

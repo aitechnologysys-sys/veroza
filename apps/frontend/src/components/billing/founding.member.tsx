@@ -35,20 +35,26 @@ const offLabel = (t: Translate, membership: FoundingMembership) =>
     : '';
 
 /** On the billing page, for founding members (design B). */
-export const FoundingMemberCard: FC<{ membership?: FoundingMembership }> = ({
-  membership,
-}) => {
+export const FoundingMemberCard: FC<{
+  membership?: FoundingMembership;
+  /** The period the plan cards show; when it isn't theirs, say its discount. */
+  viewing?: Period;
+}> = ({ membership, viewing }) => {
   const t = useT();
   if (!membership?.member) {
     return null;
   }
   const off = offLabel(t, membership);
+  const otherPercent =
+    viewing && membership.period && viewing !== membership.period
+      ? membership.percents?.[viewing]
+      : undefined;
   return (
     <div
       role="status"
       className="flex items-center gap-[16px] rounded-[12px] border border-newColColor bg-boxFocused px-[16px] py-[12px] text-[14px] mobile:flex-col mobile:items-start"
     >
-      <span className="rounded-full bg-btnPrimary px-[10px] py-[4px] font-mono text-[11px] uppercase tracking-[0.12em] text-white">
+      <span className="rounded-full bg-accentSoft px-[10px] py-[4px] font-mono text-[11px] uppercase tracking-[0.12em] text-accentText">
         {t('billing_founding_member', 'Founding member')}
       </span>
       <span>
@@ -56,6 +62,15 @@ export const FoundingMemberCard: FC<{ membership?: FoundingMembership }> = ({
         {t(
           'billing_founding_kept_while',
           "your founding price is kept for as long as you're subscribed."
+        )}
+        {!!otherPercent && (
+          <strong className="font-[600]">
+            {' '}
+            {viewing === 'YEARLY'
+              ? t('billing_founding_on_yearly', 'On yearly, your founding discount is')
+              : t('billing_founding_on_monthly', 'On monthly, your founding discount is')}{' '}
+            {otherPercent}%.
+          </strong>
         )}
       </span>
     </div>
@@ -100,7 +115,11 @@ export const FoundingCancelDialog: FC<{
         <Button onClick={answer(false)}>
           {t('billing_founding_keep', 'Keep my founding price')}
         </Button>
-        <Button secondary onClick={answer(true)}>
+        <Button
+          secondary
+          className="!border-newColColor"
+          onClick={answer(true)}
+        >
           {t('billing_founding_cancel_anyway', 'Cancel anyway')}
         </Button>
       </div>

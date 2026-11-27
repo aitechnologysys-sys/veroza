@@ -40,7 +40,7 @@ export const FoundingPill: FC<{ percent: number; active: boolean }> = ({
   <span
     className={clsx(
       'ms-[8px] rounded-[8px] px-[6px] py-[1px] font-mono text-[12px] tabular-nums mobile:hidden',
-      active ? 'bg-accentSoft text-accentText' : 'text-newTextColor/60'
+      active ? 'bg-accentSoft text-accentText' : 'text-newTextColor/75'
     )}
   >
     −{percent}%
@@ -68,10 +68,13 @@ export const FoundingPriceLine: FC<{
       <span
         className={clsx(
           'uppercase tracking-[0.08em]',
-          inverted ? 'text-white' : 'text-accentText'
+          inverted ? 'text-white/75' : 'text-newTextColor/70'
         )}
       >
-        {t('billing_founding_label', 'Founding')} −{percent}%
+        {t('billing_founding_label', 'Founding')}{' '}
+        <span className={inverted ? 'text-white' : 'text-accentText'}>
+          −{percent}%
+        </span>
       </span>
     </div>
   );

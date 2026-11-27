@@ -49,7 +49,7 @@ describe('FoundingPill', () => {
       </>
     );
     expect(screen.getByText('−45%').className).toContain('text-accentText');
-    expect(screen.getByText('−20%').className).toContain('text-newTextColor/60');
+    expect(screen.getByText('−20%').className).toContain('text-newTextColor/75');
   });
 });
 
@@ -57,11 +57,12 @@ describe('FoundingPriceLine', () => {
   it('strikes the regular price and names the founding discount', () => {
     render(<FoundingPriceLine regular={278} percent={45} />);
     expect(screen.getByText('$278').className).toContain('line-through');
-    expect(screen.getByText('Founding −45%')).toBeTruthy();
+    expect(screen.getByText('−45%').className).toContain('text-accentText');
+    expect(screen.getByText('−45%').parentElement!.textContent).toBe('Founding −45%');
   });
 
   it('turns white on the current plan card', () => {
     render(<FoundingPriceLine regular={29} percent={20} inverted />);
-    expect(screen.getByText('Founding −20%').className).toContain('text-white');
+    expect(screen.getByText('−20%').className).toBe('text-white');
   });
 });

@@ -41,6 +41,16 @@ describe('FoundingMemberCard', () => {
     );
   });
 
+  it("tells a member viewing the other period what their founding discount becomes", () => {
+    render(<FoundingMemberCard membership={MEMBER} viewing="MONTHLY" />);
+    expect(screen.getByRole('status').textContent).toContain('On monthly, your founding discount is 20%.');
+  });
+
+  it('says nothing extra on their own period', () => {
+    render(<FoundingMemberCard membership={MEMBER} viewing="YEARLY" />);
+    expect(screen.getByRole('status').textContent).not.toContain('your founding discount is');
+  });
+
   it('shows nothing for everyone else', () => {
     const { container } = render(<FoundingMemberCard membership={{ member: false }} />);
     expect(container.innerHTML).toBe('');

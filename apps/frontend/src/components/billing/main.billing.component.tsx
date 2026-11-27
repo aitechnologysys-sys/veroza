@@ -957,7 +957,12 @@ export const MainBillingComponent: FC<{
           </div>
         </div>
       </div>
-      {isGeneral && <FoundingMemberCard membership={foundingMembership} />}
+      {isGeneral && (
+        <FoundingMemberCard
+          membership={foundingMembership}
+          viewing={yearly ? 'YEARLY' : 'MONTHLY'}
+        />
+      )}
       {subscription?.cancelAt && isGeneral && (
         <div className="flex items-center gap-[12px] rounded-[12px] border border-[#FFAC30]/30 bg-[#FFAC30]/10 px-[16px] py-[12px] text-[14px]">
           <div className="w-[8px] h-[8px] rounded-full bg-[#FFAC30] shrink-0" />

@@ -10,6 +10,7 @@ import { join } from 'path';
 import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
 import { FoundingSeatService } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.service';
 import { FoundingSeatRepository } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.repository';
+import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/founding.offer.service';
 
 const source = readFileSync(join(__dirname, 'database.module.ts'), 'utf8');
 const providersBlock = source
@@ -20,7 +21,7 @@ const providersBlock = source
 const provided = new Set(providersBlock.match(/\b[A-Z][A-Za-z0-9]+\b/g));
 
 describe('DatabaseModule wiring', () => {
-  it.each([StripeService, FoundingSeatService, FoundingSeatRepository])(
+  it.each([StripeService, FoundingSeatService, FoundingSeatRepository, FoundingOfferService])(
     'provides %p and everything it needs',
     (service) => {
       expect(provided.has(service.name)).toBe(true);

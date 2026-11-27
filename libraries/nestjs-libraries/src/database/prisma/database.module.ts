@@ -61,6 +61,7 @@ import { AdminStatsRepository } from '@gitroom/nestjs-libraries/database/prisma/
 import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.service';
 import { FoundingSeatRepository } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.repository';
 import { FoundingSeatService } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.service';
+import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/founding.offer.service';
 
 @Global()
 @Module({
@@ -133,6 +134,7 @@ import { FoundingSeatService } from '@gitroom/nestjs-libraries/database/prisma/f
     BillingEventsService,
     FoundingSeatRepository,
     FoundingSeatService,
+    FoundingOfferService,
   ],
   get exports() {
     return this.providers;

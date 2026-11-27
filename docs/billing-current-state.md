@@ -393,3 +393,41 @@ Not blocking, but worth tracking:
 4. **Webhook handling isn't on the interface** — adding a third provider means adding a third controller. Fine for two providers; revisit if a third appears.
 5. **Polar feature gaps** — `finishTrial`, `checkDiscount`/`applyDiscount`, `prorate` and in-place upgrades are all stubs or degraded, and there is no `BillingEvent` audit trail, payment-failure handling or dispute handling (section 3). Only matters when Polar comes back, but the audit-trail gap is a compliance one, not a feature one.
 6. **`prorate()` preview vs. what `subscribe()` actually does** — the preview quotes with `create_prorations` + `billing_cycle_anchor: 'now'`, while `subscribe()` uses `always_invoice` for upgrades and `create_prorations` (no anchor reset) for downgrades. The quoted figure is therefore approximate, particularly on a downgrade. It is display-only and moves no money, but the two should be reconciled.
+
+---
+
+## 7. Founding offer (Postaryx divergence, Dec 2026)
+
+The first 100 paying customers get **45% off yearly / 20% off monthly**, kept while they stay subscribed, applied automatically. Stripe only; with Polar, billing off or the coupons missing, the offer is simply off everywhere.
+
+### Stripe setup (live and test)
+
+Two **coupons** (no promotion codes): percent off 20 and 45, duration *forever*, metadata `founding=true` and `period=MONTHLY` / `YEARLY`. `StripeService.getFoundingCoupons()` reads every page of coupons and caches the result for 5 minutes. The offer is "on" only when both exist.
+
+### Seats
+
+Table `FoundingSeat` (SQL `docs/migrations/2026-12-01-founding-seats.sql`, file 5), one row per org, service `FoundingSeatService` (`database/prisma/founding-seats/`):
+
+| Step | When | Code |
+|---|---|---|
+| reserved (60 min) | the customer presses pay on the paywall (`POST /billing/founding/reserve`), or hosted checkout is created | `reserve` — advisory lock, never more than 100 |
+| held | `customer.subscription.created` for a subscription carrying a founding coupon, after the duplicate and card checks | `hold` |
+| confirmed | first `invoice.payment_succeeded` with `amount_paid > 0` on a founding subscription that is not a later duplicate | `confirm` |
+| released | `customer.subscription.deleted`, by subscription id | `release` |
+
+Seats left = 100 − held − confirmed − live reservations. When **100 have paid**, `filledAt` is set and the offer closes for good. Opening the paywall takes no seat. Seat errors never fail a webhook. Not eligible: an org that ever had a `Subscription` row or a held/confirmed seat.
+
+### Checkout and plan changes
+
+- Eligible checkouts get `discounts: [{ coupon }]` instead of `allow_promotion_codes` (Stripe rejects both together) and skip the auto-apply promo lookup. The embedded response carries `founding: { percent, period }`.
+- A founding member who changes plan or period gets the matching founding coupon on the subscription update and in the proration preview.
+
+### Other changes made with it
+
+- `applyDiscount` now awaits `checkDiscount` (the retention coupon could replace any discount before). `STRIPE_DISCOUNT_ID` is unset in prod.
+- Customer portal: `subscription_cancel` is **disabled**; customers cancel in the app, where founding members are warned. If the portal call falls back to the dashboard default configuration, turn cancelling off there too.
+- StartTrial pixel value uses the founding price.
+
+### Endpoints
+
+`GET /public/founding-seats` → `{ total, left, state: open|closed|off, filledAt }` (cached 60 s, 1000 req/h per IP; read by the landing server-side). `GET /billing/founding` → `{ member, period, percent }`. `POST /billing/founding/reserve` → `{ result: reserved|full|closed|ineligible }`. Logic in `services/founding.offer.service.ts`.

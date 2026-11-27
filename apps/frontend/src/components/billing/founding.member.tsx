@@ -52,7 +52,7 @@ export const FoundingMemberCard: FC<{
   return (
     <div
       role="status"
-      className="flex items-center gap-[16px] rounded-[12px] border border-newColColor bg-boxFocused px-[16px] py-[12px] text-[14px] mobile:flex-col mobile:items-start"
+      className="flex items-center gap-[16px] rounded-[12px] border border-cardAccentBorder bg-accentSoft px-[16px] py-[12px] text-[14px] mobile:flex-col mobile:items-start"
     >
       <span className="rounded-full border border-cardAccentBorder bg-accentSoft px-[10px] py-[4px] font-mono text-[11px] uppercase tracking-[0.12em] text-accentText">
         {t('billing_founding_member', 'Founding member')}

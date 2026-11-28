@@ -271,7 +271,8 @@ const PlanCard: FC<{
       className={clsx(
         'relative flex flex-col gap-[20px] rounded-[12px] border p-[24px] mobile:p-[20px]',
         current
-          ? 'border-transparent bg-gradient-to-b from-seventh to-btnPrimary text-white shadow-lg shadow-orange-500/25'
+          ? // light: solid Ember (the light seventh tint left white text unreadable); dark keeps the gradient
+            'border-transparent bg-btnPrimary dark:bg-gradient-to-b dark:from-seventh dark:to-btnPrimary text-white shadow-lg shadow-orange-500/25'
           : 'border-newTableBorder bg-newBgColorInner shadow-previewShadow'
       )}
     >

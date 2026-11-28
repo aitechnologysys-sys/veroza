@@ -60,7 +60,7 @@ export const FoundingPriceLine: FC<{
       <span
         className={clsx(
           'line-through',
-          inverted ? 'text-white/75' : 'text-newTextColor/70'
+          inverted ? 'text-white' : 'text-newTextColor/70'
         )}
       >
         ${regular}
@@ -68,7 +68,8 @@ export const FoundingPriceLine: FC<{
       <span
         className={clsx(
           'uppercase tracking-[0.08em]',
-          inverted ? 'text-white/75' : 'text-newTextColor/70'
+          // full white: anything less is under 4.5:1 on solid Ember
+          inverted ? 'text-white' : 'text-newTextColor/70'
         )}
       >
         {t('billing_founding_label', 'Founding')}{' '}

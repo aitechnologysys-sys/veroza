@@ -23,6 +23,19 @@ export const useFoundingMembership = () => {
   );
 };
 
+/**
+ * The founding percent a billing-page plan card shows: only for members, never
+ * on the FREE card, and only when the coupons' percents are known.
+ */
+export const planFoundingPercent = (
+  membership: FoundingMembership | undefined,
+  planName: string,
+  period: Period
+) =>
+  membership?.member && planName !== 'FREE'
+    ? membership.percents?.[period] ?? undefined
+    : undefined;
+
 type Translate = (key: string, fallback: string) => string;
 
 const offLabel = (t: Translate, membership: FoundingMembership) =>

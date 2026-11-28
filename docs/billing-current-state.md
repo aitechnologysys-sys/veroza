@@ -431,3 +431,6 @@ Seats left = 100 − held − confirmed − live reservations. When **100 have p
 ### Endpoints
 
 `GET /public/founding-seats` → `{ total, left, state: open|closed|off, filledAt }` (cached 60 s, 1000 req/h per IP; read by the landing server-side). `GET /billing/founding` → `{ member, period, percent }`. `POST /billing/founding/reserve` → `{ result: reserved|full|closed|ineligible }`. Logic in `services/founding.offer.service.ts`.
+
+### Paywall restyle (founding design review, 28 Nov 2026)
+Deliberate divergence from upstream in `first.billing.component.tsx`, for every user: the selected plan card's ring is Ember (`border-btnPrimary`) instead of upstream blue `#618DFF`; plan cards fill a 2-column grid (`w-full`, 16px gap) instead of fixed 266px; the selected period label is ink (`text-newTextColor`). On the billing page the current-plan card is solid Ember in light mode (dark keeps upstream's gradient). New colour tokens in `colors.scss`/`tailwind.config.cjs`: `accentText`, `accentSoft`, `warnText`, `warnSoft`. Expect conflicts here on upstream merges.

@@ -10,6 +10,7 @@ import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import {
   FoundingMemberCard,
   confirmFoundingCancel,
+  planFoundingPercent,
   useFoundingMembership,
 } from '@gitroom/frontend/components/billing/founding.member';
 import {
@@ -999,11 +1000,11 @@ export const MainBillingComponent: FC<{
                 yearly ? pricing[name].year_price : pricing[name].month_price
               }
               yearly={yearly}
-              foundingPercent={
-                name === 'FREE'
-                  ? undefined
-                  : foundingPercents?.[yearly ? 'YEARLY' : 'MONTHLY']
-              }
+              foundingPercent={planFoundingPercent(
+                foundingMembership,
+                name,
+                yearly ? 'YEARLY' : 'MONTHLY'
+              )}
               current={currentPackage === name}
               action={{
                 ...action,

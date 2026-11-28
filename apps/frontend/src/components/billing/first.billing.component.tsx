@@ -56,7 +56,6 @@ const EmbeddedBilling = dynamic(
   }
 );
 
-
 export const FirstBillingComponent = () => {
   const { stripeClient } = useVariables();
   const user = useUser();

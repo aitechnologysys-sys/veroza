@@ -21,6 +21,7 @@ jest.mock('@gitroom/react/form/button', () => ({
 import {
   FoundingMemberCard,
   confirmFoundingCancel,
+  planFoundingPercent,
   useFoundingMembership,
 } from '@gitroom/frontend/components/billing/founding.member';
 
@@ -54,6 +55,23 @@ describe('FoundingMemberCard', () => {
   it('shows nothing for everyone else', () => {
     const { container } = render(<FoundingMemberCard membership={{ member: false }} />);
     expect(container.innerHTML).toBe('');
+  });
+});
+
+describe('planFoundingPercent', () => {
+  it("gives a member the founding percent of the period they're looking at", () => {
+    expect(planFoundingPercent(MEMBER, 'STANDARD', 'MONTHLY')).toBe(20);
+    expect(planFoundingPercent(MEMBER, 'PRO', 'YEARLY')).toBe(45);
+  });
+
+  it('never puts a founding price on the FREE card', () => {
+    expect(planFoundingPercent(MEMBER, 'FREE', 'YEARLY')).toBeUndefined();
+  });
+
+  it('gives nothing to non-members, before the status loads, or without known percents', () => {
+    expect(planFoundingPercent({ member: false }, 'STANDARD', 'YEARLY')).toBeUndefined();
+    expect(planFoundingPercent(undefined, 'STANDARD', 'YEARLY')).toBeUndefined();
+    expect(planFoundingPercent({ ...MEMBER, percents: null }, 'STANDARD', 'YEARLY')).toBeUndefined();
   });
 });
 

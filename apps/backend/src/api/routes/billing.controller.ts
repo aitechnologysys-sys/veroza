@@ -182,10 +182,17 @@ export class BillingController {
 
   @Get('/portal')
   async modifyPayment(@GetOrgFromRequest() org: Organization) {
-    const { url } = await (await this.provider(org)).portalLink(org.id);
-    return {
-      portal: url,
-    };
+    const provider = await this.provider(org);
+    try {
+      const { url } = await provider.portalLink(org.id);
+      return {
+        portal: url,
+      };
+    } catch (e) {
+      // Without this the provider's reason is lost behind a bare 500.
+      console.error(`Billing portal failed for organization ${org.id}`, e);
+      throw new HttpException('Could not open the billing portal', 400);
+    }
   }
 
   @Get('/invoices')

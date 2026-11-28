@@ -27,6 +27,17 @@ import useCookie from 'react-use-cookie';
 import { LogoutComponent } from '@gitroom/frontend/components/layout/logout.component';
 import { DeveloperIconComponent } from '@gitroom/frontend/components/developer/developer.icon.component';
 import { InvoicesComponent } from '@gitroom/frontend/components/layout/invoices.component';
+import {
+  FoundingOfferBanner,
+  FoundingSeatsTaken,
+  type FoundingOffer,
+} from '@gitroom/frontend/components/billing/founding.offer.banner';
+import { useFoundingCheckout } from '@gitroom/frontend/components/billing/use.founding.checkout';
+import {
+  FoundingPill,
+  FoundingPriceLine,
+  PriceFigure,
+} from '@gitroom/frontend/components/billing/founding.price';
 
 const ModeComponent = dynamic(
   () => import('@gitroom/frontend/components/layout/mode.component'),
@@ -116,6 +127,14 @@ export const FirstBillingComponent = () => {
     () => Object.entries(pricing).filter(([key, value]) => key !== 'FREE'),
     []
   );
+
+  const founding: FoundingOffer | undefined = data?.founding;
+  const reloadCheckout = useCallback(
+    () => mutate(`/billing-${tier}-${period}`),
+    [tier, period]
+  );
+  const { seatsTaken, seatsLeft, seatsTotal, reserveSeat, priceFor, percents } =
+    useFoundingCheckout(founding, reloadCheckout);
 
   const JoinOver = () => {
     return (
@@ -210,12 +229,23 @@ export const FirstBillingComponent = () => {
               )}
             </div>
           ) : !isLoading && data?.client_secret && stripe ? (
-            <EmbeddedBilling
-              stripe={stripe}
-              secret={data.client_secret}
-              showCoupon={period === 'MONTHLY'}
-              autoApplyCoupon={data.auto_apply_coupon}
-            />
+            <>
+              {seatsTaken && !founding && <FoundingSeatsTaken />}
+              {founding && (
+                <FoundingOfferBanner
+                  offer={founding}
+                  left={seatsLeft}
+                  total={seatsTotal}
+                />
+              )}
+              <EmbeddedBilling
+                stripe={stripe}
+                secret={data.client_secret}
+                showCoupon={period === 'MONTHLY' && !founding}
+                autoApplyCoupon={data.auto_apply_coupon}
+                beforeConfirm={reserveSeat}
+              />
+            </>
           ) : (
             <LoadingComponent />
           )}
@@ -234,58 +264,87 @@ export const FirstBillingComponent = () => {
                   className={clsx(
                     'h-[32px] mobile:flex-1 rounded-[6px] text-[16px] px-[12px] flex justify-center items-center',
                     period === 'MONTHLY'
-                      ? 'bg-boxFocused text-textItemFocused'
+                      ? 'bg-boxFocused text-newTextColor'
                       : 'cursor-pointer'
                   )}
                   onClick={() => setPeriod('MONTHLY')}
                 >
                   {t('billing_monthly', 'Monthly')}
+                  {percents && (
+                    <FoundingPill
+                      percent={percents.MONTHLY}
+                      active={period === 'MONTHLY'}
+                    />
+                  )}
                 </div>
                 <div
                   className={clsx(
                     'gap-[10px] h-[32px] mobile:flex-1 rounded-[6px] text-[16px] px-[12px] flex justify-center items-center',
                     period === 'YEARLY'
-                      ? 'bg-boxFocused text-textItemFocused'
+                      ? 'bg-boxFocused text-newTextColor'
                       : 'cursor-pointer'
                   )}
                   onClick={() => setPeriod('YEARLY')}
                 >
                   <div>{t('billing_yearly', 'Yearly')}</div>
-                  <div className="bg-[#AA0FA4] text-[white] px-[8px] rounded-[4px] mobile:hidden">
-                    {t('billing_20_percent_off', '20% Off')}
-                  </div>
+                  {percents ? (
+                    <FoundingPill
+                      percent={percents.YEARLY}
+                      active={period === 'YEARLY'}
+                    />
+                  ) : (
+                    <div className="bg-[#AA0FA4] text-[white] px-[8px] rounded-[4px] mobile:hidden">
+                      {t('billing_20_percent_off', '20% Off')}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-[8px] mobile:!grid-cols-2 tablet:grid-cols-4">
+            <div className="grid grid-cols-2 gap-[16px] mobile:!grid-cols-2 mobile:gap-[8px] tablet:grid-cols-4">
               {price.map(
                 ([key, value]) => (
                   <div
                     onClick={() => setTier(key)}
                     key={key}
                     className={clsx(
-                      'cursor-pointer select-none w-[266px] h-[138px] tablet:w-full tablet:h-[124px] p-[24px] tablet:p-[15px] rounded-[20px] flex flex-col',
+                      'cursor-pointer select-none w-full p-[24px] tablet:p-[15px] rounded-[20px] flex flex-col',
+                      founding
+                        ? 'min-h-[138px] tablet:min-h-[124px]'
+                        : 'h-[138px] tablet:h-[124px]',
                       key === tier
-                        ? 'border-[1.5px] border-[#618DFF]'
+                        ? 'border-[1.5px] border-btnPrimary'
                         : 'border-[1.5px] border-newColColor'
                     )}
                   >
                     <div className="text-[20px] mobile:text-[18px] font-[500]">
                       {capitalize(key)}
                     </div>
-                    <div className="text-[24px] mobile:text-[18px] font-[400]">
-                      <span className="text-[44px] mobile:text-[30px] font-[600]">
-                        $
-                        {
+                    <div className="whitespace-nowrap text-[24px] mobile:text-[18px] font-[400] tabular-nums">
+                      <PriceFigure
+                        price={priceFor(
                           value[
                             period === 'MONTHLY' ? 'month_price' : 'year_price'
                           ]
-                        }
-                      </span>{' '}
-                      {period === 'MONTHLY'
-                        ? t('billing_per_month', '/ month')
-                        : t('billing_per_year', '/ year')}
+                        )}
+                      />{' '}
+                      <span className="text-[15px] text-newTextColor/70">
+                        {period === 'MONTHLY'
+                          ? t('billing_per_month', '/ month')
+                          : t('billing_per_year', '/ year')}
+                      </span>
                     </div>
+                    {founding && (
+                      <div className="mt-[4px]">
+                        <FoundingPriceLine
+                          regular={
+                            value[
+                              period === 'MONTHLY' ? 'month_price' : 'year_price'
+                            ]
+                          }
+                          percent={founding.percent}
+                        />
+                      </div>
+                    )}
                   </div>
                 ),
                 []

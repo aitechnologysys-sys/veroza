@@ -178,7 +178,7 @@ const ApplyCouponModal: FC<{ close: () => void }> = ({ close }) => {
       !(await deleteDialog(
         t(
           'cancel_coupon_confirm',
-          'Are you sure you want to cancel this coupon? The user will pay the full price from the next billing cycle.'
+          'Are you sure you want to cancel this coupon? The user will pay the full price from the next billing cycle. If it is a founding discount, they lose it for good.'
         ),
         t('yes_cancel_coupon', 'Yes, cancel coupon'),
         t('cancel_coupon_title', 'Cancel Coupon?'),

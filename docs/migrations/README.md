@@ -28,7 +28,8 @@ SELECT
           WHERE table_name = 'Subscription'
             AND column_name = 'provider')                          AS f2,
   to_regclass('"OAuthSelfHostedAuthorization"') IS NOT NULL        AS f3,
-  to_regclass('"Post_organizationId_publishDate_idx"') IS NOT NULL AS f4;
+  to_regclass('"Post_organizationId_publishDate_idx"') IS NOT NULL AS f4,
+  to_regclass('"FoundingSeat"') IS NOT NULL                        AS f5;
 SQL
 ```
 
@@ -102,6 +103,7 @@ pnpm dev
 | 2 | `2026-11-07-upstream-v2.24.0.sql` | Upstream v2.24.0 (billing provider column, agent memory, clipping) |
 | 3 | `2026-11-07-upstream-v2.25.1.sql` | Upstream v2.25.1 (channel rename, comment threads) |
 | 4 | `2026-11-07-upstream-main-5a131eb0.sql` | Upstream main (user timezone, 5 indexes) |
+| 5 | `2026-12-01-founding-seats.sql` | Founding offer: the `FoundingSeat` table (feature branch `feat/founding-offer`) |
 
 Files 2–4 come with the upstream sync (`chore/upstream-sync-2026-11-07`). If step 2
 shows `f1` as `f` on production today, apply file 1 now; don't wait for the sync.
@@ -119,6 +121,7 @@ Add a row each time you apply a file to a database.
 | production | 2 | 2026-11-12 (version with the `mastra_*` statements removed, PR #35) | Koushik Deb |
 | production | 3 | 2026-11-12 | Koushik Deb |
 | production | 4 | 2026-11-12 | Koushik Deb |
+| production | 5 | not yet | |
 
 ---
 

@@ -7,6 +7,18 @@ import { Subscription } from '@prisma/client';
 import { useDebouncedCallback } from 'use-debounce';
 import ReactLoading from '@gitroom/frontend/components/layout/loading';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
+import {
+  FoundingMemberCard,
+  confirmFoundingCancel,
+  planFoundingPercent,
+  useFoundingMembership,
+} from '@gitroom/frontend/components/billing/founding.member';
+import {
+  FoundingPill,
+  FoundingPriceLine,
+  PriceFigure,
+  foundingPrice,
+} from '@gitroom/frontend/components/billing/founding.price';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { capitalize } from 'lodash';
@@ -239,9 +251,19 @@ const PlanCard: FC<{
   loading: boolean;
   disabled: boolean;
   note?: React.ReactNode;
+  foundingPercent?: number;
 }> = (props) => {
-  const { name, price, yearly, current, action, loading, disabled, note } =
-    props;
+  const {
+    name,
+    price,
+    yearly,
+    current,
+    action,
+    loading,
+    disabled,
+    note,
+    foundingPercent,
+  } = props;
   const t = useT();
   const features = useBillingFeatures(name);
 
@@ -250,7 +272,8 @@ const PlanCard: FC<{
       className={clsx(
         'relative flex flex-col gap-[20px] rounded-[12px] border p-[24px] mobile:p-[20px]',
         current
-          ? 'border-transparent bg-gradient-to-b from-seventh to-btnPrimary text-white shadow-lg shadow-orange-500/25'
+          ? // light: solid Ember (the light seventh tint left white text unreadable); dark keeps the gradient
+            'border-transparent bg-btnPrimary dark:bg-gradient-to-b dark:from-seventh dark:to-btnPrimary text-white shadow-lg shadow-orange-500/25'
           : 'border-newTableBorder bg-newBgColorInner shadow-previewShadow'
       )}
     >
@@ -281,8 +304,12 @@ const PlanCard: FC<{
         )}
       </div>
       <div className="flex items-baseline gap-[6px]">
-        <div className="text-[40px] leading-[48px] font-[600] tracking-tight">
-          ${price}
+        <div className="text-[40px] leading-[48px] font-[600] tracking-tight tabular-nums">
+          {foundingPercent ? (
+            <PriceFigure price={foundingPrice(price, foundingPercent)} />
+          ) : (
+            `$${price}`
+          )}
         </div>
         <div
           className={clsx(
@@ -295,6 +322,15 @@ const PlanCard: FC<{
             : t('billing_per_month', '/ month')}
         </div>
       </div>
+      {!!foundingPercent && (
+        <div className="-mt-[12px]">
+          <FoundingPriceLine
+            regular={price}
+            percent={foundingPercent}
+            inverted={current}
+          />
+        </div>
+      )}
       <div className="relative flex flex-col mb-[8px]">
         <button
           type="button"
@@ -477,6 +513,7 @@ export const MainBillingComponent: FC<{
   const [finishTrial, setFinishTrial] = useState(
     !!queryParams.get('finishTrial')
   );
+  const { data: foundingMembership } = useFoundingMembership();
 
   const finishTrialNow = useCallback(async () => {
     if (
@@ -620,13 +657,20 @@ export const MainBillingComponent: FC<{
         if (billing === 'FREE') {
           if (
             subscription?.cancelAt ||
-            (await deleteDialog(
-              `Are you sure you want to cancel your subscription?
+            (foundingMembership?.member
+              ? await confirmFoundingCancel(
+                  modal.openModal,
+                  t('cancel_subscription_1', 'Cancel subscription'),
+                  foundingMembership,
+                  messages
+                )
+              : await deleteDialog(
+                  `Are you sure you want to cancel your subscription?
               ${messages.join(', ')}`,
-              'Yes, cancel',
-              'Cancel Subscription',
-              'No, keep it'
-            ))
+                  'Yes, cancel',
+                  'Cancel Subscription',
+                  'No, keep it'
+                ))
           ) {
             const checkDiscount = await (
               await fetch('/billing/check-discount')
@@ -777,7 +821,7 @@ export const MainBillingComponent: FC<{
         }
         setLoading(false);
       },
-    [monthlyOrYearly, subscription, user, utm, paymentAction]
+    [monthlyOrYearly, subscription, user, utm, paymentAction, foundingMembership]
   );
   if (user?.isLifetime) {
     router.replace('/');
@@ -811,6 +855,9 @@ export const MainBillingComponent: FC<{
   const tiers = Object.keys(pricing);
   const currentTier = subscription?.subscriptionTier || 'FREE';
   const plans = tiers.filter((name) => !isGeneral || name !== 'FREE');
+  const foundingPercents = foundingMembership?.member
+    ? foundingMembership.percents
+    : null;
 
   const planAction = (name: string): PlanAction => {
     if (currentPackage === name && subscription?.cancelAt) {
@@ -890,6 +937,9 @@ export const MainBillingComponent: FC<{
             )}
           >
             {t('billing_monthly', 'Monthly')}
+            {foundingPercents && (
+              <FoundingPill percent={foundingPercents.MONTHLY} active={!yearly} />
+            )}
           </div>
           <div
             onClick={() => setMonthlyOrYearly('on')}
@@ -899,12 +949,22 @@ export const MainBillingComponent: FC<{
             )}
           >
             {t('billing_yearly', 'Yearly')}
-            <div className="bg-[#AA0FA4] text-white text-[12px] px-[6px] rounded-[4px]">
-              {t('billing_20_percent_off', '20% Off')}
-            </div>
+            {foundingPercents ? (
+              <FoundingPill percent={foundingPercents.YEARLY} active={yearly} />
+            ) : (
+              <div className="bg-[#AA0FA4] text-white text-[12px] px-[6px] rounded-[4px]">
+                {t('billing_20_percent_off', '20% Off')}
+              </div>
+            )}
           </div>
         </div>
       </div>
+      {isGeneral && (
+        <FoundingMemberCard
+          membership={foundingMembership}
+          viewing={yearly ? 'YEARLY' : 'MONTHLY'}
+        />
+      )}
       {subscription?.cancelAt && isGeneral && (
         <div className="flex items-center gap-[12px] rounded-[12px] border border-[#FFAC30]/30 bg-[#FFAC30]/10 px-[16px] py-[12px] text-[14px]">
           <div className="w-[8px] h-[8px] rounded-full bg-[#FFAC30] shrink-0" />
@@ -940,6 +1000,11 @@ export const MainBillingComponent: FC<{
                 yearly ? pricing[name].year_price : pricing[name].month_price
               }
               yearly={yearly}
+              foundingPercent={planFoundingPercent(
+                foundingMembership,
+                name,
+                yearly ? 'YEARLY' : 'MONTHLY'
+              )}
               current={currentPackage === name}
               action={{
                 ...action,

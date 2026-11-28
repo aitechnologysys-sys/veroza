@@ -799,7 +799,7 @@
   "apply_coupon_invalid_months": "Invalid months: enter a whole number between 1 and 12",
   "apply_coupon_failed": "Could not apply the coupon",
   "apply_coupon_success": "Coupon applied",
-  "cancel_coupon_confirm": "Are you sure you want to cancel this coupon? The user will pay the full price from the next billing cycle.",
+  "cancel_coupon_confirm": "Are you sure you want to cancel this coupon? The user will pay the full price from the next billing cycle. If it is a founding discount, they lose it for good.",
   "yes_cancel_coupon": "Yes, cancel coupon",
   "cancel_coupon_title": "Cancel Coupon?",
   "cancel_coupon_failed": "Could not cancel the coupon",

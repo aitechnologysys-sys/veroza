@@ -8,7 +8,11 @@ import {
   Req,
   Res,
   StreamableFile,
+  UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
+import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/founding.offer.service';
 import { ApiTags } from '@nestjs/swagger';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
@@ -37,8 +41,20 @@ export class PublicController {
     private _trackService: TrackService,
     private _agentGraphInsertService: AgentGraphInsertService,
     private _postsService: PostsService,
-    private _subscriptionService: SubscriptionService
+    private _subscriptionService: SubscriptionService,
+    private _foundingOfferService: FoundingOfferService
   ) {}
+
+  // The landing site reads this server-side (once a minute per instance, from
+  // Vercel's shared addresses), so the limit is generous; the answer itself is
+  // cached, so a flood costs almost nothing.
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 1000, ttl: 3600000 } })
+  @Get('/founding-seats')
+  foundingSeats() {
+    return this._foundingOfferService.seatsStatus();
+  }
+
   @Post('/agent')
   async createAgent(@Body() body: { text: string; apiKey: string }) {
     if (

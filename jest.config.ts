@@ -6,9 +6,15 @@
 export default {
   testEnvironment: 'node',
   roots: ['<rootDir>/apps', '<rootDir>/libraries'],
-  testMatch: ['**/*.spec.ts'],
+  // *.spec.tsx are component tests. jsdom can't start here (its optional
+  // `canvas` binding is never built), so they opt in to happy-dom with a
+  // `@jest-environment @happy-dom/jest-environment` docblock.
+  testMatch: ['**/*.spec.ts', '**/*.spec.tsx'],
   testPathIgnorePatterns: ['/node_modules/', '/dist/', '/.next/'],
   setupFiles: ['<rootDir>/jest.setup.ts'],
+  // Closes the Redis client redis.service.ts opens at import time; without it
+  // a run that touches billing code finishes its tests and then hangs.
+  setupFilesAfterEnv: ['<rootDir>/jest-setup/close-shared-handles.ts'],
   transform: {
     '^.+\\.(t|j)sx?$': [
       'ts-jest',
@@ -22,6 +28,7 @@ export default {
           emitDecoratorMetadata: true,
           module: 'commonjs',
           target: 'es2021',
+          jsx: 'react-jsx',
         },
       },
     ],
@@ -33,6 +40,7 @@ export default {
     '/node_modules/(?!(@noble|@scure|nostr-tools|file-type|strtok3|token-types|@tokenizer|uint8array-extras|@borewit)/)',
   ],
   moduleNameMapper: {
+    '\\.(css|scss)$': '<rootDir>/jest-stubs/esm-module.js',
     '^@gitroom/backend/(.*)$': '<rootDir>/apps/backend/src/$1',
     '^@gitroom/frontend/(.*)$': '<rootDir>/apps/frontend/src/$1',
     '^@gitroom/helpers/(.*)$': '<rootDir>/libraries/helpers/src/$1',

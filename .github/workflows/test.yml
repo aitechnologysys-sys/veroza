@@ -12,6 +12,22 @@ jobs:
   unit:
     runs-on: ubuntu-latest
 
+    # Throwaway Postgres for the *.e2e.spec.ts files gated on DB_E2E_DATABASE_URL.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e
+          POSTGRES_DB: e2e
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U e2e" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+
+    env:
+      DB_E2E_DATABASE_URL: postgresql://e2e:e2e@localhost:55432/e2e
+
     steps:
       - uses: actions/checkout@v4
 
@@ -30,7 +46,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # *.e2e.spec.ts files skip themselves unless META_E2E_* env vars are set.
+      - name: Create the test database schema
+        run: DATABASE_URL="$DB_E2E_DATABASE_URL" pnpm prisma-db-push --skip-generate
+
+      # *.e2e.spec.ts files skip themselves unless their env vars are set
+      # (META_E2E_* for the Meta lifecycle, DB_E2E_DATABASE_URL above).
       - name: Unit tests
         run: pnpm test
 

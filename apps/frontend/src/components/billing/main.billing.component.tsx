@@ -586,7 +586,18 @@ export const MainBillingComponent: FC<{
     []
   );
   const updatePayment = useCallback(async () => {
-    const { portal } = await (await fetch('/billing/portal')).json();
+    const response = await fetch('/billing/portal');
+    const { portal } = response.ok ? await response.json() : { portal: null };
+    if (!portal) {
+      toast.show(
+        t(
+          'billing_portal_unavailable',
+          'We could not open the billing portal. Please try again in a moment.'
+        ),
+        'warning'
+      );
+      return;
+    }
     window.location.href = portal;
   }, []);
   const currentPackage = useMemo(() => {

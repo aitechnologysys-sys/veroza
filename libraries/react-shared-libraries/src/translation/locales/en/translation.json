@@ -574,6 +574,7 @@
   "billing_payment_method": "Payment method",
   "billing_payment_method_description": "Update your card, billing address and tax details in the secure billing portal",
   "billing_update_payment_method": "Update payment method",
+  "billing_portal_unavailable": "We could not open the billing portal. Please try again in a moment.",
   "billing_history": "Billing History",
   "billing_search": "Search...",
   "billing_all_statuses": "All statuses",

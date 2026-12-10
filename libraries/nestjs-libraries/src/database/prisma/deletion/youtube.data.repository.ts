@@ -334,10 +334,22 @@ export class YouTubeDataRepository {
     });
   }
 
-  /** Stored YouTube API responses older than the cutoff. */
-  deleteErrorsBefore(cutoff: Date) {
-    return this._errors.model.errors.deleteMany({
+  /**
+   * Stored YouTube API responses older than the cutoff: the `Errors` rows,
+   * and the error text kept on a failed post.
+   */
+  async deleteErrorsBefore(cutoff: Date) {
+    const errors = await this._errors.model.errors.deleteMany({
       where: { platform: YOUTUBE_PROVIDER, createdAt: { lt: cutoff } },
     });
+    await this._posts.model.post.updateMany({
+      where: {
+        error: { not: null },
+        updatedAt: { lt: cutoff },
+        integration: { providerIdentifier: YOUTUBE_PROVIDER },
+      },
+      data: { error: null },
+    });
+    return errors;
   }
 }

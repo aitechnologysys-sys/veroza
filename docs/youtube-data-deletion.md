@@ -39,7 +39,8 @@ It is idempotent, and throws if a store could not be cleared.
 
 The daily job (`runDailyPurge`) also deletes channels that have needed a reconnect
 for more than 7 days (`refreshNeededAt`, e.g. Workspace `invalid_rapt`), and
-`Errors` rows for YouTube older than 30 days.
+`Errors` rows for YouTube older than 30 days, and clears YouTube API error text on
+posts last updated more than 30 days ago.
 
 ## Operations
 

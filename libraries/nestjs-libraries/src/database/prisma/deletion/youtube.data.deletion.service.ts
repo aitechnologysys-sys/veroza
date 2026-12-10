@@ -391,7 +391,12 @@ export class YouTubeDataDeletionService {
     refreshToken: string | null;
   }) {
     const provider = this.provider();
-    const token = integration.refreshToken || integration.token;
+    // Rows from accounts deleted before this service existed hold an MD5 of
+    // each token instead of the token. A hash cannot revoke anything and is
+    // not sent to Google.
+    const usable = (value: string | null) =>
+      value && !/^[0-9a-f]{32}$/.test(value) ? value : undefined;
+    const token = usable(integration.refreshToken) || usable(integration.token);
 
     if (!provider?.revokeToken || !token) {
       return false;

@@ -469,3 +469,16 @@ describe('YouTubeDataDeletionService.runDailyPurge — 30-day metadata', () => {
     expect(order).toEqual(['probe', 'stale']);
   });
 });
+
+describe('YouTubeDataDeletionService — legacy hashed rows', () => {
+  it('does not send an MD5-hashed token to Google, but still deletes the row', async () => {
+    const md5 = 'd41d8cd98f00b204e9800998ecf8427e';
+    const repo = makeRepo([youtubeRow({ token: md5, refreshToken: md5 })]);
+    const provider = makeProvider();
+
+    const result = await build(repo, provider).deleteYouTubeData('int-1', 'safety_net');
+
+    expect(provider.revokeToken).not.toHaveBeenCalled();
+    expect(result).toEqual({ deleted: true, revoked: false });
+  });
+});

@@ -1979,3 +1979,21 @@ model MetaDeletionRequest {
   @@index([metaApp, metaUserId])
   @@index([status])
 }
+
+// Postaryx: the founding offer's 100 seats (features/founding-offer). One row
+// per org. A row is reserved when the customer presses the checkout button,
+// held while the founding subscription trials, confirmed at its first paid
+// invoice and released when that subscription ends. filledAt is set on the
+// seat whose confirmation made 100 paid seats; from then the offer is closed.
+model FoundingSeat {
+  id                   String    @id @default(uuid())
+  organizationId       String    @unique
+  stripeSubscriptionId String?   @unique
+  reservedUntil        DateTime?
+  heldAt               DateTime?
+  confirmedAt          DateTime?
+  releasedAt           DateTime?
+  filledAt             DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+}

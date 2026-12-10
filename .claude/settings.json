@@ -4,6 +4,11 @@
     "deny": [
       "Read(./.env)",
       "Read(.env)",
+      "Read(**/.env)",
+      "Read(**/.env.prod)",
+      "Read(**/.env.local)",
+      "Read(**/.env.production)",
+      "Read(**/.env.development)",
       "Edit(./.env)",
       "Edit(.env)",
       "Bash(cat .env)",
@@ -15,6 +20,21 @@
       "Bash(nano .env)",
       "Bash(vi .env)",
       "Bash(vim .env)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-env-files.mjs\"",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
     ]
   }
 }

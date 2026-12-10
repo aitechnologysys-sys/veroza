@@ -26,6 +26,11 @@
     --new-btn-simple: #1f1c17;
     --new-btn-text: #ffffff;
     --new-btn-primary: #c2410c;
+    /* Ember for small text: #c2410c is under 4.5:1 on the dark surfaces. */
+    --new-accent-text: #e0703a;
+    --new-accent-soft: rgba(194, 65, 12, 0.12);
+    --new-warn-text: #e3b264;
+    --new-warn-soft: rgba(169, 113, 31, 0.16);
     --new-ai-btn: #4e2f1f;
     --new-box-hover: #24211c;
     --new-card-hover: #2e2a24;
@@ -104,6 +109,10 @@
     --new-btn-simple: #fbfaf8;
     --new-btn-text: #191712;
     --new-btn-primary: #c2410c;
+    --new-accent-text: #a8380a;
+    --new-accent-soft: #f4e7df;
+    --new-warn-text: #7a4f12;
+    --new-warn-soft: #f6ecd9;
     --new-ai-btn: #f4e7df;
     --new-box-hover: #f4f1ea;
     --new-card-hover: #f4f1ea;

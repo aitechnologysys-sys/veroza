@@ -29,6 +29,8 @@ import {
   AuthorizationActions,
   Sections,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/founding.offer.service';
+import { FoundingSeatService } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.service';
 
 @ApiTags('Billing')
 @Controller('/billing')
@@ -38,7 +40,9 @@ export class BillingController {
     private _notificationService: NotificationService,
     private _usersService: UsersService,
     private _paymentService: PaymentService,
-    private _billingEventsService: BillingEventsService
+    private _billingEventsService: BillingEventsService,
+    private _foundingOfferService: FoundingOfferService,
+    private _foundingSeatService: FoundingSeatService
   ) {}
 
   // Billing routes are the web platform; the org's own provider (or the web
@@ -99,6 +103,18 @@ export class BillingController {
     return {
       finished: !org.isTrailing,
     };
+  }
+
+  @Get('/founding')
+  founding(@GetOrgFromRequest() org: Organization) {
+    return this._foundingOfferService.membership(org.id);
+  }
+
+  // Called when the customer presses the checkout button, so a seat is only
+  // held by someone actually paying.
+  @Post('/founding/reserve')
+  async reserveFoundingSeat(@GetOrgFromRequest() org: Organization) {
+    return { result: await this._foundingSeatService.reserve(org.id) };
   }
 
   @Post('/embedded')
@@ -166,10 +182,17 @@ export class BillingController {
 
   @Get('/portal')
   async modifyPayment(@GetOrgFromRequest() org: Organization) {
-    const { url } = await (await this.provider(org)).portalLink(org.id);
-    return {
-      portal: url,
-    };
+    const provider = await this.provider(org);
+    try {
+      const { url } = await provider.portalLink(org.id);
+      return {
+        portal: url,
+      };
+    } catch (e) {
+      // Without this the provider's reason is lost behind a bare 500.
+      console.error(`Billing portal failed for organization ${org.id}`, e);
+      throw new HttpException('Could not open the billing portal', 400);
+    }
   }
 
   @Get('/invoices')

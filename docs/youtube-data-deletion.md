@@ -48,7 +48,7 @@ posts last updated more than 30 days ago.
 
 ## Operations
 
-- Backups are kept 6 days (`docs/ORACLE-VM-DEPLOYMENT.md` §12), so a backup copy of
+- Backups are kept 5 days and deleted at the next daily cleanup (`docs/ORACLE-VM-DEPLOYMENT.md` §12), so a backup copy of
   deleted data is gone within 7 days. Delete manual pre-deploy dumps after a
   deploy (`docs/deployment-and-run-process.md` D6).
 - Temporal keeps closed workflow history for 72 hours (`DEFAULT_NAMESPACE_RETENTION`).

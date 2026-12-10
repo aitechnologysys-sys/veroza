@@ -45,7 +45,7 @@ docker exec postaryx-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_D
   > ~/backups/postaryx-$(date +%Y%m%d-%H%M).dump
 ```
 
-Delete this dump once the deploy is confirmed, and in any case within 6 days (see
+Delete this dump once the deploy is confirmed, and in any case within 5 days (see
 step D6 in [../deployment-and-run-process.md](../deployment-and-run-process.md)).
 
 **4. Apply every file that showed `f`, one at a time, in order (1 → 5)**

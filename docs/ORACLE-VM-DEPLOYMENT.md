@@ -382,7 +382,7 @@ mkdir -p "$DIR"
 docker exec postaryx-postgres pg_dump -U postaryx-user postaryx-db-prod | gzip > "$DIR/db-$TS.sql.gz"
 docker run --rm -v postaryx-prod_postaryx-uploads:/u -v "$DIR":/b alpine \
   tar czf "/b/uploads-$TS.tar.gz" -C /u .
-find "$DIR" -name '*.gz' -mtime +5 -delete     # keep 6 days (see below)
+find "$DIR" -name '*.gz' -mtime +4 -delete     # keep 5 days (see below)
 ```
 ```bash
 sudo crontab -e
@@ -391,15 +391,17 @@ sudo crontab -e
 > The uploads volume is named `postaryx-prod_postaryx-uploads` (compose prepends
 > the `-p postaryx-prod` project name). Confirm with `docker volume ls`.
 
-**Retention is 6 days, on purpose.** The privacy policy promises that YouTube data
+**Retention is 5 days, on purpose.** The privacy policy promises that YouTube data
 is deleted within 7 days of a disconnect, revocation, deletion request or account
-deletion. The app deletes it within a day (daily purge), so backups must not
-outlive the remaining 6 days. `-mtime +5` deletes files older than 6 full days.
-Do not raise it without changing the policy first.
+deletion, and says backups are kept 5 days and deleted at the next daily cleanup.
+`-mtime +4` matches files at least 5 full days old; because the cleanup runs once
+a day, a dump is deleted when it is between 5 and just under 6 days old. With the
+app's own deletion taking at most a day, that stays inside 7 days. Do not raise it
+without changing the policy first.
 
 Copy `/opt/backups/` **off the VM** (OCI Object Storage via `oci os object put`,
-or `rsync` elsewhere). Any off-VM copy must expire on the same 6-day schedule
-(for OCI, a bucket lifecycle rule that deletes objects after 6 days). **Test a restore at least once** — a backup you've never
+or `rsync` elsewhere). Any off-VM copy must expire on the same 5-day schedule
+(for OCI, a bucket lifecycle rule that deletes objects after 5 days). **Test a restore at least once** — a backup you've never
 restored is a hope, not a backup.
 
 Restore outline:

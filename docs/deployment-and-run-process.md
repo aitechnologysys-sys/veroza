@@ -513,14 +513,14 @@ untagged layers only, so `postaryx-app:rollback-pre-sync` stays until you
 `docker rmi` it.
 
 **D6. Delete the pre-deploy dump** from C5 once the deploy is confirmed (D1–D3 pass
-and you will not roll back), and in any case within 6 days. It is a full copy of
+and you will not roll back), and in any case within 5 days. It is a full copy of
 the database, and the privacy policy promises deleted YouTube data is gone within
 7 days, which a forgotten dump breaks.
 
 ```bash
 ls -l ~/backups/postaryx-*.dump
 rm ~/backups/postaryx-YYYYMMDD-HHMM.dump          # the C5 dump of this deploy
-find ~/backups -name 'postaryx-*.dump' -mtime +5 -delete   # anything older left behind
+find ~/backups -name 'postaryx-*.dump' -mtime +4 -delete   # anything older left behind
 ```
 
 ---

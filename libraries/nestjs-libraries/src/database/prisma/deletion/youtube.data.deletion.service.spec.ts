@@ -389,3 +389,52 @@ describe('YouTubeDataDeletionService.runDailyPurge', () => {
     expect(result.refreshed).toBe(1);
   });
 });
+
+describe('YouTubeDataDeletionService.processDeletionRequest', () => {
+  const withTargets = () => {
+    const repo: any = makeRepo([youtubeRow({ id: 'a' }), youtubeRow({ id: 'b' })]);
+    repo.findRequestTargets = jest.fn(async () => [
+      { id: 'a', organizationId: 'org-1', name: 'My Channel', deletedAt: null },
+      { id: 'b', organizationId: 'org-1', name: 'My Channel', deletedAt: null },
+    ]);
+    repo.retire = jest.fn(async () => ({ count: 1 }));
+    return repo;
+  };
+
+  it('is a dry run without confirm', async () => {
+    const repo = withTargets();
+
+    const result = await build(repo).processDeletionRequest({ email: 'a@b.c' }, false);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.targets).toHaveLength(2);
+    expect(repo.retire).not.toHaveBeenCalled();
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+  });
+
+  it('retires then deletes every target when confirmed', async () => {
+    const repo = withTargets();
+
+    const result = await build(repo).processDeletionRequest({ email: 'a@b.c' }, true);
+
+    expect(result).toMatchObject({ confirmed: true, deleted: 2, failed: [] });
+    expect(repo.retire).toHaveBeenCalledTimes(2);
+    expect(repo.purgeIntegration).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports failures; the row is already retired for the daily purge', async () => {
+    const repo = withTargets();
+    repo.purgeIntegration.mockImplementationOnce(async () => {
+      throw new Error('db down');
+    });
+
+    const result = await build(repo).processDeletionRequest({ organizationId: 'org-1' }, true);
+
+    expect(result.failed).toEqual(['a']);
+    expect(repo.retire).toHaveBeenCalledWith('a');
+  });
+
+  it('refuses an empty filter', async () => {
+    await expect(build(withTargets()).processDeletionRequest({}, true)).rejects.toThrow();
+  });
+});

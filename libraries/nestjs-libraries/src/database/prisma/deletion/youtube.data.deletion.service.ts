@@ -185,6 +185,45 @@ export class YouTubeDataDeletionService {
   }
 
   /**
+   * Handles an emailed data deletion request. Without `confirm` it only lists
+   * the channels that would be deleted, so the operator can check them first.
+   */
+  async processDeletionRequest(
+    filter: { email?: string; organizationId?: string; integrationId?: string },
+    confirm: boolean
+  ) {
+    if (!filter.email && !filter.organizationId && !filter.integrationId) {
+      throw new Error('Give an email, organizationId or integrationId');
+    }
+
+    const targets = await this._repository.findRequestTargets(filter);
+
+    if (!confirm) {
+      return { confirmed: false, targets, deleted: 0, failed: [] as string[] };
+    }
+
+    let deleted = 0;
+    const failed: string[] = [];
+
+    for (const target of targets) {
+      try {
+        // Retired first: if the deletion fails, the daily purge finishes it.
+        await this._repository.retire(target.id);
+        const result = await this.deleteYouTubeData(
+          target.id,
+          'deletion_request'
+        );
+        deleted += result.deleted ? 1 : 0;
+      } catch (err) {
+        failed.push(target.id);
+        this.logFailure(target.id, 'deletion_request', err);
+      }
+    }
+
+    return { confirmed: true, targets, deleted, failed };
+  }
+
+  /**
    * Deletes the assistant's chat history for an organization. Used on
    * account deletion, where the whole Workspace goes.
    */

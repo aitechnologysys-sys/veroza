@@ -262,6 +262,55 @@ export class YouTubeDataRepository {
     });
   }
 
+  /**
+   * YouTube channels that still hold data, for an operator handling an
+   * emailed deletion request. The email matches any sign-in method, and every
+   * Workspace the person belongs to is included.
+   */
+  findRequestTargets(filter: {
+    email?: string;
+    organizationId?: string;
+    integrationId?: string;
+  }) {
+    return this._integration.model.integration.findMany({
+      where: {
+        providerIdentifier: YOUTUBE_PROVIDER,
+        ...notTombstoned,
+        ...(filter.integrationId ? { id: filter.integrationId } : {}),
+        ...(filter.organizationId
+          ? { organizationId: filter.organizationId }
+          : {}),
+        ...(filter.email
+          ? {
+              organization: {
+                users: {
+                  some: {
+                    user: {
+                      email: { equals: filter.email, mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        name: true,
+        deletedAt: true,
+      },
+    });
+  }
+
+  /** Marks a row deleted, which also queues it for the daily purge. */
+  retire(id: string) {
+    return this._integration.model.integration.updateMany({
+      where: { id, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+  }
+
   /** Stored YouTube API responses older than the cutoff. */
   deleteErrorsBefore(cutoff: Date) {
     return this._errors.model.errors.deleteMany({

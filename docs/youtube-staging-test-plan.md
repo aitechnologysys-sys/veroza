@@ -65,6 +65,7 @@ qv() { q <<SQL
 \set iid '$IID'
 \set org '$ORG'
 \set cid '$CID'
+\set vid '$VID'
 $(cat)
 SQL
 }
@@ -101,6 +102,11 @@ Check `workflow describe` afterwards: it must show `Running` (sleeping). If you 
    ORDER BY "createdAt" DESC LIMIT 5;
    SQL
    export IID=<integration id>  ORG=<organizationId>  CID=<internalId = YouTube channel id>
+   # The published video's id, to find the publish notice that quotes it:
+   export VID=$(qv <<'SQL' | sed -n 3p | tr -d ' '
+   SELECT "releaseId" FROM "Post" WHERE "integrationId" = :'iid' AND "releaseId" IS NOT NULL LIMIT 1;
+   SQL
+   )
    ```
 5. Add a synthetic `Errors` row, since a real YouTube failure is hard to force (**staging only, never production**):
    ```bash
@@ -168,6 +174,10 @@ SELECT (SELECT count(*) FROM "Plugs"                WHERE "integrationId" = :'ii
        (SELECT count(*) FROM "ExisingPlugData"      WHERE "integrationId" = :'iid') AS plug_data,
        (SELECT count(*) FROM "IntegrationsWebhooks" WHERE "integrationId" = :'iid') AS webhooks,
        (SELECT count(*) FROM mastra_messages WHERE content LIKE '%' || :'iid' || '%') AS chat_mentions;
+
+-- F. Publish notices quoting the channel's video ("…published on Youtube at …watch?v=<VID>")
+SELECT count(*) AS publish_notices FROM "Notifications"
+WHERE "organizationId" = :'org' AND (content LIKE '%' || :'vid' || '%' OR link LIKE '%' || :'vid' || '%');
 SQL
 docker exec postaryx-redis redis-cli --scan --pattern "integration:$ORG:$IID:*" | wc -l   # analytics cache keys
 ```
@@ -179,6 +189,7 @@ docker exec postaryx-redis redis-cli --scan --pattern "integration:$ORG:$IID:*" 
 - **C:** `live_posts` = 0 and `posts_with_youtube_data` = 0. `total_posts` stays above 0, because the post rows remain soft-deleted with your own text. That's by design, as with the Meta scrub.
 - **D:** 0.
 - **E:** all 0.
+- **F:** 0. Before the deletion it is 1 or more: the publish notice for the private video.
 - **Redis:** 0.
 
 The Integration row is deliberately kept as an anonymised tombstone (posts reference it). The check is that it holds no YouTube data.
@@ -215,7 +226,7 @@ The Integration row is deliberately kept as an anonymised tombstone (posts refer
    - `{"event":"youtube_data_deleted","integrationId":"<IID>","reason":"google_revoked","revoked":true,...}`. Here `revoked:true` means Google answered 400, i.e. already revoked.
    - `{"event":"youtube_daily_purge",...,"revokedAtGoogle":1,...}`
 6. Run the verification SQL. Everything must pass.
-7. The workspace should get an in-app notice that the channel was removed because access was revoked from the Google Account.
+7. No notice is expected on this path: the daily purge deletes without telling the workspace. Only when the regular token refresh notices the revocation first (the caveat in step 4) does the workspace get an in-app notice that the channel's data was deleted because access was revoked.
 
 ## Scenario 3: account deletion
 

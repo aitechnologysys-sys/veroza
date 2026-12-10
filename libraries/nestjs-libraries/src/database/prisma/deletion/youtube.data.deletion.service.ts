@@ -87,7 +87,8 @@ export const isRevokedGrant = (err: any): boolean => {
  * "All data" is: OAuth tokens (revoked at Google, then erased), the channel
  * ID, title, image and other channel metadata, video IDs and URLs, upload
  * status and error text, stored API responses (`Errors.body`), cached
- * analytics, and assistant chat messages that quote the channel.
+ * analytics, notifications quoting the videos, and assistant chat messages
+ * that quote the channel.
  */
 @Injectable()
 export class YouTubeDataDeletionService {
@@ -177,8 +178,10 @@ export class YouTubeDataDeletionService {
       );
     }
 
-    // Read before the scrub so the per-post cache keys can be built.
+    // Read before the scrub so the per-post cache keys can be built, and the
+    // notifications quoting the videos can be found.
     const postIds = await this._repository.getPostIds(integration.id);
+    const videoRefs = await this._repository.getVideoRefs(integration.id);
 
     // Before the scrub too: once the row is a tombstone nothing retries, so
     // every step that can fail runs while the row still marks work as owed.
@@ -189,7 +192,10 @@ export class YouTubeDataDeletionService {
       )
     );
 
-    await this._repository.purgeIntegration(integration.id, postIds);
+    await this._repository.purgeIntegration(integration.id, postIds, {
+      organizationId: integration.organizationId,
+      videoRefs,
+    });
 
     // Cached analytics expire within an hour anyway; clearing them makes the
     // deletion immediate. An unfinished sweep is a failure, so it is retried.
@@ -314,8 +320,9 @@ export class YouTubeDataDeletionService {
   /**
    * Daily safety net. Deletes YouTube data that should already be gone,
    * detects grants revoked from the Google side, keeps stored channel
-   * metadata fresh (no older than 30 days), and drops stored API responses
-   * older than 30 days.
+   * metadata fresh (no older than 30 days), drops stored API responses
+   * older than 30 days, and deletes notifications quoting YouTube video
+   * links once no channel needs them or after 30 days.
    */
   async runDailyPurge(now = new Date()) {
     const result = {
@@ -326,6 +333,7 @@ export class YouTubeDataDeletionService {
       flagged: 0,
       failed: 0,
       errorsDeleted: 0,
+      notificationsDeleted: 0,
     };
 
     // 1. Disconnected channels, deleted organizations, expired reconnects.
@@ -390,6 +398,13 @@ export class YouTubeDataDeletionService {
       new Date(now.getTime() - YOUTUBE_API_DATA_MAX_AGE_DAYS * DAY)
     );
     result.errorsDeleted = count;
+
+    // 5. Notifications quoting a YouTube video link, in Workspaces with no
+    // connected YouTube channel, or older than 30 days anywhere.
+    const notices = await this._repository.deleteYouTubeNotifications(
+      new Date(now.getTime() - YOUTUBE_API_DATA_MAX_AGE_DAYS * DAY)
+    );
+    result.notificationsDeleted = notices.count;
 
     this._logger.log(JSON.stringify({ event: 'youtube_daily_purge', ...result }));
 

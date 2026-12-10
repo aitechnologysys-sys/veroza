@@ -16,6 +16,7 @@ promise. Change either side only together with the other.
 | `Errors` | `body` = YouTube API request/response, `message` | Rows deleted |
 | `Plugs`, `ExisingPlugData`, `IntegrationsWebhooks` | per-channel automation | Rows deleted |
 | Redis `integration:{org}:{integrationId}:*` and `integration:{org}:{postId}:*` | channel and video analytics | Deleted (they also expire after 1 hour) |
+| `Notifications` | publish notices quoting the video URL ("…published on Youtube at …watch?v=…") | The Workspace's notices containing one of the channel's video IDs or URLs deleted, in the same transaction. The daily job also deletes notices with a YouTube video link in Workspaces with no connected YouTube channel, and any older than 30 days |
 | `mastra_messages` | assistant tool output quoting the channel | Messages mentioning the integration ID deleted; on account deletion the organization's whole assistant history is deleted |
 | Google | the OAuth grant | Revoked at `oauth2.googleapis.com/revoke` with the refresh token |
 
@@ -54,8 +55,12 @@ YouTube data is deleted (`YOUTUBE_RECONNECT_WARNING`; sent once, when the flag i
 
 The daily job (`runDailyPurge`) also deletes channels that have needed a reconnect
 for more than 7 days (`refreshNeededAt`, e.g. Workspace `invalid_rapt`), and
-`Errors` rows for YouTube older than 30 days, and clears YouTube API error text on
-posts last updated more than 30 days ago.
+`Errors` rows for YouTube older than 30 days, clears YouTube API error text on
+posts last updated more than 30 days ago, and deletes notifications quoting a
+YouTube video link (`youtube.com/watch`, `youtu.be/`, `youtube.com/shorts`) in
+Workspaces with no connected YouTube channel, or older than 30 days anywhere
+(`notificationsDeleted` in its log). Publish emails already sent are outside
+Postaryx's control.
 
 ## Operations
 

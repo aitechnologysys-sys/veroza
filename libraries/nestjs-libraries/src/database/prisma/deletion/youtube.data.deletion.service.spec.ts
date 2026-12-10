@@ -5,6 +5,12 @@ import {
 
 const NOW = new Date('2026-12-11T00:00:00Z');
 
+/** What purgeIntegration gets to delete the channel's publish notices. */
+const VIDEO_NOTICES = {
+  organizationId: 'org-1',
+  videoRefs: ['dQw4w9WgXcQ', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
+};
+
 const youtubeRow = (over: Record<string, any> = {}) => ({
   id: 'int-1',
   organizationId: 'org-1',
@@ -37,6 +43,11 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     findPendingPurge: jest.fn(async () => [] as string[]),
     findActive: jest.fn(async () => [] as any[]),
     getPostIds: jest.fn(async () => ['post-1', 'post-2']),
+    getVideoRefs: jest.fn(async () => [
+      'dQw4w9WgXcQ',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    ]),
+    deleteYouTubeNotifications: jest.fn(async () => ({ count: 2 })),
     purgeIntegration: jest.fn(async (id: string) => {
       calls.push(`purge:${id}`);
       const row = store.get(id)!;
@@ -129,7 +140,7 @@ describe('YouTubeDataDeletionService.deleteYouTubeData', () => {
     expect(result).toEqual({ deleted: true, revoked: true });
     // The refresh token, not the hour-long access token.
     expect(provider.revokeToken).toHaveBeenCalledWith('refresh-token');
-    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2']);
+    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2'], VIDEO_NOTICES);
     expect(repo.deleteChatMessagesMentioning).toHaveBeenCalledWith('org-1', 'int-1');
     expect(cache.clearIntegrationAnalytics).toHaveBeenCalledWith('org-1', 'int-1', [
       'post-1',
@@ -314,6 +325,17 @@ describe('YouTubeDataDeletionService.runDailyPurge', () => {
     expect(result.errorsDeleted).toBe(3);
   });
 
+  it('deletes notifications quoting YouTube video links, with the 30-day cutoff', async () => {
+    const repo = makeRepo();
+
+    const result = await build(repo).runDailyPurge(NOW);
+
+    expect(repo.deleteYouTubeNotifications).toHaveBeenCalledWith(
+      new Date('2026-11-11T00:00:00Z')
+    );
+    expect(result.notificationsDeleted).toBe(2);
+  });
+
   it('refreshes channel metadata for connected channels', async () => {
     const repo = makeRepo();
     repo.findActive.mockResolvedValue([
@@ -350,7 +372,7 @@ describe('YouTubeDataDeletionService.runDailyPurge', () => {
     const result = await build(repo, provider).runDailyPurge(NOW);
 
     expect(result.revokedAtGoogle).toBe(1);
-    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2']);
+    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2'], VIDEO_NOTICES);
   });
 
   it('flags an invalid_rapt channel for reconnect instead of deleting it', async () => {
@@ -448,7 +470,7 @@ describe('YouTubeDataDeletionService.runDailyPurge — 30-day metadata', () => {
     const result = await build(repo).runDailyPurge(NOW);
 
     expect(repo.findStaleMetadata).toHaveBeenCalledWith(new Date('2026-11-11T00:00:00Z'));
-    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2']);
+    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2'], VIDEO_NOTICES);
     expect(result.purged).toBe(1);
   });
 
@@ -599,7 +621,7 @@ describe('YouTubeDataDeletionService — revoke retries, then gives up after 5 d
     const result = await service.deleteYouTubeData('int-1', 'safety_net', NOW);
 
     expect(result).toEqual({ deleted: true, revoked: false });
-    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2']);
+    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2'], VIDEO_NOTICES);
     expect(repo.store.get('int-1')).toMatchObject({ token: '', refreshToken: null });
     expect(events()).toEqual(['youtube_revoke_gave_up']);
   });
@@ -643,5 +665,40 @@ describe('YouTubeDataDeletionService — revoke retries, then gives up after 5 d
     const result = await service.processDeletionRequest({ integrationId: 'int-1' }, true);
 
     expect(result).toMatchObject({ deleted: 0, failed: [], pending: ['int-1'] });
+  });
+});
+
+describe('YouTubeDataDeletionService — publish notifications', () => {
+  it('reads the video refs before the scrub and hands them to the same transaction', async () => {
+    const repo = makeRepo();
+    const order: string[] = [];
+    repo.getVideoRefs.mockImplementation(async () => {
+      order.push('readVideoRefs');
+      return ['vid-1'];
+    });
+    repo.purgeIntegration.mockImplementation(async () => {
+      order.push('purge');
+    });
+
+    await build(repo).deleteYouTubeData('int-1', 'disconnect', NOW);
+
+    expect(order).toEqual(['readVideoRefs', 'purge']);
+    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2'], {
+      organizationId: 'org-1',
+      videoRefs: ['vid-1'],
+    });
+  });
+
+  it('reads nothing and deletes nothing while a revoke is pending', async () => {
+    const repo = makeRepo();
+    const provider = makeProvider({ revokeToken: failingRevoke(503) });
+    const service = build(repo, provider);
+    jest.spyOn(service['_logger'], 'warn').mockImplementation(() => undefined);
+    jest.spyOn(service['_logger'], 'error').mockImplementation(() => undefined);
+
+    await service.deleteYouTubeData('int-1', 'disconnect', NOW);
+
+    expect(repo.getVideoRefs).not.toHaveBeenCalled();
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
   });
 });

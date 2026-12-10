@@ -34,6 +34,16 @@ export type YouTubePurgeTarget = {
   deletedAt: Date | null;
 };
 
+/**
+ * Text that marks a notification as quoting a YouTube video: the publish
+ * notice reads "Your post has been published on Youtube at <releaseURL>".
+ */
+export const YOUTUBE_VIDEO_LINK_PATTERNS = [
+  'youtube.com/watch',
+  'youtu.be/',
+  'youtube.com/shorts',
+];
+
 const notTombstoned = {
   NOT: {
     AND: [
@@ -153,6 +163,62 @@ export class YouTubeDataRepository {
   }
 
   /**
+   * The video IDs and URLs YouTube returned for this channel's posts. Read
+   * before the scrub, which clears them, so the notifications quoting them
+   * can be found.
+   */
+  getVideoRefs(integrationId: string) {
+    return this._posts.model.post
+      .findMany({
+        where: {
+          integrationId,
+          OR: [{ releaseId: { not: null } }, { releaseURL: { not: null } }],
+        },
+        select: { releaseId: true, releaseURL: true },
+      })
+      .then((rows) => [
+        ...new Set(
+          rows
+            .flatMap((r) => [r.releaseId, r.releaseURL])
+            .filter((v): v is string => !!v && v.trim().length > 0)
+        ),
+      ]);
+  }
+
+  /**
+   * Daily safety net for notifications that quote a YouTube video link:
+   * deletes those in Workspaces with no connected YouTube channel left, and
+   * any older than the cutoff. Catches notices from before per-channel
+   * cleanup existed, and any a per-channel cleanup could not match.
+   */
+  deleteYouTubeNotifications(cutoff: Date) {
+    return this._prisma.notifications.deleteMany({
+      where: {
+        AND: [
+          {
+            OR: YOUTUBE_VIDEO_LINK_PATTERNS.flatMap((pattern) => [
+              { content: { contains: pattern, mode: 'insensitive' as const } },
+              { link: { contains: pattern, mode: 'insensitive' as const } },
+            ]),
+          },
+          {
+            OR: [
+              { createdAt: { lt: cutoff } },
+              {
+                organization: {
+                  Integration: {
+                    none: { providerIdentifier: YOUTUBE_PROVIDER, deletedAt: null },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+  }
+
+  /**
    * Deletes every YouTube-derived value held against one integration, in one
    * transaction so a failure leaves nothing half-done.
    *
@@ -161,12 +227,35 @@ export class YouTubeDataRepository {
    *   `error` = API error text) are cleared and the post is retired. The
    *   customer's own text and settings stay, as with the Meta scrub.
    * - Plugs, their stored data and webhook links: removed.
+   * - `Notifications` quoting one of the channel's videos: removed.
    * - `Integration`: turned into a tombstone (see youtube.tombstone.ts).
    */
-  async purgeIntegration(id: string, postIds: string[]) {
+  async purgeIntegration(
+    id: string,
+    postIds: string[],
+    notices: { organizationId: string; videoRefs: string[] } = {
+      organizationId: '',
+      videoRefs: [],
+    }
+  ) {
     const now = new Date();
 
     await this._transaction.model.$transaction([
+      // Publish notices quote the video URL; matched on the IDs and URLs
+      // read before the scrub, within this channel's Workspace only.
+      ...(notices.organizationId && notices.videoRefs.length
+        ? [
+            this._prisma.notifications.deleteMany({
+              where: {
+                organizationId: notices.organizationId,
+                OR: notices.videoRefs.flatMap((ref) => [
+                  { content: { contains: ref } },
+                  { link: { contains: ref } },
+                ]),
+              },
+            }),
+          ]
+        : []),
       this._errors.model.errors.deleteMany({
         where: { postId: { in: postIds } },
       }),

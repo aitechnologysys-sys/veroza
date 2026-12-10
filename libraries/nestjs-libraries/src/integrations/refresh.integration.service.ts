@@ -8,6 +8,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { TemporalService } from 'nestjs-temporal-core';
 import { timer } from '@gitroom/helpers/utils/timer';
+import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
 
 @Injectable()
 export class RefreshIntegrationService {
@@ -15,7 +16,8 @@ export class RefreshIntegrationService {
     private _integrationManager: IntegrationManager,
     @Inject(forwardRef(() => IntegrationService))
     private _integrationService: IntegrationService,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _youtubeDataDeletionService?: YouTubeDataDeletionService
   ) {}
   async refresh(integration: Integration, cause = ''): Promise<false | AuthTokenDetails> {
     const socialProvider = this._integrationManager.getSocialIntegration(
@@ -26,6 +28,23 @@ export class RefreshIntegrationService {
 
     if (!refresh) {
       return false as const;
+    }
+
+    // YouTube: a channel deleted while the refresh was in flight must not be
+    // written back. The upsert below matches on internalId, which a deletion
+    // replaces, so it would otherwise recreate the row with the old channel.
+    if (integration.providerIdentifier === 'youtube') {
+      const current = await this._integrationService.getIntegrationById(
+        integration.organizationId,
+        integration.id
+      );
+      if (
+        !current ||
+        current.deletedAt ||
+        current.internalId !== integration.internalId
+      ) {
+        return false as const;
+      }
     }
 
     await this._integrationService.createOrUpdateIntegration(
@@ -138,6 +157,37 @@ export class RefreshIntegrationService {
         }
         if (attempt < 2) {
           await timer(1000 * (attempt + 1));
+        }
+      }
+
+      // YouTube: invalid_grant means the user revoked Postaryx in their Google
+      // Account. Delete the channel's data now instead of keeping it until a
+      // reconnect that may never come.
+      if (
+        integration.providerIdentifier === 'youtube' &&
+        refreshError &&
+        this._youtubeDataDeletionService
+      ) {
+        try {
+          const deleted =
+            await this._youtubeDataDeletionService.handleRefreshFailure(
+              integration.id,
+              refreshError
+            );
+          if (deleted) {
+            await this._integrationService.informAboutRefreshError(
+              integration.organizationId,
+              integration,
+              'because access was revoked from your Google Account, so its stored YouTube data was deleted'
+            );
+            return false;
+          }
+        } catch (err) {
+          // Falls through to the reconnect flag; the daily purge retries.
+          console.error(
+            `YouTube data deletion after a revoked grant failed for integration ${integration.id}`,
+            (err as Error)?.message
+          );
         }
       }
 

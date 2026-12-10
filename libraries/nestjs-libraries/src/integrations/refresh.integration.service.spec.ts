@@ -15,6 +15,21 @@
  * visible route was delete-and-re-add, which randomises the old row's
  * internalId and detaches its post history.
  */
+// The service only needs these as DI tokens. Their real modules pull in the
+// storage layer, whose `file-type` dependency is ESM-only and cannot load
+// under this Jest config, which stopped the whole suite from running.
+jest.mock(
+  '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service',
+  () => ({ IntegrationService: class IntegrationService {} })
+);
+jest.mock(
+  '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service',
+  () => ({ YouTubeDataDeletionService: class YouTubeDataDeletionService {} })
+);
+jest.mock('@gitroom/nestjs-libraries/integrations/integration.manager', () => ({
+  IntegrationManager: class IntegrationManager {},
+}));
+
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 
 const INTEGRATION = {
@@ -196,5 +211,107 @@ describe('default capability', () => {
     await service.refresh(INTEGRATION);
 
     expect(provider.refreshToken).toHaveBeenCalled();
+  });
+});
+
+describe('RefreshIntegrationService — YouTube revoked grants', () => {
+  const YT = {
+    ...INTEGRATION,
+    providerIdentifier: 'youtube',
+    internalId: 'UC123',
+  };
+
+  const youtubeProvider = (refreshToken: jest.Mock) => ({
+    identifier: 'youtube',
+    oneTimeToken: false,
+    refreshToken,
+  });
+
+  const build = (provider: any, handled: boolean | Error, stored: any = YT) => {
+    const integrationService = {
+      refreshNeeded: jest.fn(async () => true),
+      getIntegrationById: jest.fn(async () => stored),
+      informAboutRefreshError: jest.fn(async () => undefined),
+      createOrUpdateIntegration: jest.fn(async () => ({ id: 'row-1' })),
+    };
+    const youtube = {
+      handleRefreshFailure: jest.fn(async () => {
+        if (handled instanceof Error) throw handled;
+        return handled;
+      }),
+    };
+    const service = new RefreshIntegrationService(
+      { getSocialIntegration: () => provider } as any,
+      integrationService as any,
+      {} as any,
+      youtube as any
+    );
+    return { service, integrationService, youtube };
+  };
+
+  const invalidGrant = () =>
+    Object.assign(new Error('invalid_grant'), {
+      response: { data: { error: 'invalid_grant' } },
+    });
+
+  it('deletes the data on invalid_grant and does not flag for reconnect', async () => {
+    const err = invalidGrant();
+    const { service, integrationService, youtube } = build(
+      youtubeProvider(jest.fn(async () => Promise.reject(err))),
+      true
+    );
+
+    await expect(service.refresh(YT)).resolves.toBe(false);
+
+    expect(youtube.handleRefreshFailure).toHaveBeenCalledWith('row-1', err);
+    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+    expect(integrationService.informAboutRefreshError).toHaveBeenCalledWith(
+      'org-1',
+      YT,
+      expect.stringContaining('revoked')
+    );
+  });
+
+  it('flags for reconnect when the failure is not a revoked grant', async () => {
+    const { service, integrationService } = build(
+      youtubeProvider(jest.fn(async () => Promise.reject(new Error('ETIMEDOUT')))),
+      false
+    );
+
+    await expect(service.refresh(YT)).resolves.toBe(false);
+
+    expect(integrationService.refreshNeeded).toHaveBeenCalledWith('org-1', 'row-1');
+  });
+
+  it('falls back to the reconnect flag when the deletion itself fails', async () => {
+    const { service, integrationService } = build(
+      youtubeProvider(jest.fn(async () => Promise.reject(invalidGrant()))),
+      new Error('db down')
+    );
+
+    await expect(service.refresh(YT)).resolves.toBe(false);
+
+    expect(integrationService.refreshNeeded).toHaveBeenCalled();
+  });
+
+  it('does not write tokens back onto a channel deleted mid-refresh', async () => {
+    const refresh = jest.fn(async () => ({
+      accessToken: 'new',
+      refreshToken: 'r',
+      expiresIn: 3600,
+      id: '1',
+      name: 'n',
+      picture: '',
+      username: '',
+    }));
+    const { service, integrationService } = build(youtubeProvider(refresh), false, {
+      ...YT,
+      internalId: 'deleted_abc',
+      deletedAt: new Date(),
+    });
+
+    await expect(service.refresh(YT)).resolves.toBe(false);
+
+    expect(integrationService.createOrUpdateIntegration).not.toHaveBeenCalled();
   });
 });

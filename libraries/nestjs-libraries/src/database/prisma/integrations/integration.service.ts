@@ -30,6 +30,7 @@ import utc from 'dayjs/plugin/utc';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { TemporalService } from 'nestjs-temporal-core';
+import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
 
 dayjs.extend(utc);
 
@@ -43,7 +44,8 @@ export class IntegrationService {
     private _notificationService: NotificationService,
     @Inject(forwardRef(() => RefreshIntegrationService))
     private _refreshIntegrationService: RefreshIntegrationService,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _youtubeDataDeletionService?: YouTubeDataDeletionService
   ) {}
 
   async changeActiveCron(orgId: string) {
@@ -415,6 +417,32 @@ export class IntegrationService {
       org,
       id
     );
+
+    // YouTube: revoke with the refresh token and delete every stored YouTube
+    // value, not just the credentials (YouTube API Services policy).
+    if (
+      integration?.providerIdentifier === 'youtube' &&
+      this._youtubeDataDeletionService
+    ) {
+      // Retire the row first, so that if the deletion below fails the daily
+      // purge still finds it and finishes the job.
+      const retired = await this._integrationRepository.deleteChannel(org, id);
+      try {
+        await this._youtubeDataDeletionService.deleteYouTubeData(
+          id,
+          'disconnect'
+        );
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            event: 'youtube_disconnect_deletion_deferred',
+            integrationId: id,
+            message: (err as Error)?.message,
+          })
+        );
+      }
+      return retired;
+    }
 
     if (integration) {
       await this.revokeUpstreamAuthorization(integration);

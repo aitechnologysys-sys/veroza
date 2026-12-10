@@ -11,6 +11,14 @@ export const YOUTUBE_TOMBSTONE_NAME = 'Deleted channel';
 
 export const YOUTUBE_TOMBSTONE_PREFIX = 'deleted_';
 
+/**
+ * Appended to every "reconnect your channel" notice for YouTube. The daily
+ * purge deletes a channel that has needed reconnecting for 7 days
+ * (YOUTUBE_RECONNECT_WINDOW_DAYS), so the Workspace is told up front.
+ */
+export const YOUTUBE_RECONNECT_WARNING =
+  'Reconnect this YouTube channel within 7 days, or Postaryx will delete its stored YouTube data (channel details, video IDs, upload status and tokens) as required by YouTube API Services policy';
+
 export const isYouTubeTombstone = (integration: {
   name: string;
   internalId: string;

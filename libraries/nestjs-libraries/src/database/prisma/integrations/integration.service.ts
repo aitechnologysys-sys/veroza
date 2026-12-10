@@ -31,6 +31,7 @@ import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/au
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { TemporalService } from 'nestjs-temporal-core';
 import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
+import { YOUTUBE_RECONNECT_WARNING } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
 dayjs.extend(utc);
 
@@ -325,7 +326,11 @@ export class IntegrationService {
     await this._notificationService.inAppNotification(
       orgId,
       `Could not refresh your ${integration.providerIdentifier} channel`,
-      `Could not refresh your ${integration.providerIdentifier} channel ${err}. Please go back to the system and connect it again ${process.env.FRONTEND_URL}/launches`,
+      `Could not refresh your ${integration.providerIdentifier} channel ${err}. Please go back to the system and connect it again ${process.env.FRONTEND_URL}/launches${
+        integration.providerIdentifier === 'youtube'
+          ? `. ${YOUTUBE_RECONNECT_WARNING}`
+          : ''
+      }`,
       true,
       false,
       'info'

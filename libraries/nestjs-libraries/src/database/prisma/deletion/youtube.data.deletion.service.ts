@@ -1,9 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { AnalyticsCacheService } from '@gitroom/nestjs-libraries/redis/analytics.cache.service';
+import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { YouTubeDataRepository } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.repository';
 import {
   YOUTUBE_PROVIDER,
+  YOUTUBE_RECONNECT_WARNING,
   isYouTubeTombstone,
 } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
@@ -77,7 +79,8 @@ export class YouTubeDataDeletionService {
   constructor(
     private _repository: YouTubeDataRepository,
     private _integrationManager: IntegrationManager,
-    private _analyticsCacheService: AnalyticsCacheService
+    private _analyticsCacheService: AnalyticsCacheService,
+    private _notificationService?: NotificationService
   ) {}
 
   private provider(): YouTubeProviderLike | undefined {
@@ -337,7 +340,7 @@ export class YouTubeDataDeletionService {
     if (!integration.refreshToken) {
       // Nothing can renew this grant; treat it like a channel waiting for a
       // reconnect so it is deleted after the window.
-      await this._repository.flagForReconnect(integration.id);
+      await this.flagAndNotify(integration);
       return 'flagged';
     }
 
@@ -350,7 +353,7 @@ export class YouTubeDataDeletionService {
         return 'revoked';
       }
       if (`${(err as any)?.response?.data?.error_subtype || ''} ${(err as any)?.message || ''}`.includes('invalid_rapt')) {
-        await this._repository.flagForReconnect(integration.id);
+        await this.flagAndNotify(integration);
         return 'flagged';
       }
       // Network or Google outage: try again tomorrow.
@@ -375,6 +378,39 @@ export class YouTubeDataDeletionService {
     });
 
     return 'refreshed';
+  }
+
+  /**
+   * Flags a channel for reconnect and tells the Workspace, by in-app
+   * notification and email to its members, that its YouTube data will be
+   * deleted if it is not reconnected within 7 days. Only the call that sets
+   * the flag notifies. A failed notice does not undo the flag.
+   */
+  private async flagAndNotify(integration: {
+    id: string;
+    organizationId: string;
+  }) {
+    const flagged = await this._repository.flagForReconnect(integration.id);
+    if (!flagged || !this._notificationService) {
+      return;
+    }
+
+    try {
+      await this._notificationService.inAppNotification(
+        integration.organizationId,
+        'Your YouTube channel needs to be reconnected',
+        `Postaryx can no longer refresh access to one of your YouTube channels. Please connect it again ${process.env.FRONTEND_URL}/launches. ${YOUTUBE_RECONNECT_WARNING}.`,
+        true,
+        false,
+        'info'
+      );
+    } catch (err) {
+      this._logger.warn(
+        `Could not send the reconnect notice for integration ${integration.id}: ${
+          (err as Error)?.message
+        }`
+      );
+    }
   }
 
   /**

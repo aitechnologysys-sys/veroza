@@ -89,3 +89,36 @@ describe('IntegrationService.deleteChannel — YouTube', () => {
     expect(order).toEqual(['revokeAccessToken', 'softDelete']);
   });
 });
+
+describe('IntegrationService.informAboutRefreshError — YouTube deadline', () => {
+  const notify = async (providerIdentifier: string) => {
+    const notifications = { inAppNotification: jest.fn(async () => undefined) };
+    const service = new IntegrationService(
+      {} as any,
+      {} as any,
+      {} as any,
+      notifications as any,
+      {} as any,
+      {} as any
+    );
+    await service.informAboutRefreshError('org-1', {
+      id: 'int-1',
+      providerIdentifier,
+    } as any);
+    return notifications.inAppNotification.mock.calls[0] as any[];
+  };
+
+  it('warns that YouTube data is deleted unless reconnected within 7 days', async () => {
+    const [org, , message, sendEmail] = await notify('youtube');
+
+    expect(org).toBe('org-1');
+    expect(message).toMatch(/Reconnect this YouTube channel within 7 days/);
+    expect(sendEmail).toBe(true);
+  });
+
+  it('leaves notices for other providers unchanged', async () => {
+    const [, , message] = await notify('linkedin');
+
+    expect(message).not.toMatch(/7 days/);
+  });
+});

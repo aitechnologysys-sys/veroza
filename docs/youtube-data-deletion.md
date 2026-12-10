@@ -37,6 +37,10 @@ It is idempotent, and throws if a store could not be cleared.
 | Revoked in Google Account permissions | `RefreshIntegrationService` on `invalid_grant`, and the daily job's grant check | On the next refresh, or within a day |
 | Anything that failed above | `youtubeDataPurgeWorkflow` (daily) | Within a day |
 
+When a YouTube channel is flagged for reconnect, the Workspace's members get an
+in-app notice and an email saying it must be reconnected within 7 days or its
+YouTube data is deleted (`YOUTUBE_RECONNECT_WARNING`; sent once, when the flag is set).
+
 The daily job (`runDailyPurge`) also deletes channels that have needed a reconnect
 for more than 7 days (`refreshNeededAt`, e.g. Workspace `invalid_rapt`), and
 `Errors` rows for YouTube older than 30 days, and clears YouTube API error text on

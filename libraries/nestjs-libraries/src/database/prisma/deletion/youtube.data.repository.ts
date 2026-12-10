@@ -272,17 +272,15 @@ export class YouTubeDataRepository {
 
   /**
    * Marks a channel as needing a reconnect and starts its 7-day window, the
-   * same state a failed refresh leaves it in.
+   * same state a failed refresh leaves it in. Returns true only for the call
+   * that flipped the flag, so the Workspace is notified once.
    */
   async flagForReconnect(id: string) {
-    await this._integration.model.integration.updateMany({
-      where: { id, refreshNeededAt: null },
-      data: { refreshNeededAt: new Date() },
+    const { count } = await this._integration.model.integration.updateMany({
+      where: { id, refreshNeeded: false },
+      data: { refreshNeeded: true, refreshNeededAt: new Date() },
     });
-    await this._integration.model.integration.update({
-      where: { id },
-      data: { refreshNeeded: true },
-    });
+    return count === 1;
   }
 
   /**

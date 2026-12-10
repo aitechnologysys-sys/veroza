@@ -53,7 +53,7 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     }),
     deleteChatHistory: jest.fn(async () => undefined),
     updateFromProbe: jest.fn(async () => ({ count: 1 })),
-    flagForReconnect: jest.fn(async () => undefined),
+    flagForReconnect: jest.fn(async () => true),
     deleteErrorsBefore: jest.fn(async () => ({ count: 3 })),
     findStaleMetadata: jest.fn(async () => [] as string[]),
   };
@@ -480,5 +480,70 @@ describe('YouTubeDataDeletionService — legacy hashed rows', () => {
 
     expect(provider.revokeToken).not.toHaveBeenCalled();
     expect(result).toEqual({ deleted: true, revoked: false });
+  });
+});
+
+describe('YouTubeDataDeletionService — reconnect notice', () => {
+  const raptChannel = () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([
+      { id: 'int-1', organizationId: 'org-1', internalId: 'UC123', refreshToken: 'refresh-token' },
+    ]);
+    const provider = makeProvider({
+      refreshToken: jest.fn(async () => {
+        throw googleError('invalid_grant', 'invalid_rapt');
+      }),
+    });
+    return { repo, provider };
+  };
+
+  const buildWithNotifications = (repo: any, provider: any, notifications: any) =>
+    new YouTubeDataDeletionService(
+      repo,
+      { getSocialIntegration: jest.fn(() => provider) } as any,
+      makeCache() as any,
+      notifications
+    );
+
+  it('tells the Workspace, by in-app notice and email, about the 7-day deadline', async () => {
+    const { repo, provider } = raptChannel();
+    const notifications = { inAppNotification: jest.fn(async () => undefined) };
+
+    await buildWithNotifications(repo, provider, notifications).runDailyPurge(NOW);
+
+    expect(notifications.inAppNotification).toHaveBeenCalledTimes(1);
+    const [org, subject, message, sendEmail, digest, type] =
+      notifications.inAppNotification.mock.calls[0] as any[];
+    expect(org).toBe('org-1');
+    expect(subject).toMatch(/reconnected/);
+    expect(message).toMatch(/within 7 days/);
+    expect(message).toMatch(/delete its stored YouTube data/);
+    // Email to the Workspace members, sent whatever their email preferences.
+    expect([sendEmail, digest, type]).toEqual([true, false, 'info']);
+  });
+
+  it('does not notify again for a channel that was already flagged', async () => {
+    const { repo, provider } = raptChannel();
+    repo.flagForReconnect.mockResolvedValue(false);
+    const notifications = { inAppNotification: jest.fn(async () => undefined) };
+
+    await buildWithNotifications(repo, provider, notifications).runDailyPurge(NOW);
+
+    expect(notifications.inAppNotification).not.toHaveBeenCalled();
+  });
+
+  it('keeps the flag when the notice cannot be sent', async () => {
+    const { repo, provider } = raptChannel();
+    const notifications = {
+      inAppNotification: jest.fn(async () => {
+        throw new Error('smtp down');
+      }),
+    };
+
+    const result = await buildWithNotifications(repo, provider, notifications).runDailyPurge(NOW);
+
+    expect(repo.flagForReconnect).toHaveBeenCalledWith('int-1');
+    expect(result.flagged).toBe(1);
+    expect(result.failed).toBe(0);
   });
 });

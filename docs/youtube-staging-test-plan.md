@@ -17,6 +17,38 @@ for Temporal. If `docker ps` on the server shows other names, swap them in.
 
 Run every command on the staging server, from the app checkout that holds its `.env`.
 
+## Running it on a local dev machine
+
+The same plan works against the local stack from `docker-compose.dev.yaml`. On a
+dev machine, `purge_now` and the synthetic `Errors` insert are fine to use. Only
+these parts change:
+
+| Staging | Local |
+|---|---|
+| Run on the server | Run from the repo root (the checkout with `.env`) |
+| Apps run under pm2 in the `postaryx` container | Apps run with `pnpm dev:backend`, `pnpm dev:orchestrator`, `pnpm dev:frontend`. Send each one's output to a file, e.g. `pnpm dev:orchestrator > /tmp/orchestrator.log 2>&1` |
+| `plogs` / `blogs` read pm2 logs | Use the versions below, which grep those files |
+| Migration file 6 applied by the deploy | Apply it yourself: README step 4 with `2026-12-11-integration-refresh-needed-at.sql`. It is safe to run after `pnpm prisma-db-push` (it uses `IF NOT EXISTS`, and its backfill is the part `db push` does not do) |
+| Containers `postaryx-postgres`, `postaryx-redis`, `temporal-admin-tools` | Same names: they come from `docker-compose.dev.yaml` |
+| Redis may need `-a "$REDIS_PASSWORD"` | No password by default (`REDIS_URL=redis://localhost:6379`) |
+
+```bash
+plogs() { sed 's/\x1b\[[0-9;]*m//g' /tmp/orchestrator.log | grep -E 'youtube_(data_deleted|daily_purge|disconnect_deletion_deferred)'; }
+blogs() { sed 's/\x1b\[[0-9;]*m//g' /tmp/backend.log      | grep -E 'youtube_(data_deleted|disconnect_deletion_deferred)'; }
+```
+
+**Google OAuth.** Google calls back to `${FRONTEND_URL}/integrations/social/youtube`.
+That exact URI must be listed under **Authorized redirect URIs** on the OAuth
+client in `YOUTUBE_CLIENT_ID`. `FRONTEND_URL` has to be reachable from your
+browser: `localhost:4200`, or the tunnel hostname if you use one, with the tunnel
+running. If the app is in Testing mode, the test Google account must be a test
+user.
+
+**Expect a first purge pass at startup.** Starting the orchestrator starts the
+workflow, which runs one pass straight away. Any YouTube channel already
+disconnected in your local database is turned into a tombstone then
+(`"reason":"safety_net"`).
+
 ## 0. Setup (once)
 
 **Before you start:**

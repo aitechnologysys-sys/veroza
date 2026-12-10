@@ -615,10 +615,15 @@ Production schema changes live in `docs/migrations/` as reviewed SQL (generated 
 | 2 | `2026-11-07-upstream-v2.24.0.sql` | 2026-11-07 | Upstream v2.24.0: `Clipping`/`ClippingClip` tables, 6 indexes, `Subscription.provider` (`NOT NULL DEFAULT 'stripe'`), `Media.status`/`processingError`, `deletedAt` on User/Organization, OAuth DCR columns, enum `Provider` + `APPLE`. The `mastra_*` statements were removed on 12 Nov 2026: Mastra manages those tables itself at startup | **No, but no data loss:** `OAuthApp.organizationId`/`clientSecret` become nullable, and the `OAuthApp → Organization` FK is re-created `ON DELETE SET NULL` | **Applied** 2026-11-12 |
 | 3 | `2026-11-07-upstream-v2.25.1.sql` | 2026-11-07 | Upstream v2.25.1: `Integration.customName`, `Post.batchId`, comment threading/anchoring columns, `OAuthSelfHostedAuthorization` table, 5 indexes | **No, but no data loss:** `Comments.userId` becomes nullable and its FK is re-created `ON DELETE SET NULL` (was RESTRICT) | **Applied** 2026-11-12 |
 | 4 | `2026-11-07-upstream-main-5a131eb0.sql` | 2026-11-07 | Upstream main at `5a131eb0`: `User.timezoneName` (nullable) + 5 indexes (2 on `Post`) | **Yes.** Index builds lock writes. Consider `CONCURRENTLY` for the 2 `Post` indexes (C7) | **Applied** 2026-11-12 |
+| 5 | `2026-12-01-founding-seats.sql` | 2026-12-01 | `FoundingSeat` table for the founding offer (PR #39) | **Yes** | **Applied** 2026-11-28 |
+| 6 | `2026-12-11-integration-refresh-needed-at.sql` | 2026-12-11 | `Integration.refreshNeededAt` + `metadataRefreshedAt` (nullable) and an index, for the YouTube data purge (`fix/youtube-data-deletion`). Apply before deploying that branch | **Yes** | Not yet |
 
-Dependencies: 3 needs 2, and 4 needs 2 and 3. File 1 is independent but goes first.
+Dependencies: 3 needs 2, and 4 needs 2 and 3. File 1 is independent but goes first;
+5 and 6 are independent of each other and go after 4.
 Every database that runs this code (production, staging, any other install) needs
-all four, each applied once. The authoritative per-database ledger, with who and when,
+all six, each applied once. C4 and C7 above were written for the Nov 2026 sync and
+cover files 1–4; for 5 and 6 use the check query and apply command in
+[migrations/README.md](./migrations/README.md). The authoritative per-database ledger, with who and when,
 is in [migrations/README.md](./migrations/README.md#ledger). Update both after applying.
 
 ---

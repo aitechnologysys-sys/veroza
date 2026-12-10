@@ -281,6 +281,13 @@ services:
       - ES_SEEDS=temporal-elasticsearch
       - ES_VERSION=v7
       - TEMPORAL_NAMESPACE=default
+      # How long Temporal keeps a closed workflow's history, which holds
+      # activity inputs such as integration rows with OAuth tokens. Set
+      # explicitly (<= 7 days, YouTube API Services policy) instead of relying
+      # on the auto-setup default. Only applies when the namespace is created;
+      # an existing namespace is changed with
+      #   temporal operator namespace update --retention 72h default
+      - DEFAULT_NAMESPACE_RETENTION=72h
     networks:
       - temporal-network
     volumes:

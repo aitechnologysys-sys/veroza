@@ -1,0 +1,52 @@
+# YouTube data deletion
+
+YouTube API Services policy: all stored YouTube Authorized Data must be deleted as
+soon as possible and within 7 calendar days when a user disconnects or revokes the
+channel, submits a deletion request, or deletes their account. Stored API data must
+not be kept for more than 30 days without being refreshed. The privacy policy
+(postaryx.com/privacy, Section 8.7) promises this; the code below is what keeps the
+promise. Change either side only together with the other.
+
+## What counts as YouTube data, and where it lives
+
+| Store | Values | How it is deleted |
+|---|---|---|
+| `Integration` | access/refresh token, expiry, channel ID (`internalId`, `rootInternalId`), title (`name`), image (`picture`), `profile`, `customInstanceDetails`, `additionalSettings` | Row becomes a tombstone: name `Deleted channel`, `internalId` `deleted_<random>`, everything else blank. Row kept because posts point at it (no cascades in the schema) |
+| `Post` | video ID (`releaseId`), `releaseURL`, `error` (API error text) | Cleared; post retired (`deletedAt`). The customer's own text and settings stay |
+| `Errors` | `body` = YouTube API request/response, `message` | Rows deleted |
+| `Plugs`, `ExisingPlugData`, `IntegrationsWebhooks` | per-channel automation | Rows deleted |
+| Redis `integration:{org}:{integrationId}:*` and `integration:{org}:{postId}:*` | channel and video analytics | Deleted (they also expire after 1 hour) |
+| `mastra_messages` | assistant tool output quoting the channel | Messages mentioning the integration ID deleted; on account deletion the organization's whole assistant history is deleted |
+| Google | the OAuth grant | Revoked at `oauth2.googleapis.com/revoke` with the refresh token |
+
+Analytics are never written to Postgres. Channel title, image and handle are
+refreshed from YouTube by the daily job (`metadataRefreshedAt`); a channel whose
+metadata could not be refreshed for 30 days is deleted.
+
+## Code
+
+`YouTubeDataDeletionService.deleteYouTubeData(integrationId, reason)` in
+`libraries/nestjs-libraries/src/database/prisma/deletion/` does all of the above.
+It is idempotent, and throws if a store could not be cleared.
+
+| Trigger | Caller | When |
+|---|---|---|
+| Disconnect in the app (also public API, enterprise API) | `IntegrationService.deleteChannel` | Immediately |
+| Account deletion (Settings → Delete account) | `UsersService.deleteAccount`, before `deleteIntegrationsForAccount` | Immediately |
+| Emailed deletion request | `POST /admin/youtube-data-deletion` (super admin; dry run unless `confirm: true`) | When an operator runs it |
+| Revoked in Google Account permissions | `RefreshIntegrationService` on `invalid_grant`, and the daily job's grant check | On the next refresh, or within a day |
+| Anything that failed above | `youtubeDataPurgeWorkflow` (daily) | Within a day |
+
+The daily job (`runDailyPurge`) also deletes channels that have needed a reconnect
+for more than 7 days (`refreshNeededAt`, e.g. Workspace `invalid_rapt`), and
+`Errors` rows for YouTube older than 30 days.
+
+## Operations
+
+- Backups are kept 6 days (`docs/ORACLE-VM-DEPLOYMENT.md` §12), so a backup copy of
+  deleted data is gone within 7 days. Delete manual pre-deploy dumps after a
+  deploy (`docs/deployment-and-run-process.md` D6).
+- Temporal keeps closed workflow history for 72 hours (`DEFAULT_NAMESPACE_RETENTION`).
+- Check the daily job is running:
+  `docker exec temporal-admin-tools temporal workflow describe --workflow-id youtube-data-purge-workflow`
+- Its result is logged as `youtube_daily_purge`; failures as `youtube_data_deletion_failed`.

@@ -382,7 +382,7 @@ mkdir -p "$DIR"
 docker exec postaryx-postgres pg_dump -U postaryx-user postaryx-db-prod | gzip > "$DIR/db-$TS.sql.gz"
 docker run --rm -v postaryx-prod_postaryx-uploads:/u -v "$DIR":/b alpine \
   tar czf "/b/uploads-$TS.tar.gz" -C /u .
-find "$DIR" -name '*.gz' -mtime +14 -delete    # keep 14 days
+find "$DIR" -name '*.gz' -mtime +5 -delete     # keep 6 days (see below)
 ```
 ```bash
 sudo crontab -e
@@ -391,8 +391,15 @@ sudo crontab -e
 > The uploads volume is named `postaryx-prod_postaryx-uploads` (compose prepends
 > the `-p postaryx-prod` project name). Confirm with `docker volume ls`.
 
+**Retention is 6 days, on purpose.** The privacy policy promises that YouTube data
+is deleted within 7 days of a disconnect, revocation, deletion request or account
+deletion. The app deletes it within a day (daily purge), so backups must not
+outlive the remaining 6 days. `-mtime +5` deletes files older than 6 full days.
+Do not raise it without changing the policy first.
+
 Copy `/opt/backups/` **off the VM** (OCI Object Storage via `oci os object put`,
-or `rsync` elsewhere). **Test a restore at least once** — a backup you've never
+or `rsync` elsewhere). Any off-VM copy must expire on the same 6-day schedule
+(for OCI, a bucket lifecycle rule that deletes objects after 6 days). **Test a restore at least once** — a backup you've never
 restored is a hope, not a backup.
 
 Restore outline:

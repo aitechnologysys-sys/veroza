@@ -429,9 +429,12 @@ export class IntegrationService {
       integration?.providerIdentifier === 'youtube' &&
       this._youtubeDataDeletionService
     ) {
-      // Retire the row first, so that if the deletion below fails the daily
-      // purge still finds it and finishes the job.
-      const retired = await this._integrationRepository.deleteChannel(org, id);
+      // Retire the row first (deletedAt only), so that if the deletion below
+      // fails the daily purge still finds it and finishes the job. Not
+      // IntegrationRepository.deleteChannel: that erases the tokens, and the
+      // deletion service needs the refresh token to revoke the grant.
+      // getIntegrationById above already checked the row belongs to `org`.
+      await this._youtubeDataDeletionService.retire(id);
       try {
         await this._youtubeDataDeletionService.deleteYouTubeData(
           id,
@@ -446,7 +449,7 @@ export class IntegrationService {
           })
         );
       }
-      return retired;
+      return { id };
     }
 
     if (integration) {

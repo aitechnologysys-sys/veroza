@@ -52,6 +52,7 @@ const build = (providerIdentifier: string, youtube: any) => {
 describe('IntegrationService.deleteChannel — YouTube', () => {
   it('retires the row, then deletes all YouTube data via the deletion service', async () => {
     const youtube = {
+      retire: jest.fn(async () => undefined),
       deleteYouTubeData: jest.fn(async () => ({ deleted: true, revoked: true })),
     };
     const { service, order, revokeToken } = build('youtube', youtube);
@@ -60,7 +61,9 @@ describe('IntegrationService.deleteChannel — YouTube', () => {
       id: 'int-1',
     });
 
-    expect(order).toEqual(['softDelete']);
+    // Not IntegrationRepository.deleteChannel: it erases the tokens.
+    expect(order).toEqual([]);
+    expect(youtube.retire).toHaveBeenCalledWith('int-1');
     expect(youtube.deleteYouTubeData).toHaveBeenCalledWith('int-1', 'disconnect');
     // Revocation is the deletion service's job, with the refresh token.
     expect(revokeToken).not.toHaveBeenCalled();
@@ -68,6 +71,7 @@ describe('IntegrationService.deleteChannel — YouTube', () => {
 
   it('does not fail the disconnect when the deletion must be retried later', async () => {
     const youtube = {
+      retire: jest.fn(async () => undefined),
       deleteYouTubeData: jest.fn(async () => {
         throw new Error('redis down');
       }),
@@ -87,6 +91,107 @@ describe('IntegrationService.deleteChannel — YouTube', () => {
 
     expect(youtube.deleteYouTubeData).not.toHaveBeenCalled();
     expect(order).toEqual(['revokeAccessToken', 'softDelete']);
+  });
+});
+
+describe('IntegrationService.deleteChannel — YouTube, against a stateful row', () => {
+  // Regression: the disconnect used to call IntegrationRepository.deleteChannel
+  // first, which erases the tokens, so the revoke had nothing to send and the
+  // Google grant stayed live. Here both repositories share one row, so the
+  // order of real writes is what is tested.
+  const { YouTubeDataDeletionService } = jest.requireActual(
+    '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service'
+  );
+
+  const setup = () => {
+    const row: any = {
+      id: 'int-1',
+      organizationId: 'org-1',
+      providerIdentifier: 'youtube',
+      name: 'My Channel',
+      internalId: 'UC123',
+      token: 'access-token',
+      refreshToken: 'refresh-token',
+      deletedAt: null,
+    };
+    const integrationRepository = {
+      getIntegrationById: jest.fn(async (org: string, id: string) =>
+        org === row.organizationId && id === row.id ? { ...row } : null
+      ),
+      // Mirrors the real method: scoped to the organization (Prisma throws
+      // when no row matches), soft delete that also erases the tokens.
+      deleteChannel: jest.fn(async (org: string, id: string) => {
+        if (org !== row.organizationId || id !== row.id) {
+          throw new Error('Record to update not found.');
+        }
+        Object.assign(row, { deletedAt: new Date(), token: '', refreshToken: null });
+        return { id: row.id };
+      }),
+    };
+    const youtubeRepository = {
+      findIntegration: jest.fn(async () => ({ ...row })),
+      retire: jest.fn(async () => {
+        if (!row.deletedAt) row.deletedAt = new Date();
+        return { count: 1 };
+      }),
+      getPostIds: jest.fn(async () => [] as string[]),
+      deleteChatMessagesMentioning: jest.fn(async () => 0),
+      purgeIntegration: jest.fn(async () => {
+        Object.assign(row, {
+          name: 'Deleted channel',
+          internalId: 'deleted_abc',
+          token: '',
+          refreshToken: null,
+        });
+      }),
+    };
+    const tokensAtRevoke: any[] = [];
+    const revokeToken = jest.fn(async () => {
+      tokensAtRevoke.push({ token: row.token, refreshToken: row.refreshToken });
+    });
+    const deletion = new YouTubeDataDeletionService(
+      youtubeRepository as any,
+      { getSocialIntegration: () => ({ revokeToken }) } as any,
+      { clearIntegrationAnalytics: async () => ({ scanned: 0, deleted: 0, truncated: false }) } as any
+    );
+    jest.spyOn((deletion as any)._logger, 'log').mockImplementation(() => undefined);
+    const service = new IntegrationService(
+      integrationRepository as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      deletion
+    );
+    return { row, service, revokeToken, tokensAtRevoke, integrationRepository };
+  };
+
+  it('revokes with the refresh token while it is still stored, then erases the tokens', async () => {
+    const { row, service, revokeToken, tokensAtRevoke, integrationRepository } = setup();
+
+    await expect(service.deleteChannel('org-1', 'int-1')).resolves.toEqual({ id: 'int-1' });
+
+    expect(revokeToken).toHaveBeenCalledTimes(1);
+    expect(revokeToken).toHaveBeenCalledWith('refresh-token');
+    // The tokens were still in the row when Google was asked to revoke...
+    expect(tokensAtRevoke).toEqual([
+      { token: 'access-token', refreshToken: 'refresh-token' },
+    ]);
+    // ...and are gone afterwards.
+    expect(row).toMatchObject({ token: '', refreshToken: null, name: 'Deleted channel' });
+    expect(row.deletedAt).toBeInstanceOf(Date);
+    expect(integrationRepository.deleteChannel).not.toHaveBeenCalled();
+  });
+
+  it('refuses a channel of another organization', async () => {
+    const { row, service, revokeToken } = setup();
+
+    await service.deleteChannel('org-2', 'int-1').catch(() => undefined);
+
+    expect(revokeToken).not.toHaveBeenCalled();
+    expect(row.deletedAt).toBeNull();
+    expect(row.refreshToken).toBe('refresh-token');
   });
 });
 

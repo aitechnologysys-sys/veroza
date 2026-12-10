@@ -29,6 +29,17 @@ metadata could not be refreshed for 30 days is deleted.
 `libraries/nestjs-libraries/src/database/prisma/deletion/` does all of the above.
 It is idempotent, and throws if a store could not be cleared.
 
+**Revoke first, and what happens when Google can't be reached.** The grant is
+revoked before anything is erased, because the refresh token is needed to revoke
+it. That is why the in-app disconnect only *retires* the row (`deletedAt`) before
+calling it, and does not use `IntegrationRepository.deleteChannel`, which erases
+the tokens. A 400 `invalid_token` / `invalid_grant` from Google means the grant is
+already gone and counts as revoked. Any other failure (network, 5xx, another 400)
+leaves the row retired with its data and tokens, logs `youtube_revoke_retry_pending`,
+and the daily job retries. Once the row has been retired for 5 days
+(`YOUTUBE_REVOKE_RETRY_DAYS`), the data and tokens are deleted without the revoke
+and `youtube_revoke_gave_up` is logged, so deletion still finishes within 7 days.
+
 | Trigger | Caller | When |
 |---|---|---|
 | Disconnect in the app (also public API, enterprise API) | `IntegrationService.deleteChannel` | Immediately |
@@ -54,4 +65,8 @@ posts last updated more than 30 days ago.
 - Temporal keeps closed workflow history for 72 hours (`DEFAULT_NAMESPACE_RETENTION`).
 - Check the daily job is running:
   `docker exec temporal-admin-tools temporal workflow describe --workflow-id youtube-data-purge-workflow`
-- Its result is logged as `youtube_daily_purge`; failures as `youtube_data_deletion_failed`.
+- Its result is logged as `youtube_daily_purge` (`revokePending` counts channels
+  still waiting for Google); failures as `youtube_data_deletion_failed`.
+- `youtube_revoke_gave_up` means a grant may still be live at Google although
+  Postaryx holds no data or token for it any more. Look into why Google was
+  unreachable for 5 days.

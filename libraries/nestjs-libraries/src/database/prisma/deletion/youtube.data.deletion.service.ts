@@ -17,6 +17,23 @@ export const YOUTUBE_RECONNECT_WINDOW_DAYS = 7;
 /** Stored YouTube API responses older than this are deleted. */
 export const YOUTUBE_API_DATA_MAX_AGE_DAYS = 30;
 
+/**
+ * How long a retired channel waits for Google to accept the revoke. The
+ * daily purge retries until then, then deletes without it, so deletion
+ * always finishes within the 7 days YouTube API Services policy allows.
+ */
+export const YOUTUBE_REVOKE_RETRY_DAYS = 5;
+
+/** Google's answers to a revoke that mean the grant is already gone. */
+const ALREADY_REVOKED_CODES = ['invalid_token', 'invalid_grant'];
+
+export type YouTubeDeletionResult = {
+  deleted: boolean;
+  revoked: boolean;
+  /** Google could not be reached; the row is retired and retried daily. */
+  revokePending?: boolean;
+};
+
 export type YouTubeDeletionReason =
   | 'disconnect'
   | 'account_deletion'
@@ -90,16 +107,31 @@ export class YouTubeDataDeletionService {
   }
 
   /**
+   * Marks a channel as deleted (sets `deletedAt`) and nothing else: the
+   * tokens stay, so the revoke that follows can use them, and the daily
+   * purge finishes the deletion if the rest of it fails.
+   */
+  async retire(integrationId: string) {
+    await this._repository.retire(integrationId);
+  }
+
+  /**
    * Deletes all YouTube data held against one integration.
    *
    * Safe to call more than once and on any row: a non-YouTube row or one
    * that is already a tombstone is left alone. Throws when a store could not
    * be cleared, so callers (or the daily job) can retry.
+   *
+   * The grant is revoked at Google first. If Google cannot be reached, the
+   * row is retired and kept, tokens included, so the daily purge can retry
+   * the revoke; once it has been retired for YOUTUBE_REVOKE_RETRY_DAYS the
+   * data is deleted without the revoke.
    */
   async deleteYouTubeData(
     integrationId: string,
-    reason: YouTubeDeletionReason
-  ): Promise<{ deleted: boolean; revoked: boolean }> {
+    reason: YouTubeDeletionReason,
+    now = new Date()
+  ): Promise<YouTubeDeletionResult> {
     const integration = await this._repository.findIntegration(integrationId);
 
     if (
@@ -111,7 +143,39 @@ export class YouTubeDataDeletionService {
     }
 
     // Before the scrub, while a token still exists to revoke with.
-    const revoked = await this.revoke(integration);
+    const outcome = await this.revoke(integration);
+    const revoked = outcome === 'revoked';
+
+    if (outcome === 'failed') {
+      const retiredAt = integration.deletedAt;
+      const giveUpAt = retiredAt
+        ? retiredAt.getTime() + YOUTUBE_REVOKE_RETRY_DAYS * DAY
+        : undefined;
+
+      if (!giveUpAt || now.getTime() < giveUpAt) {
+        if (!retiredAt) {
+          await this._repository.retire(integration.id);
+        }
+        this._logger.warn(
+          JSON.stringify({
+            event: 'youtube_revoke_retry_pending',
+            integrationId: integration.id,
+            reason,
+            retiredAt: (retiredAt || now).toISOString(),
+          })
+        );
+        return { deleted: false, revoked: false, revokePending: true };
+      }
+
+      this._logger.warn(
+        JSON.stringify({
+          event: 'youtube_revoke_gave_up',
+          integrationId: integration.id,
+          reason,
+          retiredAt: retiredAt!.toISOString(),
+        })
+      );
+    }
 
     // Read before the scrub so the per-post cache keys can be built.
     const postIds = await this._repository.getPostIds(integration.id);
@@ -203,11 +267,20 @@ export class YouTubeDataDeletionService {
     const targets = await this._repository.findRequestTargets(filter);
 
     if (!confirm) {
-      return { confirmed: false, targets, deleted: 0, failed: [] as string[] };
+      return {
+        confirmed: false,
+        targets,
+        deleted: 0,
+        failed: [] as string[],
+        pending: [] as string[],
+      };
     }
 
     let deleted = 0;
     const failed: string[] = [];
+    // Retired, waiting for Google to accept the revoke; the daily purge
+    // finishes these within YOUTUBE_REVOKE_RETRY_DAYS.
+    const pending: string[] = [];
 
     for (const target of targets) {
       try {
@@ -218,13 +291,14 @@ export class YouTubeDataDeletionService {
           'deletion_request'
         );
         deleted += result.deleted ? 1 : 0;
+        if (result.revokePending) pending.push(target.id);
       } catch (err) {
         failed.push(target.id);
         this.logFailure(target.id, 'deletion_request', err);
       }
     }
 
-    return { confirmed: true, targets, deleted, failed };
+    return { confirmed: true, targets, deleted, failed, pending };
   }
 
   /**
@@ -246,6 +320,7 @@ export class YouTubeDataDeletionService {
   async runDailyPurge(now = new Date()) {
     const result = {
       purged: 0,
+      revokePending: 0,
       revokedAtGoogle: 0,
       refreshed: 0,
       flagged: 0,
@@ -260,8 +335,13 @@ export class YouTubeDataDeletionService {
 
     for (const id of pending) {
       try {
-        const { deleted } = await this.deleteYouTubeData(id, 'safety_net');
+        const { deleted, revokePending } = await this.deleteYouTubeData(
+          id,
+          'safety_net',
+          now
+        );
         result.purged += deleted ? 1 : 0;
+        result.revokePending += revokePending ? 1 : 0;
       } catch (err) {
         result.failed += 1;
         this.logFailure(id, 'safety_net', err);
@@ -292,8 +372,13 @@ export class YouTubeDataDeletionService {
 
     for (const id of stale) {
       try {
-        const { deleted } = await this.deleteYouTubeData(id, 'stale_metadata');
+        const { deleted, revokePending } = await this.deleteYouTubeData(
+          id,
+          'stale_metadata',
+          now
+        );
         result.purged += deleted ? 1 : 0;
+        result.revokePending += revokePending ? 1 : 0;
       } catch (err) {
         result.failed += 1;
         this.logFailure(id, 'stale_metadata', err);
@@ -313,7 +398,9 @@ export class YouTubeDataDeletionService {
 
   /**
    * Handles a failed token refresh reported by the refresh service. Returns
-   * true when the failure meant the grant was revoked and the data deleted.
+   * true when the failure meant the grant was revoked: the data is deleted,
+   * or, if Google could not confirm the revoke, the channel is retired and
+   * the daily purge deletes it within YOUTUBE_REVOKE_RETRY_DAYS.
    */
   async handleRefreshFailure(integrationId: string, err: unknown) {
     if (!isRevokedGrant(err)) {
@@ -419,13 +506,18 @@ export class YouTubeDataDeletionService {
    * The refresh token is used when there is one: it does not expire, whereas
    * the access token lives an hour and Google refuses to revoke with an
    * expired one, which would leave the grant in place. Revoking either token
-   * ends the whole grant. Never throws: the local deletion must go ahead.
+   * ends the whole grant. Never throws.
+   *
+   * - `revoked`: Google accepted it, or answered that the grant is already
+   *   gone (400 `invalid_token` / `invalid_grant`).
+   * - `no_token`: nothing usable to revoke with; deletion goes ahead.
+   * - `failed`: anything else (network, 5xx, another 400); retried daily.
    */
   private async revoke(integration: {
     id: string;
     token: string;
     refreshToken: string | null;
-  }) {
+  }): Promise<'revoked' | 'no_token' | 'failed'> {
     const provider = this.provider();
     // Rows from accounts deleted before this service existed hold an MD5 of
     // each token instead of the token. A hash cannot revoke anything and is
@@ -435,26 +527,27 @@ export class YouTubeDataDeletionService {
     const token = usable(integration.refreshToken) || usable(integration.token);
 
     if (!provider?.revokeToken || !token) {
-      return false;
+      return 'no_token';
     }
 
     try {
       await provider.revokeToken(token);
-      return true;
+      return 'revoked';
     } catch (err) {
-      // 400 means Google no longer knows the token: already revoked.
-      if ((err as { status?: number })?.status === 400) {
-        return true;
+      const { status, code } = (err || {}) as { status?: number; code?: string };
+      if (status === 400 && ALREADY_REVOKED_CODES.includes(code || '')) {
+        return 'revoked';
       }
       // Status only; the error can echo the token.
       this._logger.error(
         JSON.stringify({
           event: 'youtube_revoke_failed',
           integrationId: integration.id,
-          status: (err as { status?: number })?.status,
+          status,
+          code,
         })
       );
-      return false;
+      return 'failed';
     }
   }
 

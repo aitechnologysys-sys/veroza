@@ -56,8 +56,21 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     flagForReconnect: jest.fn(async () => true),
     deleteErrorsBefore: jest.fn(async () => ({ count: 3 })),
     findStaleMetadata: jest.fn(async () => [] as string[]),
+    retire: jest.fn(async (id: string) => {
+      calls.push(`retire:${id}`);
+      const row = store.get(id)!;
+      if (!row.deletedAt) row.deletedAt = new Date();
+      return { count: 1 };
+    }),
   };
 };
+
+const failingRevoke = (status: number, code?: string) =>
+  jest.fn(async () => {
+    throw Object.assign(new Error(`revoke failed ${status}`), { status, code });
+  });
+
+const daysBefore = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000);
 
 const makeProvider = (over: Record<string, any> = {}) => ({
   revokeToken: jest.fn(async () => undefined),
@@ -150,32 +163,19 @@ describe('YouTubeDataDeletionService.deleteYouTubeData', () => {
     expect(provider.revokeToken).toHaveBeenCalledWith('access-token');
   });
 
-  it('still deletes locally when Google refuses the revoke', async () => {
-    const repo = makeRepo();
-    const provider = makeProvider({
-      revokeToken: jest.fn(async () => {
-        throw Object.assign(new Error('boom'), { status: 503 });
-      }),
-    });
+  it.each(['invalid_token', 'invalid_grant'])(
+    'counts a 400 %s from Google (already revoked) as revoked and deletes',
+    async (code) => {
+      const repo = makeRepo();
+      const provider = makeProvider({ revokeToken: failingRevoke(400, code) });
 
-    const result = await build(repo, provider).deleteYouTubeData('int-1', 'disconnect');
+      const result = await build(repo, provider).deleteYouTubeData('int-1', 'disconnect', NOW);
 
-    expect(result).toEqual({ deleted: true, revoked: false });
-    expect(repo.purgeIntegration).toHaveBeenCalled();
-  });
+      expect(result).toEqual({ deleted: true, revoked: true });
+      expect(repo.purgeIntegration).toHaveBeenCalled();
+    }
+  );
 
-  it('counts a 400 from Google (token already revoked) as revoked', async () => {
-    const repo = makeRepo();
-    const provider = makeProvider({
-      revokeToken: jest.fn(async () => {
-        throw Object.assign(new Error('bad'), { status: 400 });
-      }),
-    });
-
-    const result = await build(repo, provider).deleteYouTubeData('int-1', 'disconnect');
-
-    expect(result.revoked).toBe(true);
-  });
 
   it('is idempotent: a tombstoned row is left alone', async () => {
     const repo = makeRepo();
@@ -545,5 +545,103 @@ describe('YouTubeDataDeletionService — reconnect notice', () => {
     expect(repo.flagForReconnect).toHaveBeenCalledWith('int-1');
     expect(result.flagged).toBe(1);
     expect(result.failed).toBe(0);
+  });
+});
+
+describe('YouTubeDataDeletionService — revoke retries, then gives up after 5 days', () => {
+  const warnings = (service: any) => {
+    const warn = jest.spyOn(service['_logger'], 'warn').mockImplementation(() => undefined);
+    jest.spyOn(service['_logger'], 'error').mockImplementation(() => undefined);
+    return () => warn.mock.calls.map((c: any[]) => JSON.parse(c[0]).event);
+  };
+
+  it.each([
+    ['Google unreachable (5xx)', 503, undefined],
+    ['another 400', 400, 'invalid_request'],
+    ['a network error', undefined, undefined],
+  ])('keeps the tokens and retires the row on %s', async (_label, status, code) => {
+    const repo = makeRepo();
+    const provider = makeProvider({ revokeToken: failingRevoke(status as any, code) });
+    const service = build(repo, provider);
+    const events = warnings(service);
+
+    const result = await service.deleteYouTubeData('int-1', 'disconnect', NOW);
+
+    expect(result).toEqual({ deleted: false, revoked: false, revokePending: true });
+    expect(repo.retire).toHaveBeenCalledWith('int-1');
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+    expect(repo.store.get('int-1')).toMatchObject({
+      token: 'access-token',
+      refreshToken: 'refresh-token',
+    });
+    expect(events()).toEqual(['youtube_revoke_retry_pending']);
+  });
+
+  it('keeps retrying while the row has been retired for less than 5 days', async () => {
+    const repo = makeRepo([youtubeRow({ deletedAt: daysBefore(4.9) })]);
+    const provider = makeProvider({ revokeToken: failingRevoke(503) });
+    const service = build(repo, provider);
+    warnings(service);
+
+    const result = await service.deleteYouTubeData('int-1', 'safety_net', NOW);
+
+    expect(result.revokePending).toBe(true);
+    expect(repo.retire).not.toHaveBeenCalled();
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+  });
+
+  it('deletes everything without the revoke once retired for 5 days, and logs youtube_revoke_gave_up', async () => {
+    const repo = makeRepo([youtubeRow({ deletedAt: daysBefore(5) })]);
+    const provider = makeProvider({ revokeToken: failingRevoke(503) });
+    const service = build(repo, provider);
+    const events = warnings(service);
+
+    const result = await service.deleteYouTubeData('int-1', 'safety_net', NOW);
+
+    expect(result).toEqual({ deleted: true, revoked: false });
+    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2']);
+    expect(repo.store.get('int-1')).toMatchObject({ token: '', refreshToken: null });
+    expect(events()).toEqual(['youtube_revoke_gave_up']);
+  });
+
+  it('the daily purge retries a pending row with its own clock, and finishes it on day 5', async () => {
+    const repo = makeRepo([youtubeRow({ deletedAt: daysBefore(5.5) })]);
+    repo.findPendingPurge.mockResolvedValue(['int-1']);
+    const provider = makeProvider({ revokeToken: failingRevoke(502) });
+    const service = build(repo, provider);
+    warnings(service);
+    jest.spyOn(service['_logger'], 'log').mockImplementation(() => undefined);
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(result).toMatchObject({ purged: 1, revokePending: 0, failed: 0 });
+  });
+
+  it('the daily purge counts a row still inside the retry window as pending', async () => {
+    const repo = makeRepo([youtubeRow({ deletedAt: daysBefore(1) })]);
+    repo.findPendingPurge.mockResolvedValue(['int-1']);
+    const provider = makeProvider({ revokeToken: failingRevoke(503) });
+    const service = build(repo, provider);
+    warnings(service);
+    jest.spyOn(service['_logger'], 'log').mockImplementation(() => undefined);
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(result).toMatchObject({ purged: 0, revokePending: 1, failed: 0 });
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+  });
+
+  it('a deletion request reports a target whose revoke is pending', async () => {
+    const repo: any = makeRepo();
+    repo.findRequestTargets = jest.fn(async () => [
+      { id: 'int-1', organizationId: 'org-1', name: 'My Channel', deletedAt: null },
+    ]);
+    const provider = makeProvider({ revokeToken: failingRevoke(503) });
+    const service = build(repo, provider);
+    warnings(service);
+
+    const result = await service.processDeletionRequest({ integrationId: 'int-1' }, true);
+
+    expect(result).toMatchObject({ deleted: 0, failed: [], pending: ['int-1'] });
   });
 });

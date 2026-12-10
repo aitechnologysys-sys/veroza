@@ -280,10 +280,10 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
   /**
    * Invalidates the authorization at Google.
    *
-   * Revoking either token of a Google grant invalidates the whole grant, so
-   * the access token we hold is sufficient. Google answers 400 for a token
-   * that is already invalid, which is the desired end state, so only a
-   * transport failure is worth surfacing.
+   * Revoking either token of a Google grant invalidates the whole grant.
+   * Prefer the refresh token: an expired access token cannot revoke. Google
+   * answers 400 with `invalid_token` for a token it no longer knows (already
+   * revoked); callers decide what that means, so every failure is thrown.
    */
   async revokeToken(token: string): Promise<void> {
     const response = await fetch('https://oauth2.googleapis.com/revoke', {
@@ -293,13 +293,20 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     });
 
     if (!response.ok) {
-      // Status only — the token is in the request body and Google's error
-      // payload can quote it back, so neither reaches the message. `status`
-      // is a field so callers never have to parse message text.
+      // Status and Google's error code only. The token is in the request
+      // body and the error payload can quote it back, so neither reaches the
+      // message. Both are fields so callers never parse message text.
+      const code = await response
+        .json()
+        .then((body: any) =>
+          typeof body?.error === 'string' ? body.error : undefined
+        )
+        .catch((): undefined => undefined);
       const error = new Error(
         `Google token revocation failed with status ${response.status}`
-      ) as Error & { status: number };
+      ) as Error & { status: number; code?: string };
       error.status = response.status;
+      error.code = code;
       throw error;
     }
   }

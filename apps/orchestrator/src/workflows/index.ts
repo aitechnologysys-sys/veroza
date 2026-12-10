@@ -18,6 +18,7 @@ export * from './refresh.token.workflow';
 export * from './streak.workflow';
 export * from './meta.deletion.workflow';
 export * from './meta.reconcile.workflow';
+export * from './youtube.purge.workflow';
 export * from './generate.video.workflow';
 export * from './process.media.workflow';
 export * from './clipping.workflow';

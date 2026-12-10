@@ -6,6 +6,7 @@ import { AutopostActivity } from '@gitroom/orchestrator/activities/autopost.acti
 import { EmailActivity } from '@gitroom/orchestrator/activities/email.activity';
 import { IntegrationsActivity } from '@gitroom/orchestrator/activities/integrations.activity';
 import { MetaActivity } from '@gitroom/orchestrator/activities/meta.activity';
+import { YouTubeDataActivity } from '@gitroom/orchestrator/activities/youtube.data.activity';
 import { VideoActivity } from '@gitroom/orchestrator/activities/video.activity';
 import { MediaActivity } from '@gitroom/orchestrator/activities/media.activity';
 import { ClippingActivity } from '@gitroom/orchestrator/activities/clipping.activity';
@@ -18,6 +19,7 @@ const activities = [
   EmailActivity,
   IntegrationsActivity,
   MetaActivity,
+  YouTubeDataActivity,
   VideoActivity,
   MediaActivity,
   ClippingActivity,

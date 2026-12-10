@@ -7,6 +7,10 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { IntegrationTimeDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.time.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { PlugDto } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
+import {
+  YOUTUBE_PROVIDER,
+  isYouTubeTombstone,
+} from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
 @Injectable()
 export class IntegrationRepository {
@@ -232,11 +236,25 @@ export class IntegrationRepository {
         disabled: false,
         deletedAt: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
       },
     });
   }
 
-  disconnectChannel(org: string, id: string) {
+  async disconnectChannel(org: string, id: string) {
+    // Start the reconnect clock only once, so a channel that keeps failing
+    // does not push its own purge date back on every attempt.
+    await this._integration.model.integration.updateMany({
+      where: {
+        id,
+        organizationId: org,
+        refreshNeededAt: null,
+      },
+      data: {
+        refreshNeededAt: new Date(),
+      },
+    });
+
     return this._integration.model.integration.update({
       where: {
         id,
@@ -396,6 +414,7 @@ export class IntegrationRepository {
         organizationId: org,
         deletedAt: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
       },
     });
 
@@ -421,6 +440,7 @@ export class IntegrationRepository {
           token,
           refreshToken,
           refreshNeeded: false,
+          refreshNeededAt: null,
           ...(expiresIn
             ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
             : {}),
@@ -465,6 +485,7 @@ export class IntegrationRepository {
       },
       data: {
         refreshNeeded: true,
+        refreshNeededAt: new Date(),
       },
     });
 
@@ -836,6 +857,7 @@ export class IntegrationRepository {
         refreshToken: null,
         tokenExpiration: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
         inBetweenSteps: false,
       },
     });
@@ -863,6 +885,7 @@ export class IntegrationRepository {
         refreshToken: null,
         tokenExpiration: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
         inBetweenSteps: false,
       },
     });
@@ -892,6 +915,20 @@ export class IntegrationRepository {
     // by checkPreviousConnections when the same channel is connected again
     // from a new account.
     for (const integration of integrations) {
+      // YouTube rows are never hashed: a hash of a channel ID or title is
+      // still YouTube-derived data. YouTubeDataDeletionService tombstones them
+      // before this runs; one it could not reach only gets deletedAt here, so
+      // the daily purge picks it up. A tombstone is left exactly as it is.
+      if (integration.providerIdentifier === YOUTUBE_PROVIDER) {
+        if (!integration.deletedAt && !isYouTubeTombstone(integration)) {
+          await this._integration.model.integration.update({
+            where: { id: integration.id },
+            data: { deletedAt: new Date() },
+          });
+        }
+        continue;
+      }
+
       await this._integration.model.integration.update({
         where: {
           id: integration.id,
@@ -1155,6 +1192,7 @@ export class IntegrationRepository {
         refreshToken: null,
         tokenExpiration: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
         inBetweenSteps: false,
         disabled: true,
         deletedAt: new Date(),

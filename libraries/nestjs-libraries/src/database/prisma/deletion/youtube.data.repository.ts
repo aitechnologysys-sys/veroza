@@ -1,0 +1,271 @@
+import { Injectable } from '@nestjs/common';
+import {
+  PrismaRepository,
+  PrismaService,
+  PrismaTransaction,
+} from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+import {
+  YOUTUBE_PROVIDER,
+  YOUTUBE_TOMBSTONE_NAME,
+  YOUTUBE_TOMBSTONE_PREFIX,
+} from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
+
+/** Columns the deletion service needs; nothing else is read. */
+const purgeSelect = {
+  id: true,
+  organizationId: true,
+  providerIdentifier: true,
+  name: true,
+  internalId: true,
+  token: true,
+  refreshToken: true,
+  deletedAt: true,
+} as const;
+
+export type YouTubePurgeTarget = {
+  id: string;
+  organizationId: string;
+  providerIdentifier: string;
+  name: string;
+  internalId: string;
+  token: string;
+  refreshToken: string | null;
+  deletedAt: Date | null;
+};
+
+const notTombstoned = {
+  NOT: {
+    AND: [
+      { name: YOUTUBE_TOMBSTONE_NAME },
+      { internalId: { startsWith: YOUTUBE_TOMBSTONE_PREFIX } },
+    ],
+  },
+};
+
+/**
+ * Database access for YouTube data deletion.
+ *
+ * The schema has no `onDelete` cascades, so nothing here relies on one: every
+ * table that holds YouTube-derived values is written explicitly.
+ */
+@Injectable()
+export class YouTubeDataRepository {
+  constructor(
+    private _integration: PrismaRepository<'integration'>,
+    private _posts: PrismaRepository<'post'>,
+    private _errors: PrismaRepository<'errors'>,
+    private _transaction: PrismaTransaction,
+    private _prisma: PrismaService
+  ) {}
+
+  /** Looks a row up by id alone: deletion must reach soft-deleted rows too. */
+  findIntegration(id: string): Promise<YouTubePurgeTarget | null> {
+    return this._integration.model.integration.findUnique({
+      where: { id },
+      select: purgeSelect,
+    });
+  }
+
+  /** Every YouTube row of an organization that still holds YouTube data. */
+  findOrganizationIntegrationIds(organizationId: string) {
+    return this._integration.model.integration
+      .findMany({
+        where: {
+          organizationId,
+          providerIdentifier: YOUTUBE_PROVIDER,
+          ...notTombstoned,
+        },
+        select: { id: true },
+      })
+      .then((rows) => rows.map((r) => r.id));
+  }
+
+  /**
+   * YouTube rows that should no longer hold data: disconnected channels,
+   * channels of deleted organizations, and channels that have been waiting
+   * for a reconnect since before `refreshNeededBefore`.
+   */
+  findPendingPurge(refreshNeededBefore: Date) {
+    return this._integration.model.integration
+      .findMany({
+        where: {
+          providerIdentifier: YOUTUBE_PROVIDER,
+          ...notTombstoned,
+          OR: [
+            { deletedAt: { not: null } },
+            { organization: { deletedAt: { not: null } } },
+            {
+              refreshNeeded: true,
+              refreshNeededAt: { lt: refreshNeededBefore },
+            },
+          ],
+        },
+        select: { id: true },
+      })
+      .then((rows) => rows.map((r) => r.id));
+  }
+
+  /** Connected YouTube channels whose grant the daily job checks. */
+  findActive() {
+    return this._integration.model.integration.findMany({
+      where: {
+        providerIdentifier: YOUTUBE_PROVIDER,
+        deletedAt: null,
+        inBetweenSteps: false,
+        refreshNeeded: false,
+        organization: { deletedAt: null },
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        internalId: true,
+        refreshToken: true,
+      },
+    });
+  }
+
+  getPostIds(integrationId: string) {
+    return this._posts.model.post
+      .findMany({ where: { integrationId }, select: { id: true } })
+      .then((rows) => rows.map((r) => r.id));
+  }
+
+  /**
+   * Deletes every YouTube-derived value held against one integration, in one
+   * transaction so a failure leaves nothing half-done.
+   *
+   * - `Errors`: removed. Their `body` is the YouTube API request/response.
+   * - `Post`: the YouTube receipts (`releaseId` = video ID, `releaseURL`,
+   *   `error` = API error text) are cleared and the post is retired. The
+   *   customer's own text and settings stay, as with the Meta scrub.
+   * - Plugs, their stored data and webhook links: removed.
+   * - `Integration`: turned into a tombstone (see youtube.tombstone.ts).
+   */
+  async purgeIntegration(id: string, postIds: string[]) {
+    const now = new Date();
+
+    await this._transaction.model.$transaction([
+      this._errors.model.errors.deleteMany({
+        where: { postId: { in: postIds } },
+      }),
+      this._posts.model.post.updateMany({
+        where: { integrationId: id },
+        data: { releaseId: null, releaseURL: null, error: null },
+      }),
+      this._posts.model.post.updateMany({
+        where: { integrationId: id, deletedAt: null },
+        data: { deletedAt: now },
+      }),
+      this._prisma.exisingPlugData.deleteMany({
+        where: { integrationId: id },
+      }),
+      this._prisma.plugs.deleteMany({ where: { integrationId: id } }),
+      this._prisma.integrationsWebhooks.deleteMany({
+        where: { integrationId: id },
+      }),
+      this._integration.model.integration.update({
+        where: { id },
+        data: {
+          token: '',
+          refreshToken: null,
+          tokenExpiration: null,
+          refreshNeeded: false,
+          refreshNeededAt: null,
+          inBetweenSteps: false,
+          disabled: true,
+          name: YOUTUBE_TOMBSTONE_NAME,
+          customName: null,
+          internalId: `${YOUTUBE_TOMBSTONE_PREFIX}${makeId(10)}`,
+          rootInternalId: null,
+          picture: null,
+          profile: null,
+          customInstanceDetails: null,
+          additionalSettings: '[]',
+        },
+      }),
+      // A separate write so an already-set deletedAt keeps its original date.
+      this._integration.model.integration.updateMany({
+        where: { id, deletedAt: null },
+        data: { deletedAt: now },
+      }),
+    ]);
+  }
+
+  /**
+   * Removes AI-assistant messages that mention one channel.
+   *
+   * The assistant's `integrationList` tool returns channel ids, names and
+   * pictures, and Mastra stores tool output in the thread. Mastra owns these
+   * tables, so they are reached with SQL rather than generated models.
+   */
+  deleteChatMessagesMentioning(organizationId: string, integrationId: string) {
+    return this._prisma.$executeRaw`
+      DELETE FROM mastra_messages
+      WHERE thread_id IN (
+        SELECT id FROM mastra_threads WHERE "resourceId" = ${organizationId}
+      )
+      AND content LIKE ${'%' + integrationId + '%'}`;
+  }
+
+  /** Removes the AI assistant's whole history for an organization. */
+  async deleteChatHistory(organizationId: string) {
+    await this._prisma.$executeRaw`
+      DELETE FROM mastra_messages
+      WHERE thread_id IN (
+        SELECT id FROM mastra_threads WHERE "resourceId" = ${organizationId}
+      )`;
+    await this._prisma
+      .$executeRaw`DELETE FROM mastra_threads WHERE "resourceId" = ${organizationId}`;
+    await this._prisma
+      .$executeRaw`DELETE FROM mastra_resources WHERE id = ${organizationId}`;
+  }
+
+  /** Stores a refreshed access token and channel metadata. */
+  updateFromProbe(
+    id: string,
+    data: {
+      token: string;
+      tokenExpiration: Date;
+      refreshToken?: string;
+      name?: string;
+      picture?: string;
+      profile?: string;
+    }
+  ) {
+    return this._integration.model.integration.updateMany({
+      // Never write onto a row that was deleted while the probe ran.
+      where: { id, deletedAt: null },
+      data: {
+        token: data.token,
+        tokenExpiration: data.tokenExpiration,
+        ...(data.refreshToken ? { refreshToken: data.refreshToken } : {}),
+        ...(data.name ? { name: data.name } : {}),
+        ...(data.picture ? { picture: data.picture } : {}),
+        ...(data.profile ? { profile: data.profile } : {}),
+      },
+    });
+  }
+
+  /**
+   * Marks a channel as needing a reconnect and starts its 7-day window, the
+   * same state a failed refresh leaves it in.
+   */
+  async flagForReconnect(id: string) {
+    await this._integration.model.integration.updateMany({
+      where: { id, refreshNeededAt: null },
+      data: { refreshNeededAt: new Date() },
+    });
+    await this._integration.model.integration.update({
+      where: { id },
+      data: { refreshNeeded: true },
+    });
+  }
+
+  /** Stored YouTube API responses older than the cutoff. */
+  deleteErrorsBefore(cutoff: Date) {
+    return this._errors.model.errors.deleteMany({
+      where: { platform: YOUTUBE_PROVIDER, createdAt: { lt: cutoff } },
+    });
+  }
+}

@@ -55,6 +55,7 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     updateFromProbe: jest.fn(async () => ({ count: 1 })),
     flagForReconnect: jest.fn(async () => undefined),
     deleteErrorsBefore: jest.fn(async () => ({ count: 3 })),
+    findStaleMetadata: jest.fn(async () => [] as string[]),
   };
 };
 
@@ -436,5 +437,35 @@ describe('YouTubeDataDeletionService.processDeletionRequest', () => {
 
   it('refuses an empty filter', async () => {
     await expect(build(withTargets()).processDeletionRequest({}, true)).rejects.toThrow();
+  });
+});
+
+describe('YouTubeDataDeletionService.runDailyPurge — 30-day metadata', () => {
+  it('deletes channels whose metadata has not been refreshed in 30 days', async () => {
+    const repo = makeRepo();
+    repo.findStaleMetadata.mockResolvedValue(['int-1']);
+
+    const result = await build(repo).runDailyPurge(NOW);
+
+    expect(repo.findStaleMetadata).toHaveBeenCalledWith(new Date('2026-11-11T00:00:00Z'));
+    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2']);
+    expect(result.purged).toBe(1);
+  });
+
+  it('checks staleness after the refresh pass, so a refreshed channel is kept', async () => {
+    const repo = makeRepo();
+    const order: string[] = [];
+    repo.findActive.mockImplementation(async () => {
+      order.push('probe');
+      return [];
+    });
+    repo.findStaleMetadata.mockImplementation(async () => {
+      order.push('stale');
+      return [];
+    });
+
+    await build(repo).runDailyPurge(NOW);
+
+    expect(order).toEqual(['probe', 'stale']);
   });
 });

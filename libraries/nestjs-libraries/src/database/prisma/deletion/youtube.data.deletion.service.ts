@@ -21,6 +21,7 @@ export type YouTubeDeletionReason =
   | 'deletion_request'
   | 'google_revoked'
   | 'reconnect_expired'
+  | 'stale_metadata'
   | 'safety_net';
 
 type YouTubeProviderLike = {
@@ -280,7 +281,23 @@ export class YouTubeDataDeletionService {
       }
     }
 
-    // 3. Stored API responses past 30 days.
+    // 3. Channels whose metadata could not be refreshed for 30 days. Stored
+    // YouTube data must be refreshed or deleted; this is the "deleted" side.
+    const stale = await this._repository.findStaleMetadata(
+      new Date(now.getTime() - YOUTUBE_API_DATA_MAX_AGE_DAYS * DAY)
+    );
+
+    for (const id of stale) {
+      try {
+        const { deleted } = await this.deleteYouTubeData(id, 'stale_metadata');
+        result.purged += deleted ? 1 : 0;
+      } catch (err) {
+        result.failed += 1;
+        this.logFailure(id, 'stale_metadata', err);
+      }
+    }
+
+    // 4. Stored API responses past 30 days.
     const { count } = await this._repository.deleteErrorsBefore(
       new Date(now.getTime() - YOUTUBE_API_DATA_MAX_AGE_DAYS * DAY)
     );

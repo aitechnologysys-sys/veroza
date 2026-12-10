@@ -106,6 +106,27 @@ export class YouTubeDataRepository {
       .then((rows) => rows.map((r) => r.id));
   }
 
+  /**
+   * Connected YouTube channels whose metadata has not been refreshed since
+   * the cutoff. A channel never refreshed counts from when it was connected.
+   */
+  findStaleMetadata(cutoff: Date) {
+    return this._integration.model.integration
+      .findMany({
+        where: {
+          providerIdentifier: YOUTUBE_PROVIDER,
+          deletedAt: null,
+          ...notTombstoned,
+          OR: [
+            { metadataRefreshedAt: { lt: cutoff } },
+            { metadataRefreshedAt: null, createdAt: { lt: cutoff } },
+          ],
+        },
+        select: { id: true },
+      })
+      .then((rows) => rows.map((r) => r.id));
+  }
+
   /** Connected YouTube channels whose grant the daily job checks. */
   findActive() {
     return this._integration.model.integration.findMany({
@@ -172,6 +193,7 @@ export class YouTubeDataRepository {
           tokenExpiration: null,
           refreshNeeded: false,
           refreshNeededAt: null,
+          metadataRefreshedAt: null,
           inBetweenSteps: false,
           disabled: true,
           name: YOUTUBE_TOMBSTONE_NAME,
@@ -243,6 +265,7 @@ export class YouTubeDataRepository {
         ...(data.name ? { name: data.name } : {}),
         ...(data.picture ? { picture: data.picture } : {}),
         ...(data.profile ? { profile: data.profile } : {}),
+        ...(data.name ? { metadataRefreshedAt: new Date() } : {}),
       },
     });
   }

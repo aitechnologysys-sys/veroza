@@ -416,6 +416,10 @@ model Integration {
   // When refreshNeeded last flipped to true. The YouTube purge job deletes a
   // channel that has needed reconnecting for longer than 7 days.
   refreshNeededAt       DateTime?
+  // When channel metadata (title, image) was last fetched from the platform.
+  // YouTube data must not be kept more than 30 days without a refresh; the
+  // purge job deletes a channel whose metadata could not be refreshed in time.
+  metadataRefreshedAt   DateTime?
   postingTimes          String                 @default("[{\"time\":120}, {\"time\":400}, {\"time\":700}]")
   customInstanceDetails String?
   customerId            String?

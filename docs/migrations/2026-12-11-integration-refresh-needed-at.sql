@@ -14,3 +14,12 @@ WHERE "refreshNeeded" = true AND "refreshNeededAt" IS NULL;
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "Integration_refreshNeededAt_idx" ON "Integration"("refreshNeededAt");
+
+-- When channel metadata was last fetched from the platform. The purge job
+-- deletes a YouTube channel whose metadata is more than 30 days old.
+ALTER TABLE "Integration" ADD COLUMN IF NOT EXISTS "metadataRefreshedAt" TIMESTAMP(3);
+
+-- Backfill: existing YouTube channels start their 30 days now; the first
+-- daily pass refreshes them.
+UPDATE "Integration" SET "metadataRefreshedAt" = CURRENT_TIMESTAMP
+WHERE "providerIdentifier" = 'youtube' AND "metadataRefreshedAt" IS NULL;

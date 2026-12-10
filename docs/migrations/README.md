@@ -45,6 +45,9 @@ docker exec postaryx-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_D
   > ~/backups/postaryx-$(date +%Y%m%d-%H%M).dump
 ```
 
+Delete this dump once the deploy is confirmed, and in any case within 6 days (see
+step D6 in [../deployment-and-run-process.md](../deployment-and-run-process.md)).
+
 **4. Apply every file that showed `f`, one at a time, in order (1 → 5)**
 
 ```bash
@@ -105,7 +108,7 @@ pnpm dev
 | 2 | `2026-11-07-upstream-v2.24.0.sql` | Upstream v2.24.0 (billing provider column, agent memory, clipping) |
 | 3 | `2026-11-07-upstream-v2.25.1.sql` | Upstream v2.25.1 (channel rename, comment threads) |
 | 4 | `2026-11-07-upstream-main-5a131eb0.sql` | Upstream main (user timezone, 5 indexes) |
-| 5 | `2026-12-11-integration-refresh-needed-at.sql` | `Integration.refreshNeededAt`, used by the YouTube data purge job (`fix/youtube-data-deletion`). **Apply before deploying that branch** |
+| 5 | `2026-12-11-integration-refresh-needed-at.sql` | `Integration.refreshNeededAt` and `metadataRefreshedAt`, used by the YouTube data purge job (`fix/youtube-data-deletion`). **Apply before deploying that branch** |
 
 Files 2–4 come with the upstream sync (`chore/upstream-sync-2026-11-07`). If step 2
 shows `f1` as `f` on production today, apply file 1 now; don't wait for the sync.

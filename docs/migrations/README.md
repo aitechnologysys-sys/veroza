@@ -28,7 +28,10 @@ SELECT
           WHERE table_name = 'Subscription'
             AND column_name = 'provider')                          AS f2,
   to_regclass('"OAuthSelfHostedAuthorization"') IS NOT NULL        AS f3,
-  to_regclass('"Post_organizationId_publishDate_idx"') IS NOT NULL AS f4;
+  to_regclass('"Post_organizationId_publishDate_idx"') IS NOT NULL AS f4,
+  EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'Integration'
+            AND column_name = 'refreshNeededAt')                   AS f5;
 SQL
 ```
 
@@ -42,7 +45,7 @@ docker exec postaryx-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_D
   > ~/backups/postaryx-$(date +%Y%m%d-%H%M).dump
 ```
 
-**4. Apply every file that showed `f`, one at a time, in order (1 → 4)**
+**4. Apply every file that showed `f`, one at a time, in order (1 → 5)**
 
 ```bash
 docker exec -i postaryx-postgres sh -c \
@@ -52,7 +55,7 @@ docker exec -i postaryx-postgres sh -c \
 
 If a file fails, nothing from it is applied. **Stop here and don't deploy.**
 
-**5. Run step 2 again.** All four must now be `t`.
+**5. Run step 2 again.** All five must now be `t`.
 
 **6. Deploy the new code**
 
@@ -102,6 +105,7 @@ pnpm dev
 | 2 | `2026-11-07-upstream-v2.24.0.sql` | Upstream v2.24.0 (billing provider column, agent memory, clipping) |
 | 3 | `2026-11-07-upstream-v2.25.1.sql` | Upstream v2.25.1 (channel rename, comment threads) |
 | 4 | `2026-11-07-upstream-main-5a131eb0.sql` | Upstream main (user timezone, 5 indexes) |
+| 5 | `2026-12-11-integration-refresh-needed-at.sql` | `Integration.refreshNeededAt`, used by the YouTube data purge job (`fix/youtube-data-deletion`). **Apply before deploying that branch** |
 
 Files 2–4 come with the upstream sync (`chore/upstream-sync-2026-11-07`). If step 2
 shows `f1` as `f` on production today, apply file 1 now; don't wait for the sync.
@@ -119,6 +123,7 @@ Add a row each time you apply a file to a database.
 | production | 2 | 2026-11-12 (version with the `mastra_*` statements removed, PR #35) | Koushik Deb |
 | production | 3 | 2026-11-12 | Koushik Deb |
 | production | 4 | 2026-11-12 | Koushik Deb |
+| production | 5 | not yet | |
 
 ---
 

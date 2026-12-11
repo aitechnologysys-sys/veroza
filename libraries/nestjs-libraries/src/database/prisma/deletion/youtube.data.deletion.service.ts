@@ -4,9 +4,11 @@ import { AnalyticsCacheService } from '@gitroom/nestjs-libraries/redis/analytics
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { YouTubeDataRepository } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.repository';
 import { YouTubeRevokeQueue } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.revoke.queue';
+import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import {
   YOUTUBE_PROVIDER,
   YOUTUBE_RECONNECT_WARNING,
+  isOwnUpload,
   isYouTubeTombstone,
 } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
@@ -149,6 +151,8 @@ const AUTOMATIC_DELETION_NOTICES: Partial<
 @Injectable()
 export class YouTubeDataDeletionService {
   private readonly _logger = new Logger(YouTubeDataDeletionService.name);
+  private _storage: { removeFile(path: string): Promise<void> } =
+    UploadFactory.createStorage();
 
   constructor(
     private _repository: YouTubeDataRepository,
@@ -245,6 +249,10 @@ export class YouTubeDataDeletionService {
       organizationId: integration.organizationId,
       videoRefs,
     });
+
+    // The channel image, if an older version of Postaryx copied it into our
+    // storage. New connections keep Google's URL and store no file.
+    await this.removeStoredPicture(integration.id, integration.picture);
 
     // Cached analytics expire within an hour anyway; clearing them makes the
     // deletion immediate. An unfinished sweep is a failure, so it is retried.
@@ -585,6 +593,7 @@ export class YouTubeDataDeletionService {
       internalId: string;
       refreshToken: string | null;
       refreshNeeded: boolean;
+      picture?: string | null;
     }
   ): Promise<
     | 'refreshed'
@@ -646,6 +655,11 @@ export class YouTubeDataDeletionService {
       picture: info?.picture,
       profile: info?.username,
     });
+
+    // A copy an older version stored is replaced by Google's URL; drop it.
+    if (info?.picture && info.picture !== integration.picture) {
+      await this.removeStoredPicture(integration.id, integration.picture);
+    }
 
     if (!info?.name) {
       return 'refreshed_without_metadata';
@@ -862,6 +876,31 @@ export class YouTubeDataDeletionService {
         result.failed += 1;
         this.logFailure(entry.integrationId, 'revoke_retry', err);
       }
+    }
+  }
+
+  /**
+   * Removes a channel image from our storage. Only for a URL of our own
+   * (isOwnUpload); a Google URL is never touched. Best effort: a file left
+   * behind is logged, and does not undo or block the deletion.
+   */
+  private async removeStoredPicture(integrationId: string, url?: string | null) {
+    if (!isOwnUpload(url)) {
+      return;
+    }
+    try {
+      if (await this._repository.pictureUsedElsewhere(integrationId, url!)) {
+        return;
+      }
+      await this._storage.removeFile(url!);
+    } catch (err) {
+      this._logger.warn(
+        JSON.stringify({
+          event: 'youtube_picture_remove_failed',
+          integrationId,
+          message: (err as Error)?.message,
+        })
+      );
     }
   }
 

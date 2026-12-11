@@ -118,8 +118,11 @@ export class IntegrationService {
     timezone?: number,
     customInstanceDetails?: string
   ) {
+    // YouTube: the channel image stays on Google's servers (the daily YouTube
+    // purge refreshes the URL). A copy in our storage would be YouTube data
+    // to track and delete, and every refresh used to make another one.
     const uploadedPicture = picture
-      ? picture?.indexOf('imagedelivery.net') > -1
+      ? picture?.indexOf('imagedelivery.net') > -1 || provider === 'youtube'
         ? picture
         : await this.storage.uploadSimple(picture).catch((err) => {
             console.log('Failed to upload profile picture:', picture, err);

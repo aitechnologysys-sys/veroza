@@ -229,3 +229,51 @@ describe('IntegrationService.informAboutRefreshError — YouTube deadline', () =
     expect(message).not.toMatch(/7 days/);
   });
 });
+
+describe('IntegrationService.createOrUpdateIntegration — channel images', () => {
+  const setup = () => {
+    const repository = { createOrUpdateIntegration: jest.fn(async () => ({ id: 'row-1' })) };
+    const service = new IntegrationService(
+      repository as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    );
+    const storage = { uploadSimple: jest.fn(async () => 'https://app.example/uploads/copy.jpg') };
+    (service as any).storage = storage;
+    return { service, repository, storage };
+  };
+  const connect = (service: IntegrationService, provider: string) =>
+    service.createOrUpdateIntegration(
+      undefined,
+      false,
+      'org-1',
+      'Channel',
+      'https://yt3.ggpht.com/pic=s88',
+      'social',
+      'UC1',
+      provider,
+      'token'
+    );
+
+  it('keeps Google\'s URL for YouTube: nothing is copied into our storage', async () => {
+    const { service, repository, storage } = setup();
+
+    await connect(service, 'youtube');
+
+    expect(storage.uploadSimple).not.toHaveBeenCalled();
+    expect((repository.createOrUpdateIntegration.mock.calls[0] as any[])[4]).toBe(
+      'https://yt3.ggpht.com/pic=s88'
+    );
+  });
+
+  it('still copies the picture for other providers, as upstream does', async () => {
+    const { service, storage } = setup();
+
+    await connect(service, 'linkedin');
+
+    expect(storage.uploadSimple).toHaveBeenCalledWith('https://yt3.ggpht.com/pic=s88');
+  });
+});

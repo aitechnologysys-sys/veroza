@@ -34,3 +34,23 @@ export const isYouTubeTombstone = (integration: {
 }) =>
   integration.name === YOUTUBE_TOMBSTONE_NAME &&
   integration.internalId.startsWith(YOUTUBE_TOMBSTONE_PREFIX);
+
+/**
+ * True when a URL points at a file in Postaryx's own storage (local uploads
+ * or the Cloudflare bucket), not at Google's servers. Only such a URL may be
+ * handed to the storage provider's removeFile: the bucket provider deletes
+ * whatever key a URL ends with.
+ */
+export const isOwnUpload = (url?: string | null) => {
+  if (!url) {
+    return false;
+  }
+  const base = (value?: string) => (value || '').replace(/\/+$/, '');
+  const prefixes = [
+    process.env.FRONTEND_URL ? `${base(process.env.FRONTEND_URL)}/uploads/` : '',
+    process.env.CLOUDFLARE_BUCKET_URL
+      ? `${base(process.env.CLOUDFLARE_BUCKET_URL)}/`
+      : '',
+  ].filter(Boolean);
+  return prefixes.some((prefix) => url.startsWith(prefix));
+};

@@ -21,6 +21,7 @@ const purgeSelect = {
   name: true,
   internalId: true,
   rootInternalId: true,
+  picture: true,
   token: true,
   refreshToken: true,
   deletedAt: true,
@@ -33,6 +34,7 @@ export type YouTubePurgeTarget = {
   name: string;
   internalId: string;
   rootInternalId: string | null;
+  picture: string | null;
   token: string;
   refreshToken: string | null;
   deletedAt: Date | null;
@@ -208,6 +210,7 @@ export class YouTubeDataRepository {
         internalId: true,
         refreshToken: true,
         refreshNeeded: true,
+        picture: true,
       },
     });
   }
@@ -563,6 +566,14 @@ export class YouTubeDataRepository {
       deletedAt: Date | null;
       requesterRoles?: string[];
     }[];
+  }
+
+  /** True when another integration row still points at this image file. */
+  async pictureUsedElsewhere(id: string, picture: string) {
+    const count = await this._integration.model.integration.count({
+      where: { id: { not: id }, picture },
+    });
+    return count > 0;
   }
 
   /** Marks a row deleted, which also queues it for the daily purge. */

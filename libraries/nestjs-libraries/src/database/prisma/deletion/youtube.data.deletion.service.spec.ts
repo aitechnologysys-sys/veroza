@@ -75,6 +75,7 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     findFlaggedWithoutWindow: jest.fn(async () => [] as any[]),
     startReconnectWindow: jest.fn(async () => true),
     sharesGrantWithLiveChannel: jest.fn(async () => false),
+    pictureUsedElsewhere: jest.fn(async () => false),
     retire: jest.fn(async (id: string) => {
       calls.push(`retire:${id}`);
       const row = store.get(id)!;
@@ -989,5 +990,95 @@ describe('YouTubeDataDeletionService — Phase A daily purge', () => {
     notifications.inAppNotification.mockClear();
     await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
     expect(notifications.inAppNotification).not.toHaveBeenCalled();
+  });
+});
+
+describe('YouTubeDataDeletionService — channel images', () => {
+  const ENV = { FRONTEND_URL: process.env.FRONTEND_URL, CLOUDFLARE_BUCKET_URL: process.env.CLOUDFLARE_BUCKET_URL };
+  beforeEach(() => {
+    process.env.FRONTEND_URL = 'https://app.example';
+    process.env.CLOUDFLARE_BUCKET_URL = 'https://cdn.example/bucket';
+  });
+  afterEach(() => {
+    process.env.FRONTEND_URL = ENV.FRONTEND_URL;
+    process.env.CLOUDFLARE_BUCKET_URL = ENV.CLOUDFLARE_BUCKET_URL;
+  });
+  const withStorage = (service: any) => {
+    const storage = { removeFile: jest.fn(async () => undefined) };
+    service._storage = storage;
+    return storage;
+  };
+
+  it.each([
+    'https://app.example/uploads/2026/12/10/abc.jpg',
+    'https://cdn.example/bucket/abc.png',
+  ])('removes our stored copy %s when the channel is deleted', async (picture) => {
+    const repo = makeRepo([youtubeRow({ picture })]);
+    const service = build(repo);
+    const storage = withStorage(service);
+
+    await service.deleteYouTubeData('int-1', 'disconnect');
+
+    expect(storage.removeFile).toHaveBeenCalledWith(picture);
+  });
+
+  it('never hands a Google URL, or a look-alike, to storage', async () => {
+    for (const picture of [
+      'https://yt3.ggpht.com/abc=s88',
+      'https://app.example.evil/uploads/x.jpg',
+      'https://app.example/other/x.jpg',
+      null,
+    ]) {
+      const repo = makeRepo([youtubeRow({ picture })]);
+      const service = build(repo);
+      const storage = withStorage(service);
+      await service.deleteYouTubeData('int-1', 'disconnect');
+      expect(storage.removeFile).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps a file another row still points at', async () => {
+    const repo = makeRepo([youtubeRow({ picture: 'https://app.example/uploads/a.jpg' })]);
+    repo.pictureUsedElsewhere.mockResolvedValue(true);
+    const service = build(repo);
+    const storage = withStorage(service);
+
+    await service.deleteYouTubeData('int-1', 'disconnect');
+
+    expect(storage.removeFile).not.toHaveBeenCalled();
+  });
+
+  it('a storage failure does not block the deletion', async () => {
+    const repo = makeRepo([youtubeRow({ picture: 'https://app.example/uploads/a.jpg' })]);
+    const service = build(repo);
+    const storage = withStorage(service);
+    storage.removeFile.mockRejectedValue(new Error('EACCES'));
+    jest.spyOn((service as any)._logger, 'warn').mockImplementation(() => undefined);
+
+    await expect(service.deleteYouTubeData('int-1', 'disconnect')).resolves.toMatchObject({ deleted: true });
+  });
+
+  it('drops an old stored copy once the daily check stores Google\'s URL instead', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([
+      {
+        id: 'int-1',
+        organizationId: 'org-1',
+        internalId: 'UC123',
+        refreshToken: 'refresh-token',
+        refreshNeeded: false,
+        picture: 'https://app.example/uploads/old.jpg',
+      },
+    ]);
+    const service = build(repo);
+    const storage = withStorage(service);
+
+    await service.runDailyPurge(NOW);
+
+    expect(repo.updateFromProbe).toHaveBeenCalledWith(
+      'int-1',
+      expect.objectContaining({ picture: 'https://yt3.example/new.jpg' })
+    );
+    expect(storage.removeFile).toHaveBeenCalledWith('https://app.example/uploads/old.jpg');
   });
 });

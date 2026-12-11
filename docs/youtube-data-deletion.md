@@ -23,6 +23,17 @@ promise. Change either side only together with the other.
 | `mastra_messages` | assistant tool output quoting the channel | Messages mentioning the integration ID deleted; on account deletion the organization's whole assistant history is deleted |
 | Google | the OAuth grant | Revoked at `oauth2.googleapis.com/revoke` with the refresh token |
 
+**Channel images are not stored.** A YouTube row's `picture` is Google's URL
+(`yt3.ggpht.com` / `lh3.googleusercontent.com`), refreshed daily; the frontend shows
+it with a plain `<img>` and falls back to `/no-picture.jpg`. Older versions copied the
+image into our storage on every connect and token refresh. Such a copy is removed when
+the daily check replaces it with Google's URL and when the channel is deleted
+(`removeStoredPicture`; only URLs under `FRONTEND_URL/uploads/` or
+`CLOUDFLARE_BUCKET_URL` are ever passed to storage, and never one another row still
+uses). Copies orphaned before this change are found with
+`scripts/list-orphan-uploads.sh --volume postaryx-prod_postaryx-uploads`, a read-only
+dry run that lists files no database row mentions; review the list and delete by hand.
+
 Analytics are never written to Postgres. Channel title, image and handle are
 refreshed from YouTube by the daily job (`metadataRefreshedAt`); a channel whose
 metadata could not be refreshed for 30 days is deleted.

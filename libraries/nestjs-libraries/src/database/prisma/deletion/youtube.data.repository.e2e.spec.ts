@@ -228,6 +228,8 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
       name: 'Same channel',
       inBetweenSteps: false,
       token: 'fresh-access-2',
+      // Would be fetched and copied into storage for any other provider.
+      picture: 'https://yt3.ggpht.com/same=s88',
     });
 
     const abandoned = await prisma.integration.findUnique({ where: { id: picker.id } });
@@ -237,6 +239,7 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
     expect(abandoned!.refreshToken).toBeNull();
     expect(kept!.refreshToken).toBe('fresh-refresh');
     expect(kept!.deletedAt).toBeNull();
+    expect(kept!.picture).toBe('https://yt3.ggpht.com/same=s88');
 
     // The purge picks it up, finds nothing to revoke with, and the live row
     // still holds the grant anyway.

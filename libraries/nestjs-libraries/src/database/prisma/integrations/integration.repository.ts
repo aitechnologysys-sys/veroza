@@ -168,7 +168,18 @@ export class IntegrationRepository {
   }
 
   async updateIntegration(id: string, params: Partial<Integration>) {
+    // YouTube keeps Google's image URL rather than a copy in our storage (see
+    // IntegrationService.createOrUpdateIntegration).
+    const keepRemotePicture =
+      (
+        await this._integration.model.integration.findUnique({
+          where: { id },
+          select: { providerIdentifier: true },
+        })
+      )?.providerIdentifier === 'youtube';
+
     if (
+      !keepRemotePicture &&
       params.picture &&
       (params.picture.indexOf(process.env.CLOUDFLARE_BUCKET_URL!) === -1 ||
         params.picture.indexOf(process.env.FRONTEND_URL!) === -1)

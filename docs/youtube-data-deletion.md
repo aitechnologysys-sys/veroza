@@ -15,7 +15,7 @@ promise. Change either side only together with the other.
 | Store | Values | How it is deleted |
 |---|---|---|
 | `Integration` | access/refresh token, expiry, channel ID (`internalId`, `rootInternalId`), title (`name`), image (`picture`), `profile`, `customInstanceDetails`, `additionalSettings` | Row becomes a tombstone: name `Deleted channel`, `internalId` `deleted_<random>`, everything else blank. Row kept because posts point at it (no cascades in the schema) |
-| `Post` | video ID (`releaseId`), `releaseURL`, `error` (API error text) | Cleared; post retired (`deletedAt`). The customer's own text and settings stay. While the channel is connected, each video ID is confirmed with YouTube daily (`releaseRefreshedAt`); IDs of deleted videos are cleared, and IDs not confirmed for 30 days are cleared |
+| `Post` | video ID (`releaseId`), `releaseURL`, `error` (API error text) | Cleared; post retired (`deletedAt`). The customer's own text and settings stay. While the channel is connected, each video ID is confirmed with YouTube daily (`releaseRefreshedAt`); IDs of deleted videos are cleared, and IDs not confirmed for 24 days are cleared |
 | `Errors` | `body` = YouTube API request/response, `message` | Rows deleted |
 | `Plugs`, `ExisingPlugData`, `IntegrationsWebhooks` | per-channel automation | Rows deleted |
 | Redis `integration:{org}:{integrationId}:*` and `integration:{org}:{postId}:*` | channel and video analytics | Deleted (they also expire after 1 hour) |
@@ -36,7 +36,8 @@ dry run that lists files no database row mentions; review the list and delete by
 
 Analytics are never written to Postgres. Channel title, image and handle are
 refreshed from YouTube by the daily job (`metadataRefreshedAt`); a channel whose
-metadata could not be refreshed for 30 days is deleted.
+metadata could not be refreshed for 24 days is deleted (see the timing table for why
+24, not 30).
 
 ## Code
 
@@ -101,7 +102,7 @@ The daily job (`runDailyPurge`) also:
 - deletes channel pickers abandoned for a day (a Google login whose channel was
   never picked);
 - warns the Workspace once when a channel's metadata has not been refreshed for
-  23 days (`metadataWarnedAt`, cleared by the next refresh), and deletes it at 30.
+  17 days (`metadataWarnedAt`, cleared by the next refresh), and deletes it at 24.
   Failed metadata fetches are logged (`youtube_metadata_fetch_failed`) and counted
   (`metadataFetchFailed`);
 - tells the Workspace, without naming the channel (a notice is kept, and the name
@@ -113,7 +114,7 @@ The daily job (`runDailyPurge`) also:
   them (`videosRefreshed`, `videosCleared`). A failed call is logged
   (`youtube_video_refresh_failed`) and clears nothing; neither does an answer of
   "none of 4 or more videos exist", which points at a fault rather than a mass
-  deletion. IDs not confirmed for 30 days, e.g. on a channel whose grant stopped
+  deletion. IDs not confirmed for 24 days, e.g. on a channel whose grant stopped
   working, are cleared (`videosExpired`). Old posts then lose their "view on
   YouTube" link and per-video analytics;
 - deletes `Errors` rows for YouTube older than 30 days, clears YouTube API error text on
@@ -136,10 +137,12 @@ Postaryx's control.
   | Delete in the app, account deletion | at once (a failed inline run: next daily pass, ≤ ~1 day) | ≤ ~6 days (≤ ~7 after a failed inline run) |
   | Emailed deletion request | when an operator runs it: target 1 business day | that + ~6 days |
   | Revoked or expired at Google | flagged ≤ ~1 day after; deleted after the 7-day window, ≤ ~9 days | ≤ ~15 days (policy allows 30) |
-  | Metadata not refreshable | day 30 (+ ≤ 1 day) | ≤ ~37 days: a backup taken on day 29 still holds day-0 metadata until ~day 35 |
+  | Channel details or video IDs not refreshable | day 24 (+ ≤ 1 day) | ≤ ~31 days after the last refresh: a backup taken on day 24 holds day-0 data until ~day 30 |
 
-  The last row is the one place a copy can outlive 30 days without a refresh. Shortening it
-  means deleting earlier than day 30 (e.g. day 24); not done, decision pending.
+  Unrefreshable channel details and video IDs are deleted at day 24, not 30
+  (`YOUTUBE_UNREFRESHED_MAX_AGE_DAYS`; warning at day 17), so the backup copies made
+  before the deletion are also gone by about day 30. The policy text still reads
+  "refreshed or deleted within 30 days".
 - Temporal keeps closed workflow history for 72 hours. `DEFAULT_NAMESPACE_RETENTION=72h` in
   `docker-compose.yaml` only applies when the `default` namespace is first created; on an
   existing install set it once with

@@ -265,8 +265,8 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
     const expired = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: daysAgo(8) });
     const waiting = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: daysAgo(2) });
     const legacy = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: null });
-    const stale = await makeChannel(org, { metadataRefreshedAt: daysAgo(31) });
-    const warn = await makeChannel(org, { metadataRefreshedAt: daysAgo(24) });
+    const stale = await makeChannel(org, { metadataRefreshedAt: daysAgo(25) });
+    const warn = await makeChannel(org, { metadataRefreshedAt: daysAgo(18) });
     const freshlyRefreshed = await makeChannel(org, { metadataRefreshedAt: now, createdAt: daysAgo(90) });
 
     const expiredIds = await repository.findExpiredReconnects(daysAgo(7));
@@ -280,17 +280,17 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
     await expect(repository.startReconnectWindow(legacy.id)).resolves.toBe(true);
     await expect(repository.startReconnectWindow(legacy.id)).resolves.toBe(false);
 
-    const staleIds = await repository.findStaleMetadata(daysAgo(30));
+    const staleIds = await repository.findStaleMetadata(daysAgo(24));
     expect(staleIds).toContain(stale.id);
     expect(staleIds).not.toContain(warn.id);
     expect(staleIds).not.toContain(freshlyRefreshed.id);
 
-    const warnIds = (await repository.findMetadataWarnings(daysAgo(23))).map((r) => r.id);
+    const warnIds = (await repository.findMetadataWarnings(daysAgo(17))).map((r) => r.id);
     expect(warnIds).toEqual(expect.arrayContaining([stale.id, warn.id]));
     expect(warnIds).not.toContain(freshlyRefreshed.id);
     await expect(repository.markMetadataWarned(warn.id)).resolves.toBe(true);
     await expect(repository.markMetadataWarned(warn.id)).resolves.toBe(false);
-    expect((await repository.findMetadataWarnings(daysAgo(23))).map((r) => r.id)).not.toContain(warn.id);
+    expect((await repository.findMetadataWarnings(daysAgo(17))).map((r) => r.id)).not.toContain(warn.id);
 
     // A refresh clears the warning.
     await repository.updateFromProbe(warn.id, { token: 't', tokenExpiration: now, name: 'n' });
@@ -329,7 +329,7 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
       });
     const kept = await post(channel.id, 'keepVid0001');
     const gone = await post(channel.id, 'goneVid0001');
-    const old = await post(channel.id, 'oldVid00001', { releaseRefreshedAt: daysAgo(31) });
+    const old = await post(channel.id, 'oldVid00001', { releaseRefreshedAt: daysAgo(25) });
     const blank = await post(channel.id, '');
     const otherProvider = await post(linkedin.id, 'li-1', { releaseRefreshedAt: daysAgo(31) });
     await prisma.notifications.create({
@@ -343,7 +343,7 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
 
     await repository.markVideosRefreshed(channel.id, ['keepVid0001']);
     await repository.clearVideos(channel.id, org, ['goneVid0001']);
-    const { count } = await repository.clearUnrefreshedVideos(daysAgo(30));
+    const { count } = await repository.clearUnrefreshedVideos(daysAgo(24));
     expect(count).toBeGreaterThanOrEqual(1);
 
     const read = (id: string) => prisma.post.findUnique({ where: { id } });

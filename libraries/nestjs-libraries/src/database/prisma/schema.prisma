@@ -418,10 +418,11 @@ model Integration {
   refreshNeededAt       DateTime?
   // When channel metadata (title, image) was last fetched from the platform.
   // YouTube data must not be kept more than 30 days without a refresh; the
-  // purge job deletes a channel whose metadata could not be refreshed in time.
+  // purge job deletes a channel whose metadata could not be refreshed for 24
+  // days, so backup copies are gone within 30 too.
   metadataRefreshedAt   DateTime?
   // When the Workspace was warned that this channel's metadata has not been
-  // refreshed for 23 days. Cleared by the next successful refresh.
+  // refreshed for 17 days. Cleared by the next successful refresh.
   metadataWarnedAt      DateTime?
   postingTimes          String                 @default("[{\"time\":120}, {\"time\":400}, {\"time\":700}]")
   customInstanceDetails String?
@@ -511,7 +512,8 @@ model Post {
   releaseId                  String?
   releaseURL                 String?
   // When a YouTube video ID was last confirmed with YouTube. The YouTube
-  // purge clears IDs not refreshed for 30 days (YouTube API Services policy).
+  // purge clears IDs not refreshed for 24 days (YouTube API Services policy:
+  // 30, less the backup retention).
   releaseRefreshedAt         DateTime?
   settings                   String?
   image                      String?

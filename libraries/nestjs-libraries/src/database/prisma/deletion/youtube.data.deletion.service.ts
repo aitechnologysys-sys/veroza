@@ -20,8 +20,15 @@ export const YOUTUBE_RECONNECT_WINDOW_DAYS = 7;
 /** Stored YouTube API responses older than this are deleted. */
 export const YOUTUBE_API_DATA_MAX_AGE_DAYS = 30;
 
-/** Channel metadata this old triggers a warning; deleted at 30 days. */
-export const YOUTUBE_METADATA_WARNING_DAYS = 23;
+/**
+ * Channel details and video IDs that cannot be refreshed are deleted after
+ * this many days, not 30: backups are kept up to ~6 days, so a backup copy
+ * taken just before the deletion still goes within the policy's 30 days.
+ */
+export const YOUTUBE_UNREFRESHED_MAX_AGE_DAYS = 24;
+
+/** Channel metadata this old triggers a warning; deleted at 24 days. */
+export const YOUTUBE_METADATA_WARNING_DAYS = 17;
 
 /** A channel picker left this long without a channel picked is purged. */
 export const YOUTUBE_ABANDONED_PICKER_DAYS = 1;
@@ -138,7 +145,7 @@ const AUTOMATIC_DELETION_NOTICES: Partial<
   stale_metadata: {
     subject: 'A YouTube channel was removed from Postaryx',
     cause:
-      'Postaryx could not refresh the details of one of your YouTube channels from YouTube for 30 days',
+      `Postaryx could not refresh the details of one of your YouTube channels from YouTube for ${YOUTUBE_UNREFRESHED_MAX_AGE_DAYS} days`,
   },
 };
 
@@ -420,10 +427,10 @@ export class YouTubeDataDeletionService {
    *    metadata. A refused grant is flagged for reconnect (never deleted on
    *    the spot); a flag on a channel that works again is lifted.
    * 4. Deletes channels not reconnected within 7 days and channels whose
-   *    metadata could not be refreshed for 30 days, behind a circuit breaker.
-   * 5. Warns about channels whose metadata is 23 days old.
+   *    metadata could not be refreshed for 24 days, behind a circuit breaker.
+   * 5. Warns about channels whose metadata is 17 days old.
    * 6. Drops stored API responses older than 30 days, and clears video IDs
-   *    not confirmed with YouTube for 30 days.
+   *    not confirmed with YouTube for 24 days.
    * 7. Deletes notifications quoting YouTube video links once no channel
    *    needs them or after 30 days.
    */
@@ -516,7 +523,7 @@ export class YouTubeDataDeletionService {
     );
     const stale = (
       await this._repository.findStaleMetadata(
-        daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
+        daysAgo(YOUTUBE_UNREFRESHED_MAX_AGE_DAYS)
       )
     ).filter((id) => !expired.includes(id));
     result.expiredReconnects = expired.length;
@@ -547,7 +554,7 @@ export class YouTubeDataDeletionService {
       await deleteAll(stale, 'stale_metadata');
     }
 
-    // 5. Metadata 23 days old: warn once.
+    // 5. Metadata 17 days old: warn once.
     for (const row of await this._repository.findMetadataWarnings(
       daysAgo(YOUTUBE_METADATA_WARNING_DAYS)
     )) {
@@ -558,7 +565,7 @@ export class YouTubeDataDeletionService {
             row,
             'Your YouTube channel details could not be refreshed',
             `Postaryx has not been able to refresh the details of one of your YouTube channels from YouTube for ${YOUTUBE_METADATA_WARNING_DAYS} days. If they cannot be refreshed within ${
-              YOUTUBE_API_DATA_MAX_AGE_DAYS - YOUTUBE_METADATA_WARNING_DAYS
+              YOUTUBE_UNREFRESHED_MAX_AGE_DAYS - YOUTUBE_METADATA_WARNING_DAYS
             } days, Postaryx will delete its stored YouTube data and remove its scheduled posts, as YouTube API Services policy requires. Videos already on YouTube are not affected. Reconnecting the channel at ${process.env.FRONTEND_URL}/launches refreshes them.`
           );
         }
@@ -569,14 +576,14 @@ export class YouTubeDataDeletionService {
     }
 
     // 6. Stored API responses past 30 days, and video IDs not confirmed with
-    // YouTube for 30 days (channels whose grant could not be used).
+    // YouTube for 24 days (channels whose grant could not be used).
     const { count } = await this._repository.deleteErrorsBefore(
       daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
     );
     result.errorsDeleted = count;
     result.videosExpired = (
       await this._repository.clearUnrefreshedVideos(
-        daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
+        daysAgo(YOUTUBE_UNREFRESHED_MAX_AGE_DAYS)
       )
     ).count;
 
@@ -596,8 +603,8 @@ export class YouTubeDataDeletionService {
    * Checks one connected channel with Google.
    *
    * - The grant refreshes: tokens and metadata are stored. A failed metadata
-   *   fetch is logged and counted, so the warning at 23 days and deletion at
-   *   30 are never a surprise. A flagged channel whose grant and metadata
+   *   fetch is logged and counted, so the warning at 17 days and deletion at
+   *   24 are never a surprise. A flagged channel whose grant and metadata
    *   both work again has its flag lifted.
    * - Google refuses the grant: the channel is flagged for reconnect and the
    *   Workspace told. Nothing is deleted here.

@@ -480,14 +480,14 @@ describe('YouTubeDataDeletionService.processDeletionRequest', () => {
   });
 });
 
-describe('YouTubeDataDeletionService.runDailyPurge — 30-day metadata', () => {
-  it('deletes channels whose metadata has not been refreshed in 30 days', async () => {
+describe('YouTubeDataDeletionService.runDailyPurge — 24-day metadata', () => {
+  it('deletes channels whose metadata has not been refreshed in 24 days (backup copies then still go within 30)', async () => {
     const repo = makeRepo();
     repo.findStaleMetadata.mockResolvedValue(['int-1']);
 
     const result = await build(repo).runDailyPurge(NOW);
 
-    expect(repo.findStaleMetadata).toHaveBeenCalledWith(new Date('2026-11-11T00:00:00Z'));
+    expect(repo.findStaleMetadata).toHaveBeenCalledWith(new Date('2026-11-17T00:00:00Z'));
     expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2'], VIDEO_NOTICES);
     expect(result.purged).toBe(1);
   });
@@ -827,7 +827,7 @@ describe('YouTubeDataDeletionService — Phase A daily purge', () => {
     await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
 
     const [, , message] = notifications.inAppNotification.mock.calls[0] as any[];
-    expect(message).toMatch(/for 30 days/);
+    expect(message).toMatch(/for 24 days/);
   });
 
   it('sends no deletion notice for a deletion someone asked for', async () => {
@@ -977,17 +977,17 @@ describe('YouTubeDataDeletionService — Phase A daily purge', () => {
     expect(notifications.inAppNotification).not.toHaveBeenCalled();
   });
 
-  it('warns once at 23 days of stale metadata', async () => {
+  it('warns once at 17 days of stale metadata, 7 days before the deletion', async () => {
     const repo = makeRepo();
     repo.findMetadataWarnings.mockResolvedValue([{ id: 'int-1', organizationId: 'org-1' }]);
     const notifications = notifier();
 
     const result = await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
 
-    expect(repo.findMetadataWarnings).toHaveBeenCalledWith(daysBefore(23));
+    expect(repo.findMetadataWarnings).toHaveBeenCalledWith(daysBefore(17));
     expect(result.metadataWarned).toBe(1);
     const [, , message] = notifications.inAppNotification.mock.calls[0] as any[];
-    expect(message).toMatch(/for 23 days/);
+    expect(message).toMatch(/for 17 days/);
     expect(message).toMatch(/within 7 days/);
 
     repo.markMetadataWarned.mockResolvedValue(false);
@@ -1173,13 +1173,13 @@ describe('YouTubeDataDeletionService — video IDs, refreshed or cleared within 
     expect(provider.existingVideoIds).not.toHaveBeenCalled();
   });
 
-  it('clears video IDs not refreshed for 30 days', async () => {
+  it('clears video IDs not refreshed for 24 days', async () => {
     const repo = makeRepo();
     repo.clearUnrefreshedVideos.mockResolvedValue({ count: 4 });
 
     const result = await build(repo).runDailyPurge(NOW);
 
-    expect(repo.clearUnrefreshedVideos).toHaveBeenCalledWith(daysBefore(30));
+    expect(repo.clearUnrefreshedVideos).toHaveBeenCalledWith(daysBefore(24));
     expect(result.videosExpired).toBe(4);
   });
 });

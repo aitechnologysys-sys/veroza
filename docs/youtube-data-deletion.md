@@ -50,17 +50,23 @@ revoked before anything is erased, because the refresh token is needed to revoke
 it. That is why the in-app disconnect only *retires* the row (`deletedAt`) before
 calling it, and does not use `IntegrationRepository.deleteChannel`, which erases
 the tokens. A 400 `invalid_token` / `invalid_grant` from Google means the grant is
-already gone and counts as revoked. Any other failure (network, 5xx, another 400)
-leaves the row retired with its data and tokens, logs `youtube_revoke_retry_pending`,
-and the daily job retries. Once the row has been retired for 5 days
-(`YOUTUBE_REVOKE_RETRY_DAYS`), the data and tokens are deleted without the revoke
-and `youtube_revoke_gave_up` is logged, so deletion still finishes within 7 days.
+already gone and counts as revoked. On any other failure (network, 5xx, another
+400) the data is **still erased from the database at once**; only the token needed
+to retry is kept, in Redis (`YouTubeRevokeQueue`, key `youtube:revoke-retry:<id>`,
+TTL 5 days = `YOUTUBE_REVOKE_RETRY_DAYS`), and `youtube_revoke_queued` is logged.
+The daily job retries each queued revoke. It drops the entry when Google accepts
+it, when another live channel now holds the same grant, or on its last try
+(`youtube_revoke_gave_up`). Redis is not in the backups (`backup.sh` dumps Postgres
+and uploads only), so no backup holds a deleted channel's token. Production Redis
+evicts least-recently-used keys at its 256 MB cap, so an entry can disappear early;
+that only ends the retries sooner. If queueing itself fails (Redis down), the
+deletion fails before anything is erased and is retried whole.
 
 | Trigger | Caller | When |
 |---|---|---|
 | Disconnect in the app (also public API, enterprise API) | `IntegrationService.deleteChannel` | Immediately |
 | Account deletion (Settings → Delete account) | `UsersService.deleteAccount`, before `deleteIntegrationsForAccount` | Immediately |
-| Emailed deletion request | `POST /admin/youtube-data-deletion` (super admin; dry run unless `confirm: true`) | When an operator runs it |
+| Emailed deletion request | `POST /admin/youtube-data-deletion` (super admin; dry run unless `confirm: true`; see the runbook below) | Target: within 1 business day of the email |
 | Revoked in Google Account permissions, or the grant expired | `RefreshIntegrationService` and the daily job's grant check flag it for reconnect on `invalid_grant`; the daily job deletes it after the 7-day window | Flagged on the next refresh or within a day, deleted about 7–8 days later |
 | Anything that failed above | `youtubeDataPurgeWorkflow` (daily) | Within a day |
 
@@ -99,14 +105,31 @@ Postaryx's control.
 
 ## Operations
 
-- Backups are kept 5 days and deleted at the next daily cleanup (`docs/ORACLE-VM-DEPLOYMENT.md` §12), so a backup copy of
-  deleted data is gone within 7 days. Delete manual pre-deploy dumps after a
-  deploy (`docs/deployment-and-run-process.md` D6).
-- Temporal keeps closed workflow history for 72 hours (`DEFAULT_NAMESPACE_RETENTION`).
+- Backups are kept 5 days (`find -mtime +4` in `backup.sh`, `docs/ORACLE-VM-DEPLOYMENT.md`
+  §12). With a daily 03:00 run, a dump is removed by the run 5 or 6 days after it was
+  taken, so a backup copy of deleted data outlives the deletion by up to ~6 days.
+  Delete manual pre-deploy dumps after a deploy (`docs/deployment-and-run-process.md` D6).
+- Worst cases, live database → last backup copy gone:
+
+  | Trigger | Erased from the database | Gone from backups |
+  |---|---|---|
+  | Delete in the app, account deletion | at once (a failed inline run: next daily pass, ≤ ~1 day) | ≤ ~6 days (≤ ~7 after a failed inline run) |
+  | Emailed deletion request | when an operator runs it: target 1 business day | that + ~6 days |
+  | Revoked or expired at Google | flagged ≤ ~1 day after; deleted after the 7-day window, ≤ ~9 days | ≤ ~15 days (policy allows 30) |
+  | Metadata not refreshable | day 30 (+ ≤ 1 day) | ≤ ~37 days: a backup taken on day 29 still holds day-0 metadata until ~day 35 |
+
+  The last row is the one place a copy can outlive 30 days without a refresh. Shortening it
+  means deleting earlier than day 30 (e.g. day 24); not done, decision pending.
+- Temporal keeps closed workflow history for 72 hours. `DEFAULT_NAMESPACE_RETENTION=72h` in
+  `docker-compose.yaml` only applies when the `default` namespace is first created; on an
+  existing install set it once with
+  `temporal operator namespace update --retention 72h default` and check with
+  `temporal operator namespace describe default`.
 - Check the daily job is running:
   `docker exec temporal-admin-tools temporal workflow describe --workflow-id youtube-data-purge-workflow`
-- Its result is logged as `youtube_daily_purge` (`revokePending` counts channels
-  still waiting for Google); failures as `youtube_data_deletion_failed`.
+- Its result is logged as `youtube_daily_purge` (`revokePending` counts queued
+  revokes still waiting for Google, `revokesRetried` those Google accepted on a retry,
+  `revokesAbandoned` those given up); failures as `youtube_data_deletion_failed`.
 - `youtube_purge_circuit_open` means the job found more channels to delete
   automatically (reconnect expired plus metadata stale) than
   max(3, 20% of connected channels) and deleted none of them. That points at a
@@ -119,3 +142,36 @@ Postaryx's control.
 - `youtube_revoke_gave_up` means a grant may still be live at Google although
   Postaryx holds no data or token for it any more. Look into why Google was
   unreachable for 5 days.
+
+## Runbook: emailed deletion request
+
+Target: **done within 1 business day** of the email reaching support@postaryx.com.
+The privacy policy promises deletion within 7 days; this target keeps the margin.
+
+1. Check the request came from the account's own address (or ask the sender to write
+   from it). Note the date it arrived.
+2. Dry run, as a super admin (`auth` cookie from a logged-in super-admin session):
+   ```bash
+   curl -s -X POST "$BACKEND_URL/admin/youtube-data-deletion" \
+     -H 'Content-Type: application/json' -H "auth: $AUTH" \
+     -d '{"email":"person@example.com"}'
+   ```
+   `targets` lists the YouTube channels that would be deleted, each with the
+   `requesterRoles` the email holds in that Workspace. Only Workspaces where the email
+   is owner (`SUPERADMIN`) or `ADMIN` are listed. If the person is only a member, reply
+   that the Workspace owner has to ask, or delete the channel in the app.
+3. Run it again with `"confirm": true`. `deleted` counts channels done; `pending` lists
+   channels deleted whose Google revoke is queued; `failed` lists channels retired and
+   left for the daily job (look at `youtube_data_deletion_failed` in the logs).
+4. Reply to the sender with the date of deletion. Record the request (date in, date
+   done, channel count) wherever deletion requests are tracked.
+
+## Follow-up (not implemented)
+
+- **Use a separate OAuth client ID for YouTube**, so revoking YouTube never affects
+  Google Business Profile or Google sign-in. Today all three share `YOUTUBE_CLIENT_ID`,
+  so a YouTube grant is not revoked while a GMB channel on the same Google account is
+  still connected (the YouTube data is still deleted on time; only the shared
+  authorization stays until that channel goes, and the user can revoke it any time at
+  https://security.google.com/settings/security/permissions). Existing YouTube channels
+  would have to reconnect under the new client.

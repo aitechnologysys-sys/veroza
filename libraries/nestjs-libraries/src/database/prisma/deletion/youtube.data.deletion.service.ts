@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { AnalyticsCacheService } from '@gitroom/nestjs-libraries/redis/analytics.cache.service';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { YouTubeDataRepository } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.repository';
+import { YouTubeRevokeQueue } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.revoke.queue';
 import {
   YOUTUBE_PROVIDER,
   YOUTUBE_RECONNECT_WARNING,
@@ -35,11 +36,14 @@ export const YOUTUBE_PURGE_BREAKER_SHARE = 0.2;
 export const YOUTUBE_PURGE_BREAKER_MIN = 3;
 
 /**
- * How long a retired channel waits for Google to accept the revoke. The
- * daily purge retries until then, then deletes without it, so deletion
- * always finishes within the 7 days YouTube API Services policy allows.
+ * How long a revoke Google could not accept is retried. The channel's data
+ * is erased from the database at once either way; only the token needed for
+ * the retry waits, in Redis (YouTubeRevokeQueue), which is not backed up.
  */
 export const YOUTUBE_REVOKE_RETRY_DAYS = 5;
+
+/** A retry with less than this left is the last one. */
+const LAST_RETRY_SECONDS = 26 * 60 * 60;
 
 /** Google's answers to a revoke that mean the grant is already gone. */
 const ALREADY_REVOKED_CODES = ['invalid_token', 'invalid_grant'];
@@ -49,7 +53,10 @@ export type YouTubeDeletionResult = {
   revoked: boolean;
   /** Another live channel holds the same Google grant; not revoked. */
   revokeSkipped?: boolean;
-  /** Google could not be reached; the row is retired and retried daily. */
+  /**
+   * Google could not be reached. The data is deleted anyway; the token is
+   * queued in Redis and the revoke retried daily.
+   */
   revokePending?: boolean;
 };
 
@@ -96,6 +103,21 @@ export const isGrantRejected = (err: any): boolean => {
   return text.includes('invalid_grant') || text.includes('invalid_rapt');
 };
 
+/**
+ * The token to revoke with: the refresh token when there is one (it does not
+ * expire; Google refuses to revoke with an expired access token). Rows from
+ * accounts deleted before this service existed hold an MD5 of each token
+ * instead; a hash cannot revoke anything and is not sent to Google.
+ */
+const usableToken = (integration: {
+  token: string;
+  refreshToken: string | null;
+}) => {
+  const usable = (value: string | null) =>
+    value && !/^[0-9a-f]{32}$/.test(value) ? value : undefined;
+  return usable(integration.refreshToken) || usable(integration.token);
+};
+
 /** Notices for deletions nobody in the Workspace asked for. */
 const AUTOMATIC_DELETION_NOTICES: Partial<
   Record<YouTubeDeletionReason, { subject: string; cause: string }>
@@ -132,7 +154,9 @@ export class YouTubeDataDeletionService {
     private _repository: YouTubeDataRepository,
     private _integrationManager: IntegrationManager,
     private _analyticsCacheService: AnalyticsCacheService,
-    private _notificationService?: NotificationService
+    @Optional() private _notificationService?: NotificationService,
+    @Optional()
+    private _revokeQueue: YouTubeRevokeQueue = new YouTubeRevokeQueue()
   ) {}
 
   private provider(): YouTubeProviderLike | undefined {
@@ -159,17 +183,15 @@ export class YouTubeDataDeletionService {
    *
    * The grant is revoked at Google first, unless another live channel holds
    * the same grant (see sharesGrantWithLiveChannel). If Google cannot be
-   * reached, the row is retired and kept, tokens included, so the daily
-   * purge can retry the revoke; once it has been retired for
-   * YOUTUBE_REVOKE_RETRY_DAYS the data is deleted without the revoke.
+   * reached, the token is queued in Redis for YOUTUBE_REVOKE_RETRY_DAYS and
+   * the data is deleted all the same: nothing waits in the database.
    *
    * For a deletion nobody asked for (reconnect expired, metadata stale) the
    * Workspace is told what was deleted.
    */
   async deleteYouTubeData(
     integrationId: string,
-    reason: YouTubeDeletionReason,
-    now = new Date()
+    reason: YouTubeDeletionReason
   ): Promise<YouTubeDeletionResult> {
     const integration = await this._repository.findIntegration(integrationId);
 
@@ -186,33 +208,21 @@ export class YouTubeDataDeletionService {
     const revoked = outcome === 'revoked';
 
     if (outcome === 'failed') {
-      const retiredAt = integration.deletedAt;
-      const giveUpAt = retiredAt
-        ? retiredAt.getTime() + YOUTUBE_REVOKE_RETRY_DAYS * DAY
-        : undefined;
-
-      if (!giveUpAt || now.getTime() < giveUpAt) {
-        if (!retiredAt) {
-          await this._repository.retire(integration.id);
-        }
-        this._logger.warn(
-          JSON.stringify({
-            event: 'youtube_revoke_retry_pending',
-            integrationId: integration.id,
-            reason,
-            retiredAt: (retiredAt || now).toISOString(),
-          })
-        );
-        await this.notifyAutomaticDeletion(integration, reason);
-        return { deleted: false, revoked: false, revokePending: true };
-      }
-
+      // Queued before the scrub: if Redis is down this throws while the row
+      // still holds the token, and the whole deletion is retried.
+      await this._revokeQueue.add(
+        integration.id,
+        {
+          token: usableToken(integration)!,
+          rootInternalId: integration.rootInternalId,
+        },
+        YOUTUBE_REVOKE_RETRY_DAYS * DAY / 1000
+      );
       this._logger.warn(
         JSON.stringify({
-          event: 'youtube_revoke_gave_up',
+          event: 'youtube_revoke_queued',
           integrationId: integration.id,
           reason,
-          retiredAt: retiredAt!.toISOString(),
         })
       );
     }
@@ -267,6 +277,7 @@ export class YouTubeDataDeletionService {
       deleted: true,
       revoked,
       ...(outcome === 'shared' ? { revokeSkipped: true } : {}),
+      ...(outcome === 'failed' ? { revokePending: true } : {}),
     };
   }
 
@@ -349,8 +360,8 @@ export class YouTubeDataDeletionService {
 
     let deleted = 0;
     const failed: string[] = [];
-    // Retired, waiting for Google to accept the revoke; the daily purge
-    // finishes these within YOUTUBE_REVOKE_RETRY_DAYS.
+    // Deleted, but Google did not accept the revoke yet; the daily purge
+    // retries it for YOUTUBE_REVOKE_RETRY_DAYS.
     const pending: string[] = [];
 
     for (const target of targets) {
@@ -385,6 +396,7 @@ export class YouTubeDataDeletionService {
   /**
    * Daily safety net, in this order:
    *
+   * 0. Retries revokes Google could not accept (YouTubeRevokeQueue).
    * 1. Finishes deletions someone asked for (disconnect, account deletion,
    *    deletion request) and purges abandoned channel pickers.
    * 2. Starts the reconnect window, with a notice, for channels flagged
@@ -403,6 +415,8 @@ export class YouTubeDataDeletionService {
     const result = {
       purged: 0,
       revokePending: 0,
+      revokesRetried: 0,
+      revokesAbandoned: 0,
       windowsStarted: 0,
       refreshed: 0,
       flagged: 0,
@@ -423,8 +437,7 @@ export class YouTubeDataDeletionService {
         try {
           const { deleted, revokePending } = await this.deleteYouTubeData(
             id,
-            reason,
-            now
+            reason
           );
           result.purged += deleted ? 1 : 0;
           result.revokePending += revokePending ? 1 : 0;
@@ -434,6 +447,9 @@ export class YouTubeDataDeletionService {
         }
       }
     };
+
+    // 0. Revokes Google could not accept earlier.
+    await this.retryQueuedRevokes(result);
 
     // 1. Deletions someone asked for; abandoned pickers.
     await deleteAll(
@@ -707,7 +723,7 @@ export class YouTubeDataDeletionService {
    * The refresh token is used when there is one: it does not expire, whereas
    * the access token lives an hour and Google refuses to revoke with an
    * expired one, which would leave the grant in place. Revoking either token
-   * ends the whole grant. Never throws.
+   * ends the whole grant. Throws only if the shared-grant check cannot run.
    *
    * - `revoked`: Google accepted it, or answered that the grant is already
    *   gone (400 `invalid_token` / `invalid_grant`).
@@ -716,7 +732,8 @@ export class YouTubeDataDeletionService {
    *   any Workspace, holds the same grant (same Google account or token).
    *   Revoking would cut it off, so Google is not called and only this
    *   channel's data is deleted. The grant is revoked with the last channel.
-   * - `failed`: anything else (network, 5xx, another 400); retried daily.
+   * - `failed`: anything else (network, 5xx, another 400); the token is
+   *   queued (YouTubeRevokeQueue) and the revoke retried daily.
    */
   private async revoke(
     integration: {
@@ -727,29 +744,53 @@ export class YouTubeDataDeletionService {
     },
     reason: YouTubeDeletionReason
   ): Promise<'revoked' | 'no_token' | 'shared' | 'failed'> {
-    const provider = this.provider();
-    // Rows from accounts deleted before this service existed hold an MD5 of
-    // each token instead of the token. A hash cannot revoke anything and is
-    // not sent to Google.
-    const usable = (value: string | null) =>
-      value && !/^[0-9a-f]{32}$/.test(value) ? value : undefined;
-    const token = usable(integration.refreshToken) || usable(integration.token);
+    const token = usableToken(integration);
 
-    if (!provider?.revokeToken || !token) {
+    if (!this.provider()?.revokeToken || !token) {
       return 'no_token';
     }
 
-    if (await this._repository.sharesGrantWithLiveChannel(integration)) {
-      this._logger.log(
-        JSON.stringify({
-          event: 'youtube_revoke_skipped_shared_grant',
-          integrationId: integration.id,
-          reason,
-        })
-      );
+    if (await this.sharedGrant(integration, reason)) {
       return 'shared';
     }
 
+    return this.revokeAtGoogle(integration.id, token);
+  }
+
+  /**
+   * True, and logged, when another live channel holds the same grant, so
+   * revoking it would cut that channel off.
+   */
+  private async sharedGrant(
+    integration: {
+      id: string;
+      rootInternalId: string | null;
+      token: string;
+      refreshToken: string | null;
+    },
+    reason: string
+  ) {
+    if (!(await this._repository.sharesGrantWithLiveChannel(integration))) {
+      return false;
+    }
+    this._logger.log(
+      JSON.stringify({
+        event: 'youtube_revoke_skipped_shared_grant',
+        integrationId: integration.id,
+        reason,
+      })
+    );
+    return true;
+  }
+
+  private async revokeAtGoogle(
+    integrationId: string,
+    token: string
+  ): Promise<'revoked' | 'failed'> {
+    const provider = this.provider();
+    if (!provider?.revokeToken) {
+      return 'failed';
+    }
     try {
       await provider.revokeToken(token);
       return 'revoked';
@@ -762,12 +803,65 @@ export class YouTubeDataDeletionService {
       this._logger.error(
         JSON.stringify({
           event: 'youtube_revoke_failed',
-          integrationId: integration.id,
+          integrationId,
           status,
           code,
         })
       );
       return 'failed';
+    }
+  }
+
+  /**
+   * Retries each queued revoke. An entry is dropped once Google accepts it,
+   * once another live channel holds the same grant (it is revoked with the
+   * last one), or on its last try (`youtube_revoke_gave_up`).
+   */
+  private async retryQueuedRevokes(result: {
+    revokePending: number;
+    revokesRetried: number;
+    revokesAbandoned: number;
+    failed: number;
+  }) {
+    for (const entry of await this._revokeQueue.list()) {
+      try {
+        const holder = {
+          id: entry.integrationId,
+          rootInternalId: entry.rootInternalId,
+          token: '',
+          refreshToken: entry.token,
+        };
+        if (await this.sharedGrant(holder, 'revoke_retry')) {
+          await this._revokeQueue.remove(entry.integrationId);
+          continue;
+        }
+
+        if (
+          (await this.revokeAtGoogle(entry.integrationId, entry.token)) ===
+          'revoked'
+        ) {
+          await this._revokeQueue.remove(entry.integrationId);
+          result.revokesRetried += 1;
+          continue;
+        }
+
+        if (entry.ttlSeconds >= 0 && entry.ttlSeconds < LAST_RETRY_SECONDS) {
+          await this._revokeQueue.remove(entry.integrationId);
+          result.revokesAbandoned += 1;
+          this._logger.warn(
+            JSON.stringify({
+              event: 'youtube_revoke_gave_up',
+              integrationId: entry.integrationId,
+            })
+          );
+          continue;
+        }
+
+        result.revokePending += 1;
+      } catch (err) {
+        result.failed += 1;
+        this.logFailure(entry.integrationId, 'revoke_retry', err);
+      }
     }
   }
 

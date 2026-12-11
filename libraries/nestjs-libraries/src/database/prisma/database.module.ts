@@ -57,6 +57,7 @@ import { MetaDeletionRepository } from '@gitroom/nestjs-libraries/database/prism
 import { MetaDeletionService } from '@gitroom/nestjs-libraries/database/prisma/meta/meta.deletion.service';
 import { MetaSignedRequestService } from '@gitroom/nestjs-libraries/services/meta.signed.request.service';
 import { MetaComplianceAlertService } from '@gitroom/nestjs-libraries/services/meta.compliance.alert.service';
+import { YouTubeRevokeQueue } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.revoke.queue';
 import { AnalyticsCacheService } from '@gitroom/nestjs-libraries/redis/analytics.cache.service';
 import { BillingEventsService } from '@gitroom/nestjs-libraries/database/prisma/billing-events/billing.events.service';
 import { AdminStatsRepository } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.repository';
@@ -103,6 +104,7 @@ import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/foundin
     DeletionService,
     YouTubeDataRepository,
     YouTubeDataDeletionService,
+    YouTubeRevokeQueue,
     AgenciesService,
     AgenciesRepository,
     IntegrationManager,

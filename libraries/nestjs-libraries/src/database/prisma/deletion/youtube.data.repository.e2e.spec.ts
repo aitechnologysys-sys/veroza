@@ -171,6 +171,8 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
 
   afterAll(async () => {
     await prisma.notifications.deleteMany({ where: { organizationId: { in: orgIds } } });
+    await prisma.errors.deleteMany({ where: { organizationId: { in: orgIds } } });
+    await prisma.plugs.deleteMany({ where: { organizationId: { in: orgIds } } });
     await prisma.userOrganization.deleteMany({ where: { organizationId: { in: orgIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.post.deleteMany({ where: { organizationId: { in: orgIds } } });
@@ -359,6 +361,170 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
     expect(notices.map((n) => n.content)).toEqual([
       'Your post has been published on Youtube at https://www.youtube.com/watch?v=keepVid0001',
     ]);
+  });
+
+  it('two channels on one Google login: deleting one keeps the grant for the other, deleting both frees it', async () => {
+    const org = await makeOrg();
+    const google = `google-${randomUUID()}`;
+    const first = await makeChannel(org, { rootInternalId: google });
+    const second = await makeChannel(org, { rootInternalId: google });
+
+    await repository.retire(first.id);
+    await expect(repository.sharesGrantWithLiveChannel(first)).resolves.toBe(true);
+
+    await repository.retire(second.id);
+    await expect(repository.sharesGrantWithLiveChannel(first)).resolves.toBe(false);
+    await expect(repository.sharesGrantWithLiveChannel(second)).resolves.toBe(false);
+  });
+
+  it('findPendingPurge: disconnected channels and channels of deleted Workspaces, not connected ones', async () => {
+    const org = await makeOrg();
+    const gone = await makeOrg({ deletedAt: now });
+    const retired = await makeChannel(org, { deletedAt: now });
+    const inDeletedOrg = await makeChannel(gone);
+    const connected = await makeChannel(org);
+    const flagged = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: daysAgo(30) });
+
+    const pending = await repository.findPendingPurge(daysAgo(1));
+
+    expect(pending).toEqual(expect.arrayContaining([retired.id, inDeletedOrg.id]));
+    expect(pending).not.toContain(connected.id);
+    // Expired reconnects are the breaker-guarded list, not this one.
+    expect(pending).not.toContain(flagged.id);
+  });
+
+  it('findActive and countConnected: connected and flagged channels only', async () => {
+    const org = await makeOrg();
+    const gone = await makeOrg({ deletedAt: now });
+    const connected = await makeChannel(org);
+    const flagged = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: now });
+    const picker = await makeChannel(org, { inBetweenSteps: true });
+    const retired = await makeChannel(org, { deletedAt: now });
+    const inDeletedOrg = await makeChannel(gone);
+    const other = await makeChannel(org, { providerIdentifier: 'linkedin' });
+
+    const ids = (await repository.findActive()).map((r) => r.id);
+
+    expect(ids).toEqual(expect.arrayContaining([connected.id, flagged.id]));
+    for (const excluded of [picker, retired, inDeletedOrg, other]) {
+      expect(ids).not.toContain(excluded.id);
+    }
+    expect(await repository.countConnected()).toBeGreaterThanOrEqual(2);
+  });
+
+  it('purgeIntegration: one transaction leaves a placeholder and clears every YouTube value', async () => {
+    const org = await makeOrg();
+    const retiredAt = daysAgo(2);
+    const channel = await makeChannel(org, {
+      deletedAt: retiredAt,
+      picture: 'https://yt3.ggpht.com/x',
+      profile: '@handle',
+      customInstanceDetails: '{"a":1}',
+      additionalSettings: '[{"x":1}]',
+      refreshNeeded: true,
+      refreshNeededAt: daysAgo(3),
+      metadataRefreshedAt: daysAgo(1),
+      metadataWarnedAt: daysAgo(1),
+    });
+    const post = await prisma.post.create({
+      data: {
+        organizationId: org,
+        integrationId: channel.id,
+        content: 'my own text',
+        group: randomUUID(),
+        publishDate: now,
+        releaseId: 'vidP0000001',
+        releaseURL: 'https://www.youtube.com/watch?v=vidP0000001',
+        releaseRefreshedAt: now,
+        error: 'quotaExceeded',
+      },
+    });
+    await prisma.errors.create({
+      data: { organizationId: org, postId: post.id, platform: 'youtube', message: 'm', body: '{"api":"response"}' },
+    });
+    await prisma.plugs.create({
+      data: { organizationId: org, integrationId: channel.id, plugFunction: 'autoRepost', data: '{}' },
+    });
+
+    await repository.purgeIntegration(channel.id, [post.id]);
+
+    const row = await prisma.integration.findUnique({ where: { id: channel.id } });
+    expect(row).toMatchObject({
+      name: 'Deleted channel',
+      token: '',
+      refreshToken: null,
+      tokenExpiration: null,
+      picture: null,
+      profile: null,
+      customInstanceDetails: null,
+      additionalSettings: '[]',
+      rootInternalId: null,
+      refreshNeeded: false,
+      refreshNeededAt: null,
+      metadataRefreshedAt: null,
+      metadataWarnedAt: null,
+      disabled: true,
+    });
+    expect(row!.internalId).toMatch(/^deleted_/);
+    // An existing deletion date is kept, not moved.
+    expect(row!.deletedAt!.getTime()).toBe(retiredAt.getTime());
+
+    const p = await prisma.post.findUnique({ where: { id: post.id } });
+    expect(p).toMatchObject({ releaseId: null, releaseURL: null, releaseRefreshedAt: null, error: null, content: 'my own text' });
+    expect(p!.deletedAt).not.toBeNull();
+    await expect(prisma.errors.count({ where: { postId: post.id } })).resolves.toBe(0);
+    await expect(prisma.plugs.count({ where: { integrationId: channel.id } })).resolves.toBe(0);
+  });
+
+  it('a placeholder is never picked again by any finder', async () => {
+    const org = await makeOrg();
+    const channel = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: daysAgo(30), metadataRefreshedAt: daysAgo(60) });
+    await repository.purgeIntegration(channel.id, []);
+    // Even if something later flips it back to looking flagged and stale.
+    await prisma.integration.update({
+      where: { id: channel.id },
+      data: { deletedAt: null, refreshNeeded: true, refreshNeededAt: daysAgo(30), metadataRefreshedAt: daysAgo(60) },
+    });
+
+    const lists = [
+      await repository.findPendingPurge(now),
+      await repository.findExpiredReconnects(now),
+      await repository.findStaleMetadata(now),
+      (await repository.findMetadataWarnings(now)).map((r) => r.id),
+      (await repository.findFlaggedWithoutWindow()).map((r) => r.id),
+      (await repository.findActive()).map((r) => r.id),
+      await repository.findOrganizationIntegrationIds(org),
+      (await repository.findRequestTargets({ organizationId: org })).map((r) => r.id),
+    ];
+    for (const list of lists) {
+      expect(list).not.toContain(channel.id);
+    }
+  });
+
+  it('deleteErrorsBefore: YouTube API responses and post error text older than the cutoff only', async () => {
+    const org = await makeOrg();
+    const channel = await makeChannel(org);
+    const linkedin = await makeChannel(org, { providerIdentifier: 'linkedin' });
+    const mkPost = (integrationId: string) =>
+      prisma.post.create({
+        data: { organizationId: org, integrationId, content: 'x', group: randomUUID(), publishDate: now, error: 'api said no' },
+      });
+    const ytPost = await mkPost(channel.id);
+    const liPost = await mkPost(linkedin.id);
+    const err = (postId: string, platform: string, createdAt: Date) =>
+      prisma.errors.create({ data: { organizationId: org, postId, platform, message: 'm', createdAt } });
+    const oldYt = await err(ytPost.id, 'youtube', daysAgo(31));
+    const newYt = await err(ytPost.id, 'youtube', daysAgo(1));
+    const oldLi = await err(liPost.id, 'linkedin', daysAgo(31));
+    await prisma.$executeRaw`UPDATE "Post" SET "updatedAt" = ${daysAgo(31)} WHERE id IN (${ytPost.id}, ${liPost.id})`;
+
+    await repository.deleteErrorsBefore(daysAgo(30));
+
+    const left = (await prisma.errors.findMany({ where: { organizationId: org } })).map((e) => e.id);
+    expect(left).not.toContain(oldYt.id);
+    expect(left).toEqual(expect.arrayContaining([newYt.id, oldLi.id]));
+    expect((await prisma.post.findUnique({ where: { id: ytPost.id } }))!.error).toBeNull();
+    expect((await prisma.post.findUnique({ where: { id: liPost.id } }))!.error).toBe('api said no');
   });
 
   it('an emailed request reaches only Workspaces where the email is owner or admin, and lists the role', async () => {

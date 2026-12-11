@@ -64,9 +64,15 @@ const DeleteAccountComponent: FC<{ isLink?: boolean }> = ({ isLink }) => {
             'Your account, organizations, channels and posts will be deleted. This action cannot be undone, are you sure?'
           );
 
+    // YouTube API Services policy: say what deleting here does not delete.
+    const platformNotice = t(
+      'delete_account_platform_notice',
+      'This deletes the data Postaryx stores, including the YouTube data of your connected channels. It does not delete anything on YouTube or other platforms: videos and posts already published stay there. To delete a YouTube video, use YouTube Studio.'
+    );
+
     if (
       !(await deleteDialog(
-        message,
+        `${message} ${platformNotice}`,
         t('yes_delete_my_account', 'Yes, delete my account')
       ))
     ) {

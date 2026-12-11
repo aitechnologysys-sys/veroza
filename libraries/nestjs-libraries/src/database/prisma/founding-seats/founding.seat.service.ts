@@ -5,6 +5,9 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.repository';
 
 export const FOUNDING_SEATS_TOTAL = 100;
+// 17 seats are reserved for the team and early testers.
+const TEAM_SEATS = 17;
+export const OPEN_FOUNDING_SEATS = FOUNDING_SEATS_TOTAL - TEAM_SEATS;
 // Long enough for a slow 3-D Secure step between pressing the button and
 // Stripe creating the subscription.
 const RESERVATION_MINUTES = 60;
@@ -35,7 +38,7 @@ export class FoundingSeatService {
       return false;
     }
     const taken = await this._repository.countTaken(now, organizationId);
-    return taken < FOUNDING_SEATS_TOTAL;
+    return taken < OPEN_FOUNDING_SEATS;
   }
 
   async reserve(organizationId: string, now = new Date()): Promise<ReserveResult> {
@@ -43,7 +46,7 @@ export class FoundingSeatService {
       return 'ineligible';
     }
     const until = new Date(now.getTime() + RESERVATION_MINUTES * 60_000);
-    return this._repository.reserve(organizationId, until, now, FOUNDING_SEATS_TOTAL);
+    return this._repository.reserve(organizationId, until, now, OPEN_FOUNDING_SEATS);
   }
 
   hold(organizationId: string, stripeSubscriptionId: string, now = new Date()) {
@@ -55,7 +58,7 @@ export class FoundingSeatService {
       organizationId,
       stripeSubscriptionId,
       now,
-      FOUNDING_SEATS_TOTAL
+      OPEN_FOUNDING_SEATS
     );
   }
 
@@ -79,7 +82,7 @@ export class FoundingSeatService {
     ]);
     const value = {
       total: FOUNDING_SEATS_TOTAL,
-      left: filledAt ? 0 : Math.max(0, FOUNDING_SEATS_TOTAL - taken),
+      left: filledAt ? 0 : Math.max(0, OPEN_FOUNDING_SEATS - taken),
       filledAt,
     };
     this.countCache = { value, at: now.getTime() };

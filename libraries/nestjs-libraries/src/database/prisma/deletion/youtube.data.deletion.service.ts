@@ -269,7 +269,8 @@ export class YouTubeDataDeletionService {
     await this.removeStoredPicture(integration.id, integration.picture);
 
     // Cached analytics expire within an hour anyway; clearing them makes the
-    // deletion immediate. An unfinished sweep is a failure, so it is retried.
+    // deletion immediate. The row is already a tombstone here, so nothing
+    // would retry an unfinished sweep: it is logged, and the TTL finishes it.
     const cache = await this._analyticsCacheService.clearIntegrationAnalytics(
       integration.organizationId,
       integration.id,
@@ -277,8 +278,13 @@ export class YouTubeDataDeletionService {
     );
 
     if (cache.truncated) {
-      throw new Error(
-        `YouTube analytics cache cleanup was incomplete for integration ${integration.id}`
+      this._logger.warn(
+        JSON.stringify({
+          event: 'youtube_cache_cleanup_incomplete',
+          integrationId: integration.id,
+          scanned: cache.scanned,
+          deleted: cache.deleted,
+        })
       );
     }
 

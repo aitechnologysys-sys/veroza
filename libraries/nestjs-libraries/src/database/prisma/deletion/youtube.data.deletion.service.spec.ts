@@ -253,12 +253,19 @@ describe('YouTubeDataDeletionService.deleteYouTubeData', () => {
     });
   });
 
-  it('throws when the analytics cache sweep is cut short, so it is retried', async () => {
+  it('logs, and does not fail, when the analytics cache sweep is cut short (the keys expire within an hour)', async () => {
     const repo = makeRepo();
+    const service = build(repo, makeProvider(), makeCache(true));
+    const warn = jest.spyOn((service as any)._logger, 'warn').mockImplementation(() => undefined);
 
-    await expect(
-      build(repo, makeProvider(), makeCache(true)).deleteYouTubeData('int-1', 'disconnect')
-    ).rejects.toThrow(/cache cleanup was incomplete/);
+    await expect(service.deleteYouTubeData('int-1', 'disconnect')).resolves.toMatchObject({
+      deleted: true,
+    });
+
+    expect(JSON.parse(warn.mock.calls[0][0] as string)).toMatchObject({
+      event: 'youtube_cache_cleanup_incomplete',
+      integrationId: 'int-1',
+    });
   });
 
   it('does not scrub when the chat cleanup fails, so the row stays retryable', async () => {

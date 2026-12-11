@@ -17,15 +17,20 @@ const DAY = 24 * 60 * 60 * 1000;
 /** A channel waiting for a reconnect longer than this is deleted. */
 export const YOUTUBE_RECONNECT_WINDOW_DAYS = 7;
 
-/** Stored YouTube API responses older than this are deleted. */
-export const YOUTUBE_API_DATA_MAX_AGE_DAYS = 30;
+/** YouTube API Services policy: refreshed or deleted within this many days. */
+export const YOUTUBE_POLICY_MAX_AGE_DAYS = 30;
+
+/** How long a backup can still hold a copy after a deletion (backup.sh). */
+export const BACKUP_RETENTION_DAYS = 6;
 
 /**
- * Channel details and video IDs that cannot be refreshed are deleted after
- * this many days, not 30: backups are kept up to ~6 days, so a backup copy
- * taken just before the deletion still goes within the policy's 30 days.
+ * Every kind of stored YouTube data that is not refreshed (channel details,
+ * video IDs, stored API responses, notices quoting videos) is deleted after
+ * this many days, so the backup copies made before the deletion are also
+ * gone within the policy's 30 days.
  */
-export const YOUTUBE_UNREFRESHED_MAX_AGE_DAYS = 24;
+export const YOUTUBE_DATA_MAX_AGE_DAYS =
+  YOUTUBE_POLICY_MAX_AGE_DAYS - BACKUP_RETENTION_DAYS;
 
 /** Channel metadata this old triggers a warning; deleted at 24 days. */
 export const YOUTUBE_METADATA_WARNING_DAYS = 17;
@@ -145,7 +150,7 @@ const AUTOMATIC_DELETION_NOTICES: Partial<
   stale_metadata: {
     subject: 'A YouTube channel was removed from Postaryx',
     cause:
-      `Postaryx could not refresh the details of one of your YouTube channels from YouTube for ${YOUTUBE_UNREFRESHED_MAX_AGE_DAYS} days`,
+      `Postaryx could not refresh the details of one of your YouTube channels from YouTube for ${YOUTUBE_DATA_MAX_AGE_DAYS} days`,
   },
 };
 
@@ -435,10 +440,10 @@ export class YouTubeDataDeletionService {
    * 4. Deletes channels not reconnected within 7 days and channels whose
    *    metadata could not be refreshed for 24 days, behind a circuit breaker.
    * 5. Warns about channels whose metadata is 17 days old.
-   * 6. Drops stored API responses older than 30 days, and clears video IDs
+   * 6. Drops stored API responses older than 24 days, and clears video IDs
    *    not confirmed with YouTube for 24 days.
    * 7. Deletes notifications quoting YouTube video links once no channel
-   *    needs them or after 30 days.
+   *    needs them or after 24 days.
    */
   async runDailyPurge(now = new Date()) {
     const result = {
@@ -529,7 +534,7 @@ export class YouTubeDataDeletionService {
     );
     const stale = (
       await this._repository.findStaleMetadata(
-        daysAgo(YOUTUBE_UNREFRESHED_MAX_AGE_DAYS)
+        daysAgo(YOUTUBE_DATA_MAX_AGE_DAYS)
       )
     ).filter((id) => !expired.includes(id));
     result.expiredReconnects = expired.length;
@@ -571,7 +576,7 @@ export class YouTubeDataDeletionService {
             row,
             'Your YouTube channel details could not be refreshed',
             `Postaryx has not been able to refresh the details of one of your YouTube channels from YouTube for ${YOUTUBE_METADATA_WARNING_DAYS} days. If they cannot be refreshed within ${
-              YOUTUBE_UNREFRESHED_MAX_AGE_DAYS - YOUTUBE_METADATA_WARNING_DAYS
+              YOUTUBE_DATA_MAX_AGE_DAYS - YOUTUBE_METADATA_WARNING_DAYS
             } days, Postaryx will delete its stored YouTube data and remove its scheduled posts, as YouTube API Services policy requires. Videos already on YouTube are not affected. Reconnecting the channel at ${process.env.FRONTEND_URL}/launches refreshes them.`
           );
         }
@@ -581,22 +586,22 @@ export class YouTubeDataDeletionService {
       }
     }
 
-    // 6. Stored API responses past 30 days, and video IDs not confirmed with
+    // 6. Stored API responses past 24 days, and video IDs not confirmed with
     // YouTube for 24 days (channels whose grant could not be used).
     const { count } = await this._repository.deleteErrorsBefore(
-      daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
+      daysAgo(YOUTUBE_DATA_MAX_AGE_DAYS)
     );
     result.errorsDeleted = count;
     result.videosExpired = (
       await this._repository.clearUnrefreshedVideos(
-        daysAgo(YOUTUBE_UNREFRESHED_MAX_AGE_DAYS)
+        daysAgo(YOUTUBE_DATA_MAX_AGE_DAYS)
       )
     ).count;
 
     // 7. Notifications quoting a YouTube video link, in Workspaces with no
-    // connected YouTube channel, or older than 30 days anywhere.
+    // connected YouTube channel, or older than 24 days anywhere.
     const notices = await this._repository.deleteYouTubeNotifications(
-      daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
+      daysAgo(YOUTUBE_DATA_MAX_AGE_DAYS)
     );
     result.notificationsDeleted = notices.count;
 

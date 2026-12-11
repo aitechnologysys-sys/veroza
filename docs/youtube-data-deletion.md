@@ -19,7 +19,7 @@ promise. Change either side only together with the other.
 | `Errors` | `body` = YouTube API request/response, `message` | Rows deleted |
 | `Plugs`, `ExisingPlugData`, `IntegrationsWebhooks` | per-channel automation | Rows deleted |
 | Redis `integration:{org}:{integrationId}:*` and `integration:{org}:{postId}:*` | channel and video analytics | Deleted (they also expire after 1 hour) |
-| `Notifications` | publish notices quoting the video URL ("…published on Youtube at …watch?v=…") | The Workspace's notices containing one of the channel's video IDs or URLs deleted, in the same transaction. The daily job also deletes notices with a YouTube video link in Workspaces with no connected YouTube channel, and any older than 30 days |
+| `Notifications` | publish notices quoting the video URL ("…published on Youtube at …watch?v=…") | The Workspace's notices containing one of the channel's video IDs or URLs deleted, in the same transaction. The daily job also deletes notices with a YouTube video link in Workspaces with no connected YouTube channel, and any older than 24 days |
 | `mastra_messages` | assistant tool output quoting the channel | Messages mentioning the integration ID deleted; on account deletion the organization's whole assistant history is deleted |
 | Google | the OAuth grant | Revoked at `oauth2.googleapis.com/revoke` with the refresh token |
 
@@ -117,10 +117,10 @@ The daily job (`runDailyPurge`) also:
   deletion. IDs not confirmed for 24 days, e.g. on a channel whose grant stopped
   working, are cleared (`videosExpired`). Old posts then lose their "view on
   YouTube" link and per-video analytics;
-- deletes `Errors` rows for YouTube older than 30 days, clears YouTube API error text on
-posts last updated more than 30 days ago, and deletes notifications quoting a
+- deletes `Errors` rows for YouTube older than 24 days, clears YouTube API error text on
+posts last updated more than 24 days ago, and deletes notifications quoting a
 YouTube video link (`youtube.com/watch`, `youtu.be/`, `youtube.com/shorts`) in
-Workspaces with no connected YouTube channel, or older than 30 days anywhere
+Workspaces with no connected YouTube channel, or older than 24 days anywhere
 (`notificationsDeleted` in its log). Publish emails already sent are outside
 Postaryx's control.
 
@@ -137,11 +137,12 @@ Postaryx's control.
   | Delete in the app, account deletion | at once (a failed inline run: next daily pass, ≤ ~1 day) | ≤ ~6 days (≤ ~7 after a failed inline run) |
   | Emailed deletion request | when an operator runs it: target 1 business day | that + ~6 days |
   | Revoked or expired at Google | flagged ≤ ~1 day after; deleted after the 7-day window, ≤ ~9 days | ≤ ~15 days (policy allows 30) |
-  | Channel details or video IDs not refreshable | day 24 (+ ≤ 1 day) | ≤ ~31 days after the last refresh: a backup taken on day 24 holds day-0 data until ~day 30 |
+  | Any YouTube data not refreshed: channel details, video IDs, stored API responses (`Errors`), notices quoting videos | day 24 (+ ≤ 1 day) | ≤ ~31 days after the last refresh: a backup taken on day 24 holds day-0 data until ~day 30 |
 
-  Unrefreshable channel details and video IDs are deleted at day 24, not 30
-  (`YOUTUBE_UNREFRESHED_MAX_AGE_DAYS`; warning at day 17), so the backup copies made
-  before the deletion are also gone by about day 30. The policy text still reads
+  Every kind of stored YouTube data that is not refreshed is deleted at day 24, not 30
+  (`YOUTUBE_DATA_MAX_AGE_DAYS` = the policy's 30 less `BACKUP_RETENTION_DAYS` = 6; channel
+  details are warned about at day 17), so the backup copies made before the deletion are
+  also gone by about day 30. The policy text still reads
   "refreshed or deleted within 30 days".
 - Temporal keeps closed workflow history for 72 hours. `DEFAULT_NAMESPACE_RETENTION=72h` in
   `docker-compose.yaml` only applies when the `default` namespace is first created; on an

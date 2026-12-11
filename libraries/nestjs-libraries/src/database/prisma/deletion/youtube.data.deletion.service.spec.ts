@@ -339,22 +339,22 @@ describe('YouTubeDataDeletionService.runDailyPurge', () => {
     expect(result.expiredReconnects).toBe(1);
   });
 
-  it('deletes stored API responses older than 30 days', async () => {
+  it('deletes stored API responses older than 24 days', async () => {
     const repo = makeRepo();
 
     const result = await build(repo).runDailyPurge(NOW);
 
-    expect(repo.deleteErrorsBefore).toHaveBeenCalledWith(new Date('2026-11-11T00:00:00Z'));
+    expect(repo.deleteErrorsBefore).toHaveBeenCalledWith(new Date('2026-11-17T00:00:00Z'));
     expect(result.errorsDeleted).toBe(3);
   });
 
-  it('deletes notifications quoting YouTube video links, with the 30-day cutoff', async () => {
+  it('deletes notifications quoting YouTube video links, with the 24-day cutoff', async () => {
     const repo = makeRepo();
 
     const result = await build(repo).runDailyPurge(NOW);
 
     expect(repo.deleteYouTubeNotifications).toHaveBeenCalledWith(
-      new Date('2026-11-11T00:00:00Z')
+      new Date('2026-11-17T00:00:00Z')
     );
     expect(result.notificationsDeleted).toBe(2);
   });
@@ -1188,5 +1188,19 @@ describe('YouTubeDataDeletionService — video IDs, refreshed or cleared within 
 
     expect(repo.clearUnrefreshedVideos).toHaveBeenCalledWith(daysBefore(24));
     expect(result.videosExpired).toBe(4);
+  });
+});
+
+describe('YouTubeDataDeletionService — one age limit for every kind of YouTube data', () => {
+  it('uses 24 days (30 less the ~6 days a backup keeps a copy) for every cutoff', async () => {
+    const repo = makeRepo();
+
+    await build(repo).runDailyPurge(NOW);
+
+    const cutoff = daysBefore(24);
+    expect(repo.findStaleMetadata).toHaveBeenCalledWith(cutoff);
+    expect(repo.clearUnrefreshedVideos).toHaveBeenCalledWith(cutoff);
+    expect(repo.deleteErrorsBefore).toHaveBeenCalledWith(cutoff);
+    expect(repo.deleteYouTubeNotifications).toHaveBeenCalledWith(cutoff);
   });
 });

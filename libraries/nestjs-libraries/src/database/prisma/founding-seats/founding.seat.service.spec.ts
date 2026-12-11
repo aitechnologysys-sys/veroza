@@ -1,6 +1,6 @@
 import {
-  FOUNDING_SEATS_TOTAL,
   FoundingSeatService,
+  OPEN_FOUNDING_SEATS,
 } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.service';
 
 const NOW = new Date('2026-12-01T10:00:00Z');
@@ -22,15 +22,15 @@ function makeService(overrides: Record<string, any> = {}) {
 
 describe('isEligible', () => {
   it('is true for a new org while seats are free, and takes no seat', async () => {
-    const { service, repository } = makeService({ countTaken: jest.fn().mockResolvedValue(99) });
+    const { service, repository } = makeService({ countTaken: jest.fn().mockResolvedValue(82) });
 
     await expect(service.isEligible('org_1', NOW)).resolves.toBe(true);
     expect(repository.countTaken).toHaveBeenCalledWith(NOW, 'org_1');
     expect(repository.reserve).not.toHaveBeenCalled();
   });
 
-  it('is false once held + confirmed + live reservations of others reach 100', async () => {
-    const { service } = makeService({ countTaken: jest.fn().mockResolvedValue(FOUNDING_SEATS_TOTAL) });
+  it('is false once held + confirmed + live reservations of others reach the 83 open seats', async () => {
+    const { service } = makeService({ countTaken: jest.fn().mockResolvedValue(83) });
     await expect(service.isEligible('org_1', NOW)).resolves.toBe(false);
   });
 
@@ -61,7 +61,7 @@ describe('isEligible', () => {
 });
 
 describe('reserve', () => {
-  it('holds the seat for 60 minutes against the 100 cap', async () => {
+  it('holds the seat for 60 minutes against the 83 open seats', async () => {
     const { service, repository } = makeService();
 
     await expect(service.reserve('org_1', NOW)).resolves.toBe('reserved');
@@ -69,7 +69,7 @@ describe('reserve', () => {
       'org_1',
       new Date('2026-12-01T11:00:00Z'),
       NOW,
-      FOUNDING_SEATS_TOTAL
+      OPEN_FOUNDING_SEATS
     );
   });
 
@@ -82,9 +82,19 @@ describe('reserve', () => {
 });
 
 describe('getCount', () => {
-  it('reports seats left from what is taken', async () => {
+  it('reports seats left from what is taken, after the 17 team seats', async () => {
     const { service } = makeService({ countTaken: jest.fn().mockResolvedValue(37) });
-    await expect(service.getCount(NOW)).resolves.toEqual({ total: 100, left: 63, filledAt: null });
+    await expect(service.getCount(NOW)).resolves.toEqual({ total: 100, left: 46, filledAt: null });
+  });
+
+  it('shows 83 of 100 left before anyone takes a seat', async () => {
+    const { service } = makeService();
+    await expect(service.getCount(NOW)).resolves.toEqual({ total: 100, left: 83, filledAt: null });
+  });
+
+  it('never reports fewer than zero left', async () => {
+    const { service } = makeService({ countTaken: jest.fn().mockResolvedValue(90) });
+    await expect(service.getCount(NOW)).resolves.toEqual({ total: 100, left: 0, filledAt: null });
   });
 
   it('reports zero left once the offer is closed', async () => {
@@ -129,7 +139,7 @@ describe('passes through', () => {
     await service.release('sub_1', NOW);
 
     expect(repository.hold).toHaveBeenCalledWith('org_1', 'sub_1', NOW);
-    expect(repository.confirm).toHaveBeenCalledWith('org_1', 'sub_1', NOW, FOUNDING_SEATS_TOTAL);
+    expect(repository.confirm).toHaveBeenCalledWith('org_1', 'sub_1', NOW, OPEN_FOUNDING_SEATS);
     expect(repository.release).toHaveBeenCalledWith('sub_1', NOW);
   });
 });

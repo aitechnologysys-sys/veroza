@@ -170,6 +170,7 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
   });
 
   afterAll(async () => {
+    await prisma.notifications.deleteMany({ where: { organizationId: { in: orgIds } } });
     await prisma.userOrganization.deleteMany({ where: { organizationId: { in: orgIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.post.deleteMany({ where: { organizationId: { in: orgIds } } });
@@ -307,6 +308,57 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
     const row = await prisma.integration.findUnique({ where: { id: flagged.id } });
     expect(row!.refreshNeeded).toBe(false);
     expect(row!.refreshNeededAt).toBeNull();
+  });
+
+  it('video IDs: lists, marks refreshed, clears deleted ones with their notices, and expires unrefreshed ones', async () => {
+    const org = await makeOrg();
+    const channel = await makeChannel(org);
+    const linkedin = await makeChannel(org, { providerIdentifier: 'linkedin' });
+    const post = (integrationId: string, releaseId: string | null, over: Record<string, any> = {}) =>
+      prisma.post.create({
+        data: {
+          organizationId: org,
+          integrationId,
+          content: 'x',
+          group: randomUUID(),
+          publishDate: now,
+          releaseId,
+          releaseURL: releaseId ? `https://www.youtube.com/watch?v=${releaseId}` : null,
+          ...over,
+        },
+      });
+    const kept = await post(channel.id, 'keepVid0001');
+    const gone = await post(channel.id, 'goneVid0001');
+    const old = await post(channel.id, 'oldVid00001', { releaseRefreshedAt: daysAgo(31) });
+    const blank = await post(channel.id, '');
+    const otherProvider = await post(linkedin.id, 'li-1', { releaseRefreshedAt: daysAgo(31) });
+    await prisma.notifications.create({
+      data: { organizationId: org, content: 'Your post has been published on Youtube at https://www.youtube.com/watch?v=goneVid0001' },
+    });
+    await prisma.notifications.create({
+      data: { organizationId: org, content: 'Your post has been published on Youtube at https://www.youtube.com/watch?v=keepVid0001' },
+    });
+
+    expect((await repository.getStoredVideoIds(channel.id)).sort()).toEqual(['goneVid0001', 'keepVid0001', 'oldVid00001']);
+
+    await repository.markVideosRefreshed(channel.id, ['keepVid0001']);
+    await repository.clearVideos(channel.id, org, ['goneVid0001']);
+    const { count } = await repository.clearUnrefreshedVideos(daysAgo(30));
+    expect(count).toBeGreaterThanOrEqual(1);
+
+    const read = (id: string) => prisma.post.findUnique({ where: { id } });
+    const k = await read(kept.id);
+    expect(k!.releaseId).toBe('keepVid0001');
+    expect(k!.releaseRefreshedAt).not.toBeNull();
+    expect((await read(gone.id))!.releaseId).toBeNull();
+    expect((await read(gone.id))!.releaseURL).toBeNull();
+    expect((await read(old.id))!.releaseId).toBeNull();
+    expect((await read(blank.id))!.releaseId).toBe('');
+    expect((await read(otherProvider.id))!.releaseId).toBe('li-1');
+    const notices = await prisma.notifications.findMany({ where: { organizationId: org }, select: { content: true } });
+    expect(notices.map((n) => n.content)).toEqual([
+      'Your post has been published on Youtube at https://www.youtube.com/watch?v=keepVid0001',
+    ]);
   });
 
   it('an emailed request reaches only Workspaces where the email is owner or admin, and lists the role', async () => {

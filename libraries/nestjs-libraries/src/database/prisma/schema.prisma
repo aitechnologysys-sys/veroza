@@ -510,6 +510,9 @@ model Post {
   parentPostId               String?
   releaseId                  String?
   releaseURL                 String?
+  // When a YouTube video ID was last confirmed with YouTube. The YouTube
+  // purge clears IDs not refreshed for 30 days (YouTube API Services policy).
+  releaseRefreshedAt         DateTime?
   settings                   String?
   image                      String?
   submittedForOrderId        String?

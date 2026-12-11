@@ -76,6 +76,10 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     startReconnectWindow: jest.fn(async () => true),
     sharesGrantWithLiveChannel: jest.fn(async () => false),
     pictureUsedElsewhere: jest.fn(async () => false),
+    getStoredVideoIds: jest.fn(async () => [] as string[]),
+    markVideosRefreshed: jest.fn(async () => ({ count: 0 })),
+    clearVideos: jest.fn(async () => undefined),
+    clearUnrefreshedVideos: jest.fn(async () => ({ count: 0 })),
     retire: jest.fn(async (id: string) => {
       calls.push(`retire:${id}`);
       const row = store.get(id)!;
@@ -1080,5 +1084,102 @@ describe('YouTubeDataDeletionService — channel images', () => {
       expect.objectContaining({ picture: 'https://yt3.example/new.jpg' })
     );
     expect(storage.removeFile).toHaveBeenCalledWith('https://app.example/uploads/old.jpg');
+  });
+});
+
+describe('YouTubeDataDeletionService — video IDs, refreshed or cleared within 30 days', () => {
+  const channel = () => ({
+    id: 'int-1',
+    organizationId: 'org-1',
+    internalId: 'UC123',
+    refreshToken: 'refresh-token',
+    refreshNeeded: false,
+  });
+  const quiet = (service: any) =>
+    jest.spyOn(service._logger, 'warn').mockImplementation(() => undefined);
+
+  it('marks existing videos refreshed and clears deleted ones', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([channel()]);
+    repo.getStoredVideoIds.mockResolvedValue(['v1', 'v2', 'v3']);
+    const provider = makeProvider({ existingVideoIds: jest.fn(async () => ['v1', 'v3']) });
+
+    const result = await build(repo, provider).runDailyPurge(NOW);
+
+    expect(provider.existingVideoIds).toHaveBeenCalledWith('new-access', ['v1', 'v2', 'v3']);
+    expect(repo.markVideosRefreshed).toHaveBeenCalledWith('int-1', ['v1', 'v3']);
+    expect(repo.clearVideos).toHaveBeenCalledWith('int-1', 'org-1', ['v2']);
+    expect(result.videosRefreshed).toBe(2);
+    expect(result.videosCleared).toBe(1);
+  });
+
+  it('clears nothing when the YouTube call fails', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([channel()]);
+    repo.getStoredVideoIds.mockResolvedValue(['v1']);
+    const provider = makeProvider({
+      existingVideoIds: jest.fn(async () => {
+        throw new Error('quotaExceeded');
+      }),
+    });
+    const service = build(repo, provider);
+    quiet(service);
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(repo.clearVideos).not.toHaveBeenCalled();
+    expect(repo.markVideosRefreshed).not.toHaveBeenCalled();
+    expect(result.videoRefreshFailed).toBe(1);
+    expect(result.failed).toBe(0);
+  });
+
+  it('treats "none of 4 or more videos exist" as a fault, not as all deleted', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([channel()]);
+    repo.getStoredVideoIds.mockResolvedValue(['v1', 'v2', 'v3', 'v4']);
+    const provider = makeProvider({ existingVideoIds: jest.fn(async () => []) });
+    const service = build(repo, provider);
+    quiet(service);
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(repo.clearVideos).not.toHaveBeenCalled();
+    expect(result.videoRefreshFailed).toBe(1);
+  });
+
+  it('still clears a few videos that are all gone', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([channel()]);
+    repo.getStoredVideoIds.mockResolvedValue(['v1', 'v2']);
+    const provider = makeProvider({ existingVideoIds: jest.fn(async () => []) });
+
+    await build(repo, provider).runDailyPurge(NOW);
+
+    expect(repo.clearVideos).toHaveBeenCalledWith('int-1', 'org-1', ['v1', 'v2']);
+  });
+
+  it('does not check videos when the grant itself is refused', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([channel()]);
+    const provider = makeProvider({
+      refreshToken: jest.fn(async () => {
+        throw googleError('invalid_grant');
+      }),
+      existingVideoIds: jest.fn(async () => []),
+    });
+
+    await build(repo, provider).runDailyPurge(NOW);
+
+    expect(provider.existingVideoIds).not.toHaveBeenCalled();
+  });
+
+  it('clears video IDs not refreshed for 30 days', async () => {
+    const repo = makeRepo();
+    repo.clearUnrefreshedVideos.mockResolvedValue({ count: 4 });
+
+    const result = await build(repo).runDailyPurge(NOW);
+
+    expect(repo.clearUnrefreshedVideos).toHaveBeenCalledWith(daysBefore(30));
+    expect(result.videosExpired).toBe(4);
   });
 });

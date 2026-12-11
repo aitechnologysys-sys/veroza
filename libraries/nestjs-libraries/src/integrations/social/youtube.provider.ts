@@ -425,6 +425,32 @@ export class YoutubeProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  /**
+   * Of the given video IDs, the ones that still exist on YouTube, as seen by
+   * this grant (the owner's grant also sees private videos). One
+   * `videos.list` call per 50 IDs, 1 quota unit each. Throws on an API
+   * error, so a failed call is never read as "every video is gone".
+   * Used by the daily YouTube purge to refresh stored video IDs.
+   */
+  async existingVideoIds(accessToken: string, ids: string[]) {
+    const { client, youtube } = clientAndYoutube();
+    client.setCredentials({ access_token: accessToken });
+    const youtubeClient = youtube(client);
+
+    const found: string[] = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const response = await youtubeClient.videos.list({
+        part: ['id'],
+        id: ids.slice(i, i + 50),
+        maxResults: 50,
+      });
+      for (const item of response.data.items || []) {
+        if (item.id) found.push(item.id);
+      }
+    }
+    return found;
+  }
+
   async fetchPageInformation(accessToken: string, data: { id: string }) {
     const { client, youtube } = clientAndYoutube();
     client.setCredentials({ access_token: accessToken });

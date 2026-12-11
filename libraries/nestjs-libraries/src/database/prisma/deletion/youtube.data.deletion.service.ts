@@ -81,7 +81,14 @@ type YouTubeProviderLike = {
     accessToken: string,
     data: { id: string }
   ) => Promise<{ name: string; picture: string; username?: string }>;
+  existingVideoIds?: (accessToken: string, ids: string[]) => Promise<string[]>;
 };
+
+/**
+ * When YouTube returns none of this many stored IDs or more, the answer is
+ * taken as a fault (wrong account, API trouble), not as every video deleted.
+ */
+const ALL_MISSING_SUSPICIOUS = 4;
 
 /**
  * True when Google refused to refresh the grant (`invalid_grant`, including
@@ -415,7 +422,8 @@ export class YouTubeDataDeletionService {
    * 4. Deletes channels not reconnected within 7 days and channels whose
    *    metadata could not be refreshed for 30 days, behind a circuit breaker.
    * 5. Warns about channels whose metadata is 23 days old.
-   * 6. Drops stored API responses older than 30 days.
+   * 6. Drops stored API responses older than 30 days, and clears video IDs
+   *    not confirmed with YouTube for 30 days.
    * 7. Deletes notifications quoting YouTube video links once no channel
    *    needs them or after 30 days.
    */
@@ -434,6 +442,10 @@ export class YouTubeDataDeletionService {
       staleMetadata: 0,
       circuitOpen: false,
       metadataWarned: 0,
+      videosRefreshed: 0,
+      videosCleared: 0,
+      videoRefreshFailed: 0,
+      videosExpired: 0,
       failed: 0,
       errorsDeleted: 0,
       notificationsDeleted: 0,
@@ -484,7 +496,7 @@ export class YouTubeDataDeletionService {
     const provider = this.provider();
     for (const integration of await this._repository.findActive()) {
       try {
-        const outcome = await this.probe(provider, integration);
+        const outcome = await this.probe(provider, integration, result);
         if (outcome === 'refreshed') result.refreshed += 1;
         if (outcome === 'refreshed_without_metadata') {
           result.refreshed += 1;
@@ -556,11 +568,17 @@ export class YouTubeDataDeletionService {
       }
     }
 
-    // 6. Stored API responses past 30 days.
+    // 6. Stored API responses past 30 days, and video IDs not confirmed with
+    // YouTube for 30 days (channels whose grant could not be used).
     const { count } = await this._repository.deleteErrorsBefore(
       daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
     );
     result.errorsDeleted = count;
+    result.videosExpired = (
+      await this._repository.clearUnrefreshedVideos(
+        daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
+      )
+    ).count;
 
     // 7. Notifications quoting a YouTube video link, in Workspaces with no
     // connected YouTube channel, or older than 30 days anywhere.
@@ -594,7 +612,12 @@ export class YouTubeDataDeletionService {
       refreshToken: string | null;
       refreshNeeded: boolean;
       picture?: string | null;
-    }
+    },
+    counters: {
+      videosRefreshed: number;
+      videosCleared: number;
+      videoRefreshFailed: number;
+    } = { videosRefreshed: 0, videosCleared: 0, videoRefreshFailed: 0 }
   ): Promise<
     | 'refreshed'
     | 'refreshed_without_metadata'
@@ -655,6 +678,8 @@ export class YouTubeDataDeletionService {
       picture: info?.picture,
       profile: info?.username,
     });
+
+    await this.refreshVideoIds(provider, integration, refreshed.accessToken, counters);
 
     // A copy an older version stored is replaced by Google's URL; drop it.
     if (info?.picture && info.picture !== integration.picture) {
@@ -876,6 +901,65 @@ export class YouTubeDataDeletionService {
         result.failed += 1;
         this.logFailure(entry.integrationId, 'revoke_retry', err);
       }
+    }
+  }
+
+  /**
+   * Confirms the channel's stored video IDs with YouTube: IDs that still
+   * exist are marked refreshed, IDs of deleted videos are cleared (with
+   * their notices). Any failure is logged and counted, never thrown: the IDs
+   * are then cleared by the 30-day rule if it keeps failing.
+   */
+  private async refreshVideoIds(
+    provider: YouTubeProviderLike,
+    integration: { id: string; organizationId: string },
+    accessToken: string,
+    counters: {
+      videosRefreshed: number;
+      videosCleared: number;
+      videoRefreshFailed: number;
+    }
+  ) {
+    if (!provider.existingVideoIds) {
+      return;
+    }
+    try {
+      const stored = await this._repository.getStoredVideoIds(integration.id);
+      if (!stored.length) {
+        return;
+      }
+      const existing = new Set(
+        await provider.existingVideoIds(accessToken, stored)
+      );
+      if (!existing.size && stored.length >= ALL_MISSING_SUSPICIOUS) {
+        throw new Error(
+          `YouTube returned none of ${stored.length} stored videos`
+        );
+      }
+      const kept = stored.filter((id) => existing.has(id));
+      const gone = stored.filter((id) => !existing.has(id));
+      if (kept.length) {
+        await this._repository.markVideosRefreshed(integration.id, kept);
+      }
+      if (gone.length) {
+        await this._repository.clearVideos(
+          integration.id,
+          integration.organizationId,
+          gone
+        );
+      }
+      counters.videosRefreshed += kept.length;
+      counters.videosCleared += gone.length;
+    } catch (err) {
+      counters.videoRefreshFailed += 1;
+      this._logger.warn(
+        JSON.stringify({
+          event: 'youtube_video_refresh_failed',
+          integrationId: integration.id,
+          status: (err as any)?.response?.status ?? (err as any)?.status,
+          message: (err as Error)?.message,
+        })
+      );
     }
   }
 

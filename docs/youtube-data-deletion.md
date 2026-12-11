@@ -15,7 +15,7 @@ promise. Change either side only together with the other.
 | Store | Values | How it is deleted |
 |---|---|---|
 | `Integration` | access/refresh token, expiry, channel ID (`internalId`, `rootInternalId`), title (`name`), image (`picture`), `profile`, `customInstanceDetails`, `additionalSettings` | Row becomes a tombstone: name `Deleted channel`, `internalId` `deleted_<random>`, everything else blank. Row kept because posts point at it (no cascades in the schema) |
-| `Post` | video ID (`releaseId`), `releaseURL`, `error` (API error text) | Cleared; post retired (`deletedAt`). The customer's own text and settings stay |
+| `Post` | video ID (`releaseId`), `releaseURL`, `error` (API error text) | Cleared; post retired (`deletedAt`). The customer's own text and settings stay. While the channel is connected, each video ID is confirmed with YouTube daily (`releaseRefreshedAt`); IDs of deleted videos are cleared, and IDs not confirmed for 30 days are cleared |
 | `Errors` | `body` = YouTube API request/response, `message` | Rows deleted |
 | `Plugs`, `ExisingPlugData`, `IntegrationsWebhooks` | per-channel automation | Rows deleted |
 | Redis `integration:{org}:{integrationId}:*` and `integration:{org}:{postId}:*` | channel and video analytics | Deleted (they also expire after 1 hour) |
@@ -107,6 +107,15 @@ The daily job (`runDailyPurge`) also:
 - tells the Workspace, without naming the channel (a notice is kept, and the name
   is YouTube data), whenever it deletes a channel nobody asked to delete: reconnect
   expired, or metadata stale. Deletions someone asked for send no notice;
+- confirms every stored video ID with YouTube (`videos.list`, 50 IDs per call, 1
+  quota unit each, `youtube.readonly` scope): IDs that still exist get
+  `releaseRefreshedAt`, IDs of deleted videos are cleared with the notices quoting
+  them (`videosRefreshed`, `videosCleared`). A failed call is logged
+  (`youtube_video_refresh_failed`) and clears nothing; neither does an answer of
+  "none of 4 or more videos exist", which points at a fault rather than a mass
+  deletion. IDs not confirmed for 30 days, e.g. on a channel whose grant stopped
+  working, are cleared (`videosExpired`). Old posts then lose their "view on
+  YouTube" link and per-video analytics;
 - deletes `Errors` rows for YouTube older than 30 days, clears YouTube API error text on
 posts last updated more than 30 days ago, and deletes notifications quoting a
 YouTube video link (`youtube.com/watch`, `youtu.be/`, `youtube.com/shorts`) in

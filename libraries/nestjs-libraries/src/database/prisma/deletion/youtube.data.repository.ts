@@ -387,7 +387,12 @@ export class YouTubeDataRepository {
       }),
       this._posts.model.post.updateMany({
         where: { integrationId: id },
-        data: { releaseId: null, releaseURL: null, error: null },
+        data: {
+          releaseId: null,
+          releaseURL: null,
+          releaseRefreshedAt: null,
+          error: null,
+        },
       }),
       this._posts.model.post.updateMany({
         where: { integrationId: id, deletedAt: null },
@@ -566,6 +571,81 @@ export class YouTubeDataRepository {
       deletedAt: Date | null;
       requesterRoles?: string[];
     }[];
+  }
+
+  /** The distinct YouTube video IDs stored on a channel's posts. */
+  getStoredVideoIds(integrationId: string) {
+    return this._posts.model.post
+      .findMany({
+        where: { integrationId, releaseId: { not: null } },
+        select: { releaseId: true },
+        distinct: ['releaseId'],
+      })
+      .then((rows) =>
+        rows.map((r) => r.releaseId!).filter((id) => id.trim().length > 0)
+      );
+  }
+
+  /** Records that YouTube confirmed these videos still exist. */
+  markVideosRefreshed(integrationId: string, ids: string[]) {
+    return this._posts.model.post.updateMany({
+      where: { integrationId, releaseId: { in: ids } },
+      data: { releaseRefreshedAt: new Date() },
+    });
+  }
+
+  /**
+   * Clears video IDs YouTube no longer knows (deleted videos), with their
+   * URLs and the Workspace's notices quoting them, in one transaction.
+   */
+  async clearVideos(
+    integrationId: string,
+    organizationId: string,
+    ids: string[]
+  ) {
+    const posts = await this._posts.model.post.findMany({
+      where: { integrationId, releaseId: { in: ids } },
+      select: { releaseURL: true },
+    });
+    const refs = [
+      ...ids,
+      ...posts.map((p) => p.releaseURL).filter((u): u is string => !!u),
+    ];
+    await this._transaction.model.$transaction([
+      this._prisma.notifications.deleteMany({
+        where: {
+          organizationId,
+          OR: refs.flatMap((ref) => [
+            { content: { contains: ref } },
+            { link: { contains: ref } },
+          ]),
+        },
+      }),
+      this._posts.model.post.updateMany({
+        where: { integrationId, releaseId: { in: ids } },
+        data: { releaseId: null, releaseURL: null, releaseRefreshedAt: null },
+      }),
+    ]);
+  }
+
+  /**
+   * Clears YouTube video IDs not confirmed with YouTube since the cutoff
+   * (never confirmed: counted from the post's last update). This is the
+   * "delete" side of the 30-day rule, for channels that could not be
+   * refreshed.
+   */
+  clearUnrefreshedVideos(cutoff: Date) {
+    return this._posts.model.post.updateMany({
+      where: {
+        releaseId: { not: null },
+        integration: { providerIdentifier: YOUTUBE_PROVIDER },
+        OR: [
+          { releaseRefreshedAt: { lt: cutoff } },
+          { releaseRefreshedAt: null, updatedAt: { lt: cutoff } },
+        ],
+      },
+      data: { releaseId: null, releaseURL: null, releaseRefreshedAt: null },
+    });
   }
 
   /** True when another integration row still points at this image file. */

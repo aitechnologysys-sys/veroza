@@ -9,9 +9,10 @@ export class YouTubeDataActivity {
 
   /**
    * The daily YouTube safety net: finishes any deletion that did not complete,
-   * deletes channels whose grant was revoked at Google or that have waited
-   * more than 7 days for a reconnect, keeps channel metadata no older than 30
-   * days, and deletes stored API responses older than 30 days.
+   * flags channels whose grant Google refuses, deletes channels that have
+   * waited more than 7 days for a reconnect, keeps channel metadata no older
+   * than 30 days, and deletes stored API responses older than 30 days. See
+   * YouTubeDataDeletionService.runDailyPurge.
    */
   @ActivityMethod()
   async runYouTubeDailyPurge() {

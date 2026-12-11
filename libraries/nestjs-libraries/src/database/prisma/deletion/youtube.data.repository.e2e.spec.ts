@@ -8,6 +8,7 @@
 import { randomUUID } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import { YouTubeDataRepository } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.repository';
+import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
 
 const DATABASE_URL = process.env.DB_E2E_DATABASE_URL;
 const describeDb = DATABASE_URL ? describe : describe.skip;
@@ -115,5 +116,223 @@ describeDb('YouTubeDataRepository notifications (real Postgres)', () => {
       'Old but not YouTube',
       'Recent: https://youtu.be/recent',
     ]);
+  });
+});
+
+describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)', () => {
+  let prisma: PrismaClient;
+  let repository: YouTubeDataRepository;
+  let integrations: IntegrationRepository;
+  const orgIds: string[] = [];
+  const userIds: string[] = [];
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = new Date();
+  const daysAgo = (d: number) => new Date(now.getTime() - d * DAY);
+
+  const makeOrg = async (over: Record<string, any> = {}) => {
+    const org = await prisma.organization.create({
+      data: { name: `e2e-yt-${randomUUID()}`, ...over },
+    });
+    orgIds.push(org.id);
+    return org.id;
+  };
+
+  const makeChannel = (organizationId: string, over: Record<string, any> = {}) =>
+    prisma.integration.create({
+      data: {
+        organizationId,
+        internalId: `UC${randomUUID()}`,
+        name: 'Test channel',
+        providerIdentifier: 'youtube',
+        type: 'social',
+        token: `access-${randomUUID()}`,
+        refreshToken: `refresh-${randomUUID()}`,
+        rootInternalId: `google-${randomUUID()}`,
+        ...over,
+      },
+    });
+
+  const member = async (organizationId: string, email: string, role: 'SUPERADMIN' | 'ADMIN' | 'USER') => {
+    const user =
+      (await prisma.user.findFirst({ where: { email, providerName: 'LOCAL' } })) ||
+      (await prisma.user.create({
+        data: { email, providerName: 'LOCAL', timezone: 0 } as any,
+      }));
+    if (!userIds.includes(user.id)) userIds.push(user.id);
+    await prisma.userOrganization.create({ data: { userId: user.id, organizationId, role } });
+  };
+
+  beforeAll(() => {
+    prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
+    const wrap = { model: prisma } as any;
+    repository = new YouTubeDataRepository(wrap, wrap, wrap, wrap, prisma as any);
+    integrations = new IntegrationRepository(wrap, wrap, wrap, wrap, wrap, wrap);
+  });
+
+  afterAll(async () => {
+    await prisma.userOrganization.deleteMany({ where: { organizationId: { in: orgIds } } });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    await prisma.post.deleteMany({ where: { organizationId: { in: orgIds } } });
+    await prisma.integration.deleteMany({ where: { organizationId: { in: orgIds } } });
+    await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+    await prisma.$disconnect();
+  });
+
+  it('sees a live channel on the same Google account, in any Workspace and for Google Business Profile', async () => {
+    const google = `google-${randomUUID()}`;
+    const org = await makeOrg();
+    const other = await makeOrg();
+    const target = await makeChannel(org, { rootInternalId: google, deletedAt: now });
+
+    await expect(repository.sharesGrantWithLiveChannel(target)).resolves.toBe(false);
+
+    const gmb = await makeChannel(other, { rootInternalId: google, providerIdentifier: 'gmb' });
+    await expect(repository.sharesGrantWithLiveChannel(target)).resolves.toBe(true);
+
+    await prisma.integration.update({ where: { id: gmb.id }, data: { deletedAt: now } });
+    await expect(repository.sharesGrantWithLiveChannel(target)).resolves.toBe(false);
+
+    // Same refresh token, no shared account id.
+    await makeChannel(other, { refreshToken: target.refreshToken });
+    await expect(repository.sharesGrantWithLiveChannel(target)).resolves.toBe(true);
+  });
+
+  it('does not count pickers, tombstones, other providers or deleted Workspaces as live holders', async () => {
+    const google = `google-${randomUUID()}`;
+    const org = await makeOrg();
+    const gone = await makeOrg({ deletedAt: now });
+    const target = await makeChannel(org, { rootInternalId: google, deletedAt: now });
+    await makeChannel(org, { rootInternalId: google, inBetweenSteps: true });
+    await makeChannel(org, { rootInternalId: google, name: 'Deleted channel', internalId: `deleted_${randomUUID()}` });
+    await makeChannel(org, { rootInternalId: google, providerIdentifier: 'linkedin' });
+    await makeChannel(gone, { rootInternalId: google });
+
+    await expect(repository.sharesGrantWithLiveChannel(target)).resolves.toBe(false);
+  });
+
+  it('same channel added twice: the abandoned picker row keeps no token, so its purge cannot revoke the live one', async () => {
+    const org = await makeOrg();
+    const google = `google-${randomUUID()}`;
+    const live = await makeChannel(org, { internalId: 'UC-same', rootInternalId: google });
+    const picker = await makeChannel(org, {
+      internalId: google,
+      rootInternalId: google,
+      inBetweenSteps: true,
+      refreshToken: 'fresh-refresh',
+      token: 'fresh-access',
+    });
+
+    await integrations.updateIntegration(picker.id, {
+      internalId: 'UC-same',
+      organizationId: org,
+      name: 'Same channel',
+      inBetweenSteps: false,
+      token: 'fresh-access-2',
+    });
+
+    const abandoned = await prisma.integration.findUnique({ where: { id: picker.id } });
+    const kept = await prisma.integration.findUnique({ where: { id: live.id } });
+    expect(abandoned!.deletedAt).not.toBeNull();
+    expect(abandoned!.token).toBe('');
+    expect(abandoned!.refreshToken).toBeNull();
+    expect(kept!.refreshToken).toBe('fresh-refresh');
+    expect(kept!.deletedAt).toBeNull();
+
+    // The purge picks it up, finds nothing to revoke with, and the live row
+    // still holds the grant anyway.
+    expect(await repository.findPendingPurge(daysAgo(1))).toContain(picker.id);
+    await expect(repository.sharesGrantWithLiveChannel(abandoned!)).resolves.toBe(true);
+  });
+
+  it('purges pickers abandoned for a day, not ones in use', async () => {
+    const org = await makeOrg();
+    const fresh = await makeChannel(org, { inBetweenSteps: true });
+    const old = await makeChannel(org, { inBetweenSteps: true });
+    await prisma.$executeRaw`UPDATE "Integration" SET "updatedAt" = ${daysAgo(2)} WHERE id = ${old.id}`;
+
+    const pending = await repository.findPendingPurge(daysAgo(1));
+
+    expect(pending).toContain(old.id);
+    expect(pending).not.toContain(fresh.id);
+  });
+
+  it('finds expired reconnects, windows not started, stale and to-be-warned channels', async () => {
+    const org = await makeOrg();
+    const expired = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: daysAgo(8) });
+    const waiting = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: daysAgo(2) });
+    const legacy = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: null });
+    const stale = await makeChannel(org, { metadataRefreshedAt: daysAgo(31) });
+    const warn = await makeChannel(org, { metadataRefreshedAt: daysAgo(24) });
+    const freshlyRefreshed = await makeChannel(org, { metadataRefreshedAt: now, createdAt: daysAgo(90) });
+
+    const expiredIds = await repository.findExpiredReconnects(daysAgo(7));
+    expect(expiredIds).toContain(expired.id);
+    expect(expiredIds).not.toContain(waiting.id);
+    expect(expiredIds).not.toContain(legacy.id);
+
+    const noWindow = (await repository.findFlaggedWithoutWindow()).map((r) => r.id);
+    expect(noWindow).toEqual(expect.arrayContaining([legacy.id]));
+    expect(noWindow).not.toContain(waiting.id);
+    await expect(repository.startReconnectWindow(legacy.id)).resolves.toBe(true);
+    await expect(repository.startReconnectWindow(legacy.id)).resolves.toBe(false);
+
+    const staleIds = await repository.findStaleMetadata(daysAgo(30));
+    expect(staleIds).toContain(stale.id);
+    expect(staleIds).not.toContain(warn.id);
+    expect(staleIds).not.toContain(freshlyRefreshed.id);
+
+    const warnIds = (await repository.findMetadataWarnings(daysAgo(23))).map((r) => r.id);
+    expect(warnIds).toEqual(expect.arrayContaining([stale.id, warn.id]));
+    expect(warnIds).not.toContain(freshlyRefreshed.id);
+    await expect(repository.markMetadataWarned(warn.id)).resolves.toBe(true);
+    await expect(repository.markMetadataWarned(warn.id)).resolves.toBe(false);
+    expect((await repository.findMetadataWarnings(daysAgo(23))).map((r) => r.id)).not.toContain(warn.id);
+
+    // A refresh clears the warning.
+    await repository.updateFromProbe(warn.id, { token: 't', tokenExpiration: now, name: 'n' });
+    const after = await prisma.integration.findUnique({ where: { id: warn.id } });
+    expect(after!.metadataWarnedAt).toBeNull();
+  });
+
+  it('lifts a reconnect flag, but never on a deleted row', async () => {
+    const org = await makeOrg();
+    const flagged = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: daysAgo(2) });
+    const deleted = await makeChannel(org, { refreshNeeded: true, refreshNeededAt: daysAgo(2), deletedAt: now });
+
+    await expect(repository.clearReconnectFlag(flagged.id)).resolves.toBe(true);
+    await expect(repository.clearReconnectFlag(deleted.id)).resolves.toBe(false);
+    const row = await prisma.integration.findUnique({ where: { id: flagged.id } });
+    expect(row!.refreshNeeded).toBe(false);
+    expect(row!.refreshNeededAt).toBeNull();
+  });
+
+  it('an emailed request reaches only Workspaces where the email is owner or admin, and lists the role', async () => {
+    const email = `e2e-${randomUUID()}@example.test`;
+    const owned = await makeOrg();
+    const administered = await makeOrg();
+    const joined = await makeOrg();
+    await member(owned, email, 'SUPERADMIN');
+    const ownedChannel = await makeChannel(owned);
+    const adminChannel = await makeChannel(administered);
+    const memberChannel = await makeChannel(joined);
+    // The same person as ADMIN and plain member elsewhere: one user row each
+    // is how a second sign-in method looks too.
+    await member(administered, email.toUpperCase(), 'ADMIN');
+    await member(joined, email, 'USER');
+
+    const targets = await repository.findRequestTargets({ email });
+    const ids = targets.map((t) => t.id);
+
+    expect(ids).toEqual(expect.arrayContaining([ownedChannel.id, adminChannel.id]));
+    expect(ids).not.toContain(memberChannel.id);
+    expect(targets.find((t) => t.id === ownedChannel.id)!.requesterRoles).toEqual(['SUPERADMIN']);
+    expect(targets.find((t) => t.id === adminChannel.id)!.requesterRoles).toEqual(['ADMIN']);
+
+    // By id, no role filter and no roles listed.
+    const byId = await repository.findRequestTargets({ integrationId: memberChannel.id });
+    expect(byId).toEqual([
+      expect.not.objectContaining({ requesterRoles: expect.anything() }),
+    ]);
+    expect(byId[0].id).toBe(memberChannel.id);
   });
 });

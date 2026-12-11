@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   PrismaRepository,
   PrismaService,
@@ -6,6 +7,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
+  GOOGLE_GRANT_PROVIDERS,
   YOUTUBE_PROVIDER,
   YOUTUBE_TOMBSTONE_NAME,
   YOUTUBE_TOMBSTONE_PREFIX,
@@ -18,6 +20,7 @@ const purgeSelect = {
   providerIdentifier: true,
   name: true,
   internalId: true,
+  rootInternalId: true,
   token: true,
   refreshToken: true,
   deletedAt: true,
@@ -29,10 +32,14 @@ export type YouTubePurgeTarget = {
   providerIdentifier: string;
   name: string;
   internalId: string;
+  rootInternalId: string | null;
   token: string;
   refreshToken: string | null;
   deletedAt: Date | null;
 };
+
+/** Roles that may ask for a Workspace's YouTube data to be deleted. */
+export const DELETION_REQUEST_ROLES = ['SUPERADMIN', 'ADMIN'] as const;
 
 /**
  * Text that marks a notification as quoting a YouTube video: the publish
@@ -52,6 +59,23 @@ const notTombstoned = {
     ],
   },
 };
+
+/** A connected YouTube channel: picked, not deleted, Workspace alive. */
+const connected: Prisma.IntegrationWhereInput = {
+  providerIdentifier: YOUTUBE_PROVIDER,
+  deletedAt: null,
+  inBetweenSteps: false,
+  organization: { deletedAt: null },
+  ...notTombstoned,
+};
+
+/** Metadata last refreshed (or, never refreshed, connected) before cutoff. */
+const staleSince = (cutoff: Date): Prisma.IntegrationWhereInput => ({
+  OR: [
+    { metadataRefreshedAt: { lt: cutoff } },
+    { metadataRefreshedAt: null, createdAt: { lt: cutoff } },
+  ],
+});
 
 /**
  * Database access for YouTube data deletion.
@@ -92,11 +116,11 @@ export class YouTubeDataRepository {
   }
 
   /**
-   * YouTube rows that should no longer hold data: disconnected channels,
-   * channels of deleted organizations, and channels that have been waiting
-   * for a reconnect since before `refreshNeededBefore`.
+   * YouTube rows whose deletion someone asked for: disconnected channels,
+   * channels of deleted organizations, and channel pickers abandoned before
+   * `abandonedPickerBefore` (a login whose channel was never picked).
    */
-  findPendingPurge(refreshNeededBefore: Date) {
+  findPendingPurge(abandonedPickerBefore: Date) {
     return this._integration.model.integration
       .findMany({
         where: {
@@ -106,10 +130,26 @@ export class YouTubeDataRepository {
             { deletedAt: { not: null } },
             { organization: { deletedAt: { not: null } } },
             {
-              refreshNeeded: true,
-              refreshNeededAt: { lt: refreshNeededBefore },
+              inBetweenSteps: true,
+              // updatedAt, not createdAt: a reconnect puts an old row back
+              // into the picker.
+              updatedAt: { lt: abandonedPickerBefore },
             },
           ],
+        },
+        select: { id: true },
+      })
+      .then((rows) => rows.map((r) => r.id));
+  }
+
+  /** Connected channels that have waited for a reconnect since the cutoff. */
+  findExpiredReconnects(refreshNeededBefore: Date) {
+    return this._integration.model.integration
+      .findMany({
+        where: {
+          ...connected,
+          refreshNeeded: true,
+          refreshNeededAt: { lt: refreshNeededBefore },
         },
         select: { id: true },
       })
@@ -123,37 +163,120 @@ export class YouTubeDataRepository {
   findStaleMetadata(cutoff: Date) {
     return this._integration.model.integration
       .findMany({
-        where: {
-          providerIdentifier: YOUTUBE_PROVIDER,
-          deletedAt: null,
-          ...notTombstoned,
-          OR: [
-            { metadataRefreshedAt: { lt: cutoff } },
-            { metadataRefreshedAt: null, createdAt: { lt: cutoff } },
-          ],
-        },
+        where: { ...connected, ...staleSince(cutoff) },
         select: { id: true },
       })
       .then((rows) => rows.map((r) => r.id));
   }
 
-  /** Connected YouTube channels whose grant the daily job checks. */
+  /**
+   * Connected channels stale since the cutoff whose Workspace has not yet
+   * been warned. A successful refresh clears the warning.
+   */
+  findMetadataWarnings(cutoff: Date) {
+    return this._integration.model.integration.findMany({
+      where: { ...connected, metadataWarnedAt: null, ...staleSince(cutoff) },
+      select: { id: true, organizationId: true },
+    });
+  }
+
+  /** True only for the call that recorded the warning, so it is sent once. */
+  async markMetadataWarned(id: string) {
+    const { count } = await this._integration.model.integration.updateMany({
+      where: { id, deletedAt: null, metadataWarnedAt: null },
+      data: { metadataWarnedAt: new Date() },
+    });
+    return count === 1;
+  }
+
+  /** Connected channels: the denominator for the purge's circuit breaker. */
+  countConnected() {
+    return this._integration.model.integration.count({ where: connected });
+  }
+
+  /**
+   * Connected YouTube channels whose grant the daily job checks, including
+   * those flagged for reconnect: a flag left by a passing failure is lifted
+   * when the grant turns out to work.
+   */
   findActive() {
     return this._integration.model.integration.findMany({
-      where: {
-        providerIdentifier: YOUTUBE_PROVIDER,
-        deletedAt: null,
-        inBetweenSteps: false,
-        refreshNeeded: false,
-        organization: { deletedAt: null },
-      },
+      where: connected,
       select: {
         id: true,
         organizationId: true,
         internalId: true,
         refreshToken: true,
+        refreshNeeded: true,
       },
     });
+  }
+
+  /** Lifts a reconnect flag. Never touches a row deleted meanwhile. */
+  async clearReconnectFlag(id: string) {
+    const { count } = await this._integration.model.integration.updateMany({
+      where: { id, deletedAt: null, refreshNeeded: true },
+      data: { refreshNeeded: false, refreshNeededAt: null },
+    });
+    return count === 1;
+  }
+
+  /**
+   * Channels flagged for reconnect before the reconnect window existed (no
+   * `refreshNeededAt`). Their window has to start, with a notice, before the
+   * purge may delete them.
+   */
+  findFlaggedWithoutWindow() {
+    return this._integration.model.integration.findMany({
+      where: { ...connected, refreshNeeded: true, refreshNeededAt: null },
+      select: { id: true, organizationId: true },
+    });
+  }
+
+  /** Starts the window once; true only for the call that started it. */
+  async startReconnectWindow(id: string) {
+    const { count } = await this._integration.model.integration.updateMany({
+      where: { id, deletedAt: null, refreshNeeded: true, refreshNeededAt: null },
+      data: { refreshNeededAt: new Date() },
+    });
+    return count === 1;
+  }
+
+  /**
+   * True when another live channel holds the same Google grant: a YouTube or
+   * Google Business Profile row, in any Workspace, connected with the same
+   * Google account or carrying the same token. Revoking would cut it off.
+   *
+   * Picker rows (`inBetweenSteps`) do not count: a channel was never picked
+   * on them, and an abandoned one is purged on its own.
+   */
+  async sharesGrantWithLiveChannel(target: {
+    id: string;
+    rootInternalId: string | null;
+    token: string;
+    refreshToken: string | null;
+  }) {
+    const same = [
+      ...(target.rootInternalId ? [{ rootInternalId: target.rootInternalId }] : []),
+      ...(target.refreshToken ? [{ refreshToken: target.refreshToken }] : []),
+      ...(target.token ? [{ token: target.token }] : []),
+    ];
+    if (!same.length) {
+      return false;
+    }
+
+    const count = await this._integration.model.integration.count({
+      where: {
+        id: { not: target.id },
+        providerIdentifier: { in: GOOGLE_GRANT_PROVIDERS },
+        deletedAt: null,
+        inBetweenSteps: false,
+        organization: { deletedAt: null },
+        ...notTombstoned,
+        OR: same,
+      },
+    });
+    return count > 0;
   }
 
   getPostIds(integrationId: string) {
@@ -283,6 +406,7 @@ export class YouTubeDataRepository {
           refreshNeeded: false,
           refreshNeededAt: null,
           metadataRefreshedAt: null,
+          metadataWarnedAt: null,
           inBetweenSteps: false,
           disabled: true,
           name: YOUTUBE_TOMBSTONE_NAME,
@@ -354,7 +478,9 @@ export class YouTubeDataRepository {
         ...(data.name ? { name: data.name } : {}),
         ...(data.picture ? { picture: data.picture } : {}),
         ...(data.profile ? { profile: data.profile } : {}),
-        ...(data.name ? { metadataRefreshedAt: new Date() } : {}),
+        ...(data.name
+          ? { metadataRefreshedAt: new Date(), metadataWarnedAt: null }
+          : {}),
       },
     });
   }
@@ -374,15 +500,25 @@ export class YouTubeDataRepository {
 
   /**
    * YouTube channels that still hold data, for an operator handling an
-   * emailed deletion request. The email matches any sign-in method, and every
-   * Workspace the person belongs to is included.
+   * emailed deletion request.
+   *
+   * By email, only Workspaces where that person is an owner or admin are
+   * included (the email matches any sign-in method): a team member cannot
+   * delete the owner's channels by writing in. Each target lists the roles
+   * the email holds in its Workspace, so the dry run shows who is asking.
    */
-  findRequestTargets(filter: {
+  async findRequestTargets(filter: {
     email?: string;
     organizationId?: string;
     integrationId?: string;
   }) {
-    return this._integration.model.integration.findMany({
+    const byEmail = filter.email
+      ? {
+          user: { email: { equals: filter.email, mode: 'insensitive' as const } },
+        }
+      : undefined;
+
+    const rows = await this._integration.model.integration.findMany({
       where: {
         providerIdentifier: YOUTUBE_PROVIDER,
         ...notTombstoned,
@@ -390,15 +526,11 @@ export class YouTubeDataRepository {
         ...(filter.organizationId
           ? { organizationId: filter.organizationId }
           : {}),
-        ...(filter.email
+        ...(byEmail
           ? {
               organization: {
                 users: {
-                  some: {
-                    user: {
-                      email: { equals: filter.email, mode: 'insensitive' },
-                    },
-                  },
+                  some: { ...byEmail, role: { in: [...DELETION_REQUEST_ROLES] } },
                 },
               },
             }
@@ -409,8 +541,28 @@ export class YouTubeDataRepository {
         organizationId: true,
         name: true,
         deletedAt: true,
+        ...(byEmail
+          ? {
+              organization: {
+                select: { users: { where: byEmail, select: { role: true } } },
+              },
+            }
+          : {}),
       },
     });
+
+    return rows.map(({ organization, ...row }: any) => ({
+      ...row,
+      ...(byEmail
+        ? { requesterRoles: (organization?.users || []).map((u: any) => u.role) }
+        : {}),
+    })) as {
+      id: string;
+      organizationId: string;
+      name: string;
+      deletedAt: Date | null;
+      requesterRoles?: string[];
+    }[];
   }
 
   /** Marks a row deleted, which also queues it for the daily purge. */

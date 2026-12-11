@@ -17,6 +17,23 @@ export const YOUTUBE_RECONNECT_WINDOW_DAYS = 7;
 /** Stored YouTube API responses older than this are deleted. */
 export const YOUTUBE_API_DATA_MAX_AGE_DAYS = 30;
 
+/** Channel metadata this old triggers a warning; deleted at 30 days. */
+export const YOUTUBE_METADATA_WARNING_DAYS = 23;
+
+/** A channel picker left this long without a channel picked is purged. */
+export const YOUTUBE_ABANDONED_PICKER_DAYS = 1;
+
+/**
+ * Circuit breaker: one pass may delete at most this share of connected
+ * channels automatically (reconnect expired, metadata stale), and never
+ * fewer than YOUTUBE_PURGE_BREAKER_MIN. More than that points at a fault on
+ * our side (the OAuth app in Testing mode, a wrong client secret, a quota
+ * outage), not at users, so nothing is deleted and an operator is alerted.
+ * Set YOUTUBE_PURGE_ALLOW_MASS_DELETION=true for one run once it is checked.
+ */
+export const YOUTUBE_PURGE_BREAKER_SHARE = 0.2;
+export const YOUTUBE_PURGE_BREAKER_MIN = 3;
+
 /**
  * How long a retired channel waits for Google to accept the revoke. The
  * daily purge retries until then, then deletes without it, so deletion
@@ -30,6 +47,8 @@ const ALREADY_REVOKED_CODES = ['invalid_token', 'invalid_grant'];
 export type YouTubeDeletionResult = {
   deleted: boolean;
   revoked: boolean;
+  /** Another live channel holds the same Google grant; not revoked. */
+  revokeSkipped?: boolean;
   /** Google could not be reached; the row is retired and retried daily. */
   revokePending?: boolean;
 };
@@ -38,7 +57,6 @@ export type YouTubeDeletionReason =
   | 'disconnect'
   | 'account_deletion'
   | 'deletion_request'
-  | 'google_revoked'
   | 'reconnect_expired'
   | 'stale_metadata'
   | 'safety_net';
@@ -57,15 +75,14 @@ type YouTubeProviderLike = {
 };
 
 /**
- * True when Google says the grant itself is gone: the user removed Postaryx
- * from their Google Account permissions, or the token was revoked.
- *
- * `invalid_rapt` is excluded. It is also an `invalid_grant`, but it means a
- * Google Workspace session policy wants the user to sign in again, not that
- * access was revoked. Those channels are flagged for reconnect instead, and
- * deleted by the daily job if they are not reconnected within 7 days.
+ * True when Google refused to refresh the grant (`invalid_grant`, including
+ * its `invalid_rapt` subtype). Google gives the same answer for a grant the
+ * user revoked and one that expired (an app in Testing mode, the per-account
+ * token limit, a Workspace session policy), so the two cannot be told apart.
+ * Either way the channel is flagged for reconnect and the Workspace told; it
+ * is deleted if not reconnected within YOUTUBE_RECONNECT_WINDOW_DAYS.
  */
-export const isRevokedGrant = (err: any): boolean => {
+export const isGrantRejected = (err: any): boolean => {
   const data = err?.response?.data || {};
   const text = [
     data.error,
@@ -76,13 +93,30 @@ export const isRevokedGrant = (err: any): boolean => {
     .filter(Boolean)
     .join(' ');
 
-  return text.includes('invalid_grant') && !text.includes('invalid_rapt');
+  return text.includes('invalid_grant') || text.includes('invalid_rapt');
+};
+
+/** Notices for deletions nobody in the Workspace asked for. */
+const AUTOMATIC_DELETION_NOTICES: Partial<
+  Record<YouTubeDeletionReason, { subject: string; cause: string }>
+> = {
+  reconnect_expired: {
+    subject: 'A YouTube channel was removed from Postaryx',
+    cause: 'One of your YouTube channels was not reconnected within 7 days',
+  },
+  stale_metadata: {
+    subject: 'A YouTube channel was removed from Postaryx',
+    cause:
+      'Postaryx could not refresh the details of one of your YouTube channels from YouTube for 30 days',
+  },
 };
 
 /**
  * Deletes the YouTube Authorized Data Postaryx stores, as YouTube API Services
- * policy requires: within 7 days of a disconnect, a revocation, a deletion
- * request or an account deletion.
+ * policy requires: within 7 days of a disconnect in Postaryx, a deletion
+ * request or an account deletion; and, for a grant revoked or expired on the
+ * Google side, after a 7-day reconnect window (well within the 30 days the
+ * policy allows for a revocation made in the user's Google Account).
  *
  * "All data" is: OAuth tokens (revoked at Google, then erased), the channel
  * ID, title, image and other channel metadata, video IDs and URLs, upload
@@ -123,10 +157,14 @@ export class YouTubeDataDeletionService {
    * that is already a tombstone is left alone. Throws when a store could not
    * be cleared, so callers (or the daily job) can retry.
    *
-   * The grant is revoked at Google first. If Google cannot be reached, the
-   * row is retired and kept, tokens included, so the daily purge can retry
-   * the revoke; once it has been retired for YOUTUBE_REVOKE_RETRY_DAYS the
-   * data is deleted without the revoke.
+   * The grant is revoked at Google first, unless another live channel holds
+   * the same grant (see sharesGrantWithLiveChannel). If Google cannot be
+   * reached, the row is retired and kept, tokens included, so the daily
+   * purge can retry the revoke; once it has been retired for
+   * YOUTUBE_REVOKE_RETRY_DAYS the data is deleted without the revoke.
+   *
+   * For a deletion nobody asked for (reconnect expired, metadata stale) the
+   * Workspace is told what was deleted.
    */
   async deleteYouTubeData(
     integrationId: string,
@@ -144,7 +182,7 @@ export class YouTubeDataDeletionService {
     }
 
     // Before the scrub, while a token still exists to revoke with.
-    const outcome = await this.revoke(integration);
+    const outcome = await this.revoke(integration, reason);
     const revoked = outcome === 'revoked';
 
     if (outcome === 'failed') {
@@ -165,6 +203,7 @@ export class YouTubeDataDeletionService {
             retiredAt: (retiredAt || now).toISOString(),
           })
         );
+        await this.notifyAutomaticDeletion(integration, reason);
         return { deleted: false, revoked: false, revokePending: true };
       }
 
@@ -217,11 +256,37 @@ export class YouTubeDataDeletionService {
         integrationId: integration.id,
         reason,
         revoked,
+        revokeSkipped: outcome === 'shared',
         posts: postIds.length,
       })
     );
 
-    return { deleted: true, revoked };
+    await this.notifyAutomaticDeletion(integration, reason);
+
+    return {
+      deleted: true,
+      revoked,
+      ...(outcome === 'shared' ? { revokeSkipped: true } : {}),
+    };
+  }
+
+  /**
+   * Tells the Workspace that a channel it did not delete was removed. The
+   * channel is not named: a notice is kept, and the name is YouTube data.
+   */
+  private async notifyAutomaticDeletion(
+    integration: { id: string; organizationId: string },
+    reason: YouTubeDeletionReason
+  ) {
+    const notice = AUTOMATIC_DELETION_NOTICES[reason];
+    if (!notice) {
+      return;
+    }
+    await this.notify(
+      integration,
+      notice.subject,
+      `${notice.cause}, so Postaryx deleted its stored YouTube data (channel details, video IDs, upload status and tokens) and removed its scheduled posts, as YouTube API Services policy requires. Videos already on YouTube are not affected. You can connect the channel again at ${process.env.FRONTEND_URL}/launches.`
+    );
   }
 
   /**
@@ -318,91 +383,165 @@ export class YouTubeDataDeletionService {
   }
 
   /**
-   * Daily safety net. Deletes YouTube data that should already be gone,
-   * detects grants revoked from the Google side, keeps stored channel
-   * metadata fresh (no older than 30 days), drops stored API responses
-   * older than 30 days, and deletes notifications quoting YouTube video
-   * links once no channel needs them or after 30 days.
+   * Daily safety net, in this order:
+   *
+   * 1. Finishes deletions someone asked for (disconnect, account deletion,
+   *    deletion request) and purges abandoned channel pickers.
+   * 2. Starts the reconnect window, with a notice, for channels flagged
+   *    before the window existed.
+   * 3. Checks every connected channel's grant with Google and refreshes its
+   *    metadata. A refused grant is flagged for reconnect (never deleted on
+   *    the spot); a flag on a channel that works again is lifted.
+   * 4. Deletes channels not reconnected within 7 days and channels whose
+   *    metadata could not be refreshed for 30 days, behind a circuit breaker.
+   * 5. Warns about channels whose metadata is 23 days old.
+   * 6. Drops stored API responses older than 30 days.
+   * 7. Deletes notifications quoting YouTube video links once no channel
+   *    needs them or after 30 days.
    */
   async runDailyPurge(now = new Date()) {
     const result = {
       purged: 0,
       revokePending: 0,
-      revokedAtGoogle: 0,
+      windowsStarted: 0,
       refreshed: 0,
       flagged: 0,
+      flagsCleared: 0,
+      metadataFetchFailed: 0,
+      expiredReconnects: 0,
+      staleMetadata: 0,
+      circuitOpen: false,
+      metadataWarned: 0,
       failed: 0,
       errorsDeleted: 0,
       notificationsDeleted: 0,
     };
+    const daysAgo = (days: number) => new Date(now.getTime() - days * DAY);
 
-    // 1. Disconnected channels, deleted organizations, expired reconnects.
-    const pending = await this._repository.findPendingPurge(
-      new Date(now.getTime() - YOUTUBE_RECONNECT_WINDOW_DAYS * DAY)
+    const deleteAll = async (ids: string[], reason: YouTubeDeletionReason) => {
+      for (const id of ids) {
+        try {
+          const { deleted, revokePending } = await this.deleteYouTubeData(
+            id,
+            reason,
+            now
+          );
+          result.purged += deleted ? 1 : 0;
+          result.revokePending += revokePending ? 1 : 0;
+        } catch (err) {
+          result.failed += 1;
+          this.logFailure(id, reason, err);
+        }
+      }
+    };
+
+    // 1. Deletions someone asked for; abandoned pickers.
+    await deleteAll(
+      await this._repository.findPendingPurge(
+        daysAgo(YOUTUBE_ABANDONED_PICKER_DAYS)
+      ),
+      'safety_net'
     );
 
-    for (const id of pending) {
+    // 2. Reconnect windows that never started.
+    for (const row of await this._repository.findFlaggedWithoutWindow()) {
       try {
-        const { deleted, revokePending } = await this.deleteYouTubeData(
-          id,
-          'safety_net',
-          now
-        );
-        result.purged += deleted ? 1 : 0;
-        result.revokePending += revokePending ? 1 : 0;
+        if (await this._repository.startReconnectWindow(row.id)) {
+          result.windowsStarted += 1;
+          await this.notifyReconnect(row);
+        }
       } catch (err) {
         result.failed += 1;
-        this.logFailure(id, 'safety_net', err);
+        this.logFailure(row.id, 'safety_net', err);
       }
     }
 
-    // 2. Connected channels: check the grant, refresh channel metadata.
+    // 3. Grants and metadata.
     const provider = this.provider();
-    const active = await this._repository.findActive();
-
-    for (const integration of active) {
+    for (const integration of await this._repository.findActive()) {
       try {
         const outcome = await this.probe(provider, integration);
-        if (outcome === 'revoked') result.revokedAtGoogle += 1;
         if (outcome === 'refreshed') result.refreshed += 1;
+        if (outcome === 'refreshed_without_metadata') {
+          result.refreshed += 1;
+          result.metadataFetchFailed += 1;
+        }
         if (outcome === 'flagged') result.flagged += 1;
+        if (outcome === 'flag_cleared') result.flagsCleared += 1;
       } catch (err) {
         result.failed += 1;
         this.logFailure(integration.id, 'safety_net', err);
       }
     }
 
-    // 3. Channels whose metadata could not be refreshed for 30 days. Stored
-    // YouTube data must be refreshed or deleted; this is the "deleted" side.
-    const stale = await this._repository.findStaleMetadata(
-      new Date(now.getTime() - YOUTUBE_API_DATA_MAX_AGE_DAYS * DAY)
+    // 4. Automatic deletions, behind the circuit breaker.
+    const expired = await this._repository.findExpiredReconnects(
+      daysAgo(YOUTUBE_RECONNECT_WINDOW_DAYS)
+    );
+    const stale = (
+      await this._repository.findStaleMetadata(
+        daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
+      )
+    ).filter((id) => !expired.includes(id));
+    result.expiredReconnects = expired.length;
+    result.staleMetadata = stale.length;
+
+    const connected = await this._repository.countConnected();
+    const limit = Math.max(
+      YOUTUBE_PURGE_BREAKER_MIN,
+      Math.ceil(connected * YOUTUBE_PURGE_BREAKER_SHARE)
     );
 
-    for (const id of stale) {
+    if (
+      expired.length + stale.length > limit &&
+      process.env.YOUTUBE_PURGE_ALLOW_MASS_DELETION !== 'true'
+    ) {
+      result.circuitOpen = true;
+      this._logger.error(
+        JSON.stringify({
+          event: 'youtube_purge_circuit_open',
+          expiredReconnects: expired.length,
+          staleMetadata: stale.length,
+          connected,
+          limit,
+        })
+      );
+    } else {
+      await deleteAll(expired, 'reconnect_expired');
+      await deleteAll(stale, 'stale_metadata');
+    }
+
+    // 5. Metadata 23 days old: warn once.
+    for (const row of await this._repository.findMetadataWarnings(
+      daysAgo(YOUTUBE_METADATA_WARNING_DAYS)
+    )) {
       try {
-        const { deleted, revokePending } = await this.deleteYouTubeData(
-          id,
-          'stale_metadata',
-          now
-        );
-        result.purged += deleted ? 1 : 0;
-        result.revokePending += revokePending ? 1 : 0;
+        if (await this._repository.markMetadataWarned(row.id)) {
+          result.metadataWarned += 1;
+          await this.notify(
+            row,
+            'Your YouTube channel details could not be refreshed',
+            `Postaryx has not been able to refresh the details of one of your YouTube channels from YouTube for ${YOUTUBE_METADATA_WARNING_DAYS} days. If they cannot be refreshed within ${
+              YOUTUBE_API_DATA_MAX_AGE_DAYS - YOUTUBE_METADATA_WARNING_DAYS
+            } days, Postaryx will delete its stored YouTube data and remove its scheduled posts, as YouTube API Services policy requires. Videos already on YouTube are not affected. Reconnecting the channel at ${process.env.FRONTEND_URL}/launches refreshes them.`
+          );
+        }
       } catch (err) {
         result.failed += 1;
-        this.logFailure(id, 'stale_metadata', err);
+        this.logFailure(row.id, 'safety_net', err);
       }
     }
 
-    // 4. Stored API responses past 30 days.
+    // 6. Stored API responses past 30 days.
     const { count } = await this._repository.deleteErrorsBefore(
-      new Date(now.getTime() - YOUTUBE_API_DATA_MAX_AGE_DAYS * DAY)
+      daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
     );
     result.errorsDeleted = count;
 
-    // 5. Notifications quoting a YouTube video link, in Workspaces with no
+    // 7. Notifications quoting a YouTube video link, in Workspaces with no
     // connected YouTube channel, or older than 30 days anywhere.
     const notices = await this._repository.deleteYouTubeNotifications(
-      new Date(now.getTime() - YOUTUBE_API_DATA_MAX_AGE_DAYS * DAY)
+      daysAgo(YOUTUBE_API_DATA_MAX_AGE_DAYS)
     );
     result.notificationsDeleted = notices.count;
 
@@ -412,20 +551,16 @@ export class YouTubeDataDeletionService {
   }
 
   /**
-   * Handles a failed token refresh reported by the refresh service. Returns
-   * true when the failure meant the grant was revoked: the data is deleted,
-   * or, if Google could not confirm the revoke, the channel is retired and
-   * the daily purge deletes it within YOUTUBE_REVOKE_RETRY_DAYS.
+   * Checks one connected channel with Google.
+   *
+   * - The grant refreshes: tokens and metadata are stored. A failed metadata
+   *   fetch is logged and counted, so the warning at 23 days and deletion at
+   *   30 are never a surprise. A flagged channel whose grant and metadata
+   *   both work again has its flag lifted.
+   * - Google refuses the grant: the channel is flagged for reconnect and the
+   *   Workspace told. Nothing is deleted here.
+   * - Anything else (network, outage): thrown, and tried again tomorrow.
    */
-  async handleRefreshFailure(integrationId: string, err: unknown) {
-    if (!isRevokedGrant(err)) {
-      return false;
-    }
-
-    await this.deleteYouTubeData(integrationId, 'google_revoked');
-    return true;
-  }
-
   private async probe(
     provider: YouTubeProviderLike | undefined,
     integration: {
@@ -433,8 +568,15 @@ export class YouTubeDataDeletionService {
       organizationId: string;
       internalId: string;
       refreshToken: string | null;
+      refreshNeeded: boolean;
     }
-  ): Promise<'revoked' | 'refreshed' | 'flagged' | 'skipped'> {
+  ): Promise<
+    | 'refreshed'
+    | 'refreshed_without_metadata'
+    | 'flagged'
+    | 'flag_cleared'
+    | 'skipped'
+  > {
     if (!provider?.refreshToken) {
       return 'skipped';
     }
@@ -442,6 +584,7 @@ export class YouTubeDataDeletionService {
     if (!integration.refreshToken) {
       // Nothing can renew this grant; treat it like a channel waiting for a
       // reconnect so it is deleted after the window.
+      if (integration.refreshNeeded) return 'skipped';
       await this.flagAndNotify(integration);
       return 'flagged';
     }
@@ -450,11 +593,11 @@ export class YouTubeDataDeletionService {
     try {
       refreshed = await provider.refreshToken(integration.refreshToken);
     } catch (err) {
-      if (isRevokedGrant(err)) {
-        await this.deleteYouTubeData(integration.id, 'google_revoked');
-        return 'revoked';
+      if (integration.refreshNeeded) {
+        // Still broken; its window is already running.
+        return 'skipped';
       }
-      if (`${(err as any)?.response?.data?.error_subtype || ''} ${(err as any)?.message || ''}`.includes('invalid_rapt')) {
+      if (isGrantRejected(err)) {
         await this.flagAndNotify(integration);
         return 'flagged';
       }
@@ -462,13 +605,22 @@ export class YouTubeDataDeletionService {
       throw err;
     }
 
-    const info = provider.fetchPageInformation
-      ? await provider
-          .fetchPageInformation(refreshed.accessToken, {
-            id: integration.internalId,
+    let info: { name: string; picture: string; username?: string } | undefined;
+    if (provider.fetchPageInformation) {
+      try {
+        info = await provider.fetchPageInformation(refreshed.accessToken, {
+          id: integration.internalId,
+        });
+      } catch (err) {
+        this._logger.warn(
+          JSON.stringify({
+            event: 'youtube_metadata_fetch_failed',
+            integrationId: integration.id,
+            status: (err as any)?.response?.status ?? (err as any)?.status,
           })
-          .catch(() => undefined)
-      : undefined;
+        );
+      }
+    }
 
     await this._repository.updateFromProbe(integration.id, {
       token: refreshed.accessToken,
@@ -478,6 +630,23 @@ export class YouTubeDataDeletionService {
       picture: info?.picture,
       profile: info?.username,
     });
+
+    if (!info?.name) {
+      return 'refreshed_without_metadata';
+    }
+
+    if (
+      integration.refreshNeeded &&
+      (await this._repository.clearReconnectFlag(integration.id))
+    ) {
+      this._logger.log(
+        JSON.stringify({
+          event: 'youtube_reconnect_flag_cleared',
+          integrationId: integration.id,
+        })
+      );
+      return 'flag_cleared';
+    }
 
     return 'refreshed';
   }
@@ -492,23 +661,40 @@ export class YouTubeDataDeletionService {
     id: string;
     organizationId: string;
   }) {
-    const flagged = await this._repository.flagForReconnect(integration.id);
-    if (!flagged || !this._notificationService) {
+    if (await this._repository.flagForReconnect(integration.id)) {
+      await this.notifyReconnect(integration);
+    }
+  }
+
+  private notifyReconnect(integration: { id: string; organizationId: string }) {
+    return this.notify(
+      integration,
+      'Your YouTube channel needs to be reconnected',
+      `Postaryx can no longer refresh access to one of your YouTube channels. Please connect it again ${process.env.FRONTEND_URL}/launches. ${YOUTUBE_RECONNECT_WARNING}.`
+    );
+  }
+
+  /** In-app notification plus email. Never throws: a notice is best effort. */
+  private async notify(
+    integration: { id: string; organizationId: string },
+    subject: string,
+    message: string
+  ) {
+    if (!this._notificationService) {
       return;
     }
-
     try {
       await this._notificationService.inAppNotification(
         integration.organizationId,
-        'Your YouTube channel needs to be reconnected',
-        `Postaryx can no longer refresh access to one of your YouTube channels. Please connect it again ${process.env.FRONTEND_URL}/launches. ${YOUTUBE_RECONNECT_WARNING}.`,
+        subject,
+        message,
         true,
         false,
         'info'
       );
     } catch (err) {
       this._logger.warn(
-        `Could not send the reconnect notice for integration ${integration.id}: ${
+        `Could not send a YouTube notice for integration ${integration.id}: ${
           (err as Error)?.message
         }`
       );
@@ -526,13 +712,21 @@ export class YouTubeDataDeletionService {
    * - `revoked`: Google accepted it, or answered that the grant is already
    *   gone (400 `invalid_token` / `invalid_grant`).
    * - `no_token`: nothing usable to revoke with; deletion goes ahead.
+   * - `shared`: another live YouTube or Google Business Profile channel, in
+   *   any Workspace, holds the same grant (same Google account or token).
+   *   Revoking would cut it off, so Google is not called and only this
+   *   channel's data is deleted. The grant is revoked with the last channel.
    * - `failed`: anything else (network, 5xx, another 400); retried daily.
    */
-  private async revoke(integration: {
-    id: string;
-    token: string;
-    refreshToken: string | null;
-  }): Promise<'revoked' | 'no_token' | 'failed'> {
+  private async revoke(
+    integration: {
+      id: string;
+      rootInternalId: string | null;
+      token: string;
+      refreshToken: string | null;
+    },
+    reason: YouTubeDeletionReason
+  ): Promise<'revoked' | 'no_token' | 'shared' | 'failed'> {
     const provider = this.provider();
     // Rows from accounts deleted before this service existed hold an MD5 of
     // each token instead of the token. A hash cannot revoke anything and is
@@ -543,6 +737,17 @@ export class YouTubeDataDeletionService {
 
     if (!provider?.revokeToken || !token) {
       return 'no_token';
+    }
+
+    if (await this._repository.sharesGrantWithLiveChannel(integration)) {
+      this._logger.log(
+        JSON.stringify({
+          event: 'youtube_revoke_skipped_shared_grant',
+          integrationId: integration.id,
+          reason,
+        })
+      );
+      return 'shared';
     }
 
     try {

@@ -8,7 +8,6 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { TemporalService } from 'nestjs-temporal-core';
 import { timer } from '@gitroom/helpers/utils/timer';
-import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
 
 @Injectable()
 export class RefreshIntegrationService {
@@ -16,8 +15,7 @@ export class RefreshIntegrationService {
     private _integrationManager: IntegrationManager,
     @Inject(forwardRef(() => IntegrationService))
     private _integrationService: IntegrationService,
-    private _temporalService: TemporalService,
-    private _youtubeDataDeletionService?: YouTubeDataDeletionService
+    private _temporalService: TemporalService
   ) {}
   async refresh(integration: Integration, cause = ''): Promise<false | AuthTokenDetails> {
     const socialProvider = this._integrationManager.getSocialIntegration(
@@ -160,36 +158,11 @@ export class RefreshIntegrationService {
         }
       }
 
-      // YouTube: invalid_grant means the user revoked Postaryx in their Google
-      // Account. Delete the channel's data now instead of keeping it until a
-      // reconnect that may never come.
-      if (
-        integration.providerIdentifier === 'youtube' &&
-        refreshError &&
-        this._youtubeDataDeletionService
-      ) {
-        try {
-          const deleted =
-            await this._youtubeDataDeletionService.handleRefreshFailure(
-              integration.id,
-              refreshError
-            );
-          if (deleted) {
-            await this._integrationService.informAboutRefreshError(
-              integration.organizationId,
-              integration,
-              'because access was revoked from your Google Account, so its stored YouTube data was deleted'
-            );
-            return false;
-          }
-        } catch (err) {
-          // Falls through to the reconnect flag; the daily purge retries.
-          console.error(
-            `YouTube data deletion after a revoked grant failed for integration ${integration.id}`,
-            (err as Error)?.message
-          );
-        }
-      }
+      // YouTube: a refused grant (invalid_grant) is flagged below like any
+      // other failure. Google gives the same answer for a revoked grant and an
+      // expired one, so the channel is not deleted here: the daily YouTube
+      // purge deletes it if it is not reconnected within 7 days, and the
+      // notice below tells the Workspace so (YOUTUBE_RECONNECT_WARNING).
 
       console.error(
         `Could not refresh ${integration.providerIdentifier} integration ${integration.id}`,

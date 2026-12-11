@@ -7,10 +7,9 @@
 -- AlterTable
 ALTER TABLE "Integration" ADD COLUMN IF NOT EXISTS "refreshNeededAt" TIMESTAMP(3);
 
--- Backfill: channels already waiting start their 7 days now rather than being
--- purged the moment the job first runs.
-UPDATE "Integration" SET "refreshNeededAt" = CURRENT_TIMESTAMP
-WHERE "refreshNeeded" = true AND "refreshNeededAt" IS NULL;
+-- No backfill. Channels already waiting have no refreshNeededAt; the purge
+-- job's first pass starts their 7 days and tells the Workspace, and never
+-- deletes a channel whose window has not started.
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "Integration_refreshNeededAt_idx" ON "Integration"("refreshNeededAt");
@@ -23,3 +22,7 @@ ALTER TABLE "Integration" ADD COLUMN IF NOT EXISTS "metadataRefreshedAt" TIMESTA
 -- daily pass refreshes them.
 UPDATE "Integration" SET "metadataRefreshedAt" = CURRENT_TIMESTAMP
 WHERE "providerIdentifier" = 'youtube' AND "metadataRefreshedAt" IS NULL;
+
+-- When the Workspace was warned that a YouTube channel's metadata has not been
+-- refreshed for 23 days (deleted at 30). Cleared by the next refresh.
+ALTER TABLE "Integration" ADD COLUMN IF NOT EXISTS "metadataWarnedAt" TIMESTAMP(3);

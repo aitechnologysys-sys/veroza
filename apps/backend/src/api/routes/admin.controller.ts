@@ -13,6 +13,7 @@ import { ErrorsService } from '@gitroom/nestjs-libraries/database/prisma/errors/
 import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.service';
 import dayjs from 'dayjs';
 import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
+import { YouTubeDataDeletionRequestDto } from '@gitroom/nestjs-libraries/dtos/integrations/youtube.data.deletion.request.dto';
 
 @ApiTags('Admin')
 @Controller('/admin')
@@ -33,30 +34,22 @@ export class AdminController {
    * Processes an emailed YouTube data deletion request.
    *
    * Without `confirm: true` this is a dry run that lists the channels that
-   * would be deleted. With it, every listed channel's YouTube data is deleted
-   * and the grant revoked at Google. Anything listed under `failed` has been
-   * disconnected and is finished by the daily purge.
+   * would be deleted. By email, only Workspaces where that person is an owner
+   * or admin are listed, each with the roles they hold there. With `confirm`,
+   * every listed channel's YouTube data is deleted and the grant revoked at
+   * Google. Anything listed under `failed` has been disconnected and is
+   * finished by the daily purge.
    */
   @Post('/youtube-data-deletion')
   async youtubeDataDeletion(
     @GetUserFromRequest() user: User,
-    @Body()
-    body: {
-      email?: string;
-      organizationId?: string;
-      integrationId?: string;
-      confirm?: boolean;
-    }
+    @Body() body: YouTubeDataDeletionRequestDto
   ) {
     this.assertSuperAdmin(user);
     const filter = {
-      email: typeof body?.email === 'string' ? body.email.trim() : undefined,
-      organizationId:
-        typeof body?.organizationId === 'string'
-          ? body.organizationId
-          : undefined,
-      integrationId:
-        typeof body?.integrationId === 'string' ? body.integrationId : undefined,
+      email: body.email || undefined,
+      organizationId: body.organizationId || undefined,
+      integrationId: body.integrationId || undefined,
     };
     if (!filter.email && !filter.organizationId && !filter.integrationId) {
       throw new HttpException(
@@ -66,7 +59,7 @@ export class AdminController {
     }
     return this._youtubeDataDeletionService.processDeletionRequest(
       filter,
-      body?.confirm === true
+      body.confirm === true
     );
   }
 

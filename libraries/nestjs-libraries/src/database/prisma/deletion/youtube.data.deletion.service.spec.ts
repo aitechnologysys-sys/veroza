@@ -1,6 +1,6 @@
 import {
   YouTubeDataDeletionService,
-  isRevokedGrant,
+  isGrantRejected,
 } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
 
 const NOW = new Date('2026-12-11T00:00:00Z');
@@ -67,6 +67,14 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     flagForReconnect: jest.fn(async () => true),
     deleteErrorsBefore: jest.fn(async () => ({ count: 3 })),
     findStaleMetadata: jest.fn(async () => [] as string[]),
+    findExpiredReconnects: jest.fn(async () => [] as string[]),
+    findMetadataWarnings: jest.fn(async () => [] as any[]),
+    markMetadataWarned: jest.fn(async () => true),
+    countConnected: jest.fn(async () => 100),
+    clearReconnectFlag: jest.fn(async () => true),
+    findFlaggedWithoutWindow: jest.fn(async () => [] as any[]),
+    startReconnectWindow: jest.fn(async () => true),
+    sharesGrantWithLiveChannel: jest.fn(async () => false),
     retire: jest.fn(async (id: string) => {
       calls.push(`retire:${id}`);
       const row = store.get(id)!;
@@ -113,18 +121,18 @@ const build = (repo: any, provider: any = makeProvider(), cache: any = makeCache
     cache
   );
 
-describe('isRevokedGrant', () => {
-  it('treats invalid_grant as a revoked grant', () => {
-    expect(isRevokedGrant(googleError('invalid_grant'))).toBe(true);
+describe('isGrantRejected', () => {
+  it('treats invalid_grant, revoked or expired alike, as rejected', () => {
+    expect(isGrantRejected(googleError('invalid_grant'))).toBe(true);
   });
 
-  it('does not treat invalid_rapt (Workspace re-auth) as revoked', () => {
-    expect(isRevokedGrant(googleError('invalid_grant', 'invalid_rapt'))).toBe(false);
+  it('treats invalid_rapt (Workspace re-auth) as rejected too', () => {
+    expect(isGrantRejected(googleError('invalid_grant', 'invalid_rapt'))).toBe(true);
   });
 
   it('ignores network and other errors', () => {
-    expect(isRevokedGrant(new Error('ECONNRESET'))).toBe(false);
-    expect(isRevokedGrant(undefined)).toBe(false);
+    expect(isGrantRejected(new Error('ECONNRESET'))).toBe(false);
+    expect(isGrantRejected(undefined)).toBe(false);
   });
 });
 
@@ -280,40 +288,21 @@ describe('YouTubeDataDeletionService.deleteYouTubeDataForOrganization', () => {
   });
 });
 
-describe('YouTubeDataDeletionService.handleRefreshFailure', () => {
-  it('deletes the data when Google reports invalid_grant', async () => {
-    const repo = makeRepo();
-
-    const handled = await build(repo).handleRefreshFailure(
-      'int-1',
-      googleError('invalid_grant')
-    );
-
-    expect(handled).toBe(true);
-    expect(repo.purgeIntegration).toHaveBeenCalled();
-  });
-
-  it('leaves invalid_rapt and transient errors to the reconnect flow', async () => {
-    const repo = makeRepo();
-    const service = build(repo);
-
-    expect(
-      await service.handleRefreshFailure('int-1', googleError('invalid_grant', 'invalid_rapt'))
-    ).toBe(false);
-    expect(await service.handleRefreshFailure('int-1', new Error('timeout'))).toBe(false);
-    expect(repo.purgeIntegration).not.toHaveBeenCalled();
-  });
-});
-
 describe('YouTubeDataDeletionService.runDailyPurge', () => {
-  it('purges pending rows and asks for those older than 7 days', async () => {
-    const repo = makeRepo([youtubeRow({ deletedAt: new Date('2026-12-01') })]);
+  it('purges pending rows, with pickers abandoned for a day, and expired reconnects after 7 days', async () => {
+    const repo = makeRepo([
+      youtubeRow({ deletedAt: new Date('2026-12-01') }),
+      youtubeRow({ id: 'int-2' }),
+    ]);
     repo.findPendingPurge.mockResolvedValue(['int-1']);
+    repo.findExpiredReconnects.mockResolvedValue(['int-2']);
 
     const result = await build(repo).runDailyPurge(NOW);
 
-    expect(repo.findPendingPurge).toHaveBeenCalledWith(new Date('2026-12-04T00:00:00Z'));
-    expect(result.purged).toBe(1);
+    expect(repo.findPendingPurge).toHaveBeenCalledWith(new Date('2026-12-10T00:00:00Z'));
+    expect(repo.findExpiredReconnects).toHaveBeenCalledWith(new Date('2026-12-04T00:00:00Z'));
+    expect(result.purged).toBe(2);
+    expect(result.expiredReconnects).toBe(1);
   });
 
   it('deletes stored API responses older than 30 days', async () => {
@@ -358,10 +347,10 @@ describe('YouTubeDataDeletionService.runDailyPurge', () => {
     expect(result.refreshed).toBe(1);
   });
 
-  it('deletes a channel whose grant was revoked from the Google side', async () => {
+  it('flags, and does not delete, a channel whose grant Google refuses (invalid_grant)', async () => {
     const repo = makeRepo();
     repo.findActive.mockResolvedValue([
-      { id: 'int-1', organizationId: 'org-1', internalId: 'UC123', refreshToken: 'refresh-token' },
+      { id: 'int-1', organizationId: 'org-1', internalId: 'UC123', refreshToken: 'refresh-token', refreshNeeded: false },
     ]);
     const provider = makeProvider({
       refreshToken: jest.fn(async () => {
@@ -371,8 +360,10 @@ describe('YouTubeDataDeletionService.runDailyPurge', () => {
 
     const result = await build(repo, provider).runDailyPurge(NOW);
 
-    expect(result.revokedAtGoogle).toBe(1);
-    expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2'], VIDEO_NOTICES);
+    expect(result.flagged).toBe(1);
+    expect(repo.flagForReconnect).toHaveBeenCalledWith('int-1');
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+    expect(provider.revokeToken).not.toHaveBeenCalled();
   });
 
   it('flags an invalid_rapt channel for reconnect instead of deleting it', async () => {
@@ -700,5 +691,258 @@ describe('YouTubeDataDeletionService — publish notifications', () => {
 
     expect(repo.getVideoRefs).not.toHaveBeenCalled();
     expect(repo.purgeIntegration).not.toHaveBeenCalled();
+  });
+});
+
+describe('YouTubeDataDeletionService — shared Google grant', () => {
+  it('does not revoke when another live channel holds the same grant, but still deletes this one', async () => {
+    const repo = makeRepo([youtubeRow({ rootInternalId: 'google-1' })]);
+    repo.sharesGrantWithLiveChannel.mockResolvedValue(true);
+    const provider = makeProvider();
+
+    const result = await build(repo, provider).deleteYouTubeData('int-1', 'disconnect');
+
+    expect(repo.sharesGrantWithLiveChannel).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'int-1', rootInternalId: 'google-1' })
+    );
+    expect(provider.revokeToken).not.toHaveBeenCalled();
+    expect(result).toEqual({ deleted: true, revoked: false, revokeSkipped: true });
+    expect(repo.purgeIntegration).toHaveBeenCalled();
+  });
+
+  it('revokes when no other live channel holds the grant', async () => {
+    const repo = makeRepo();
+    const provider = makeProvider();
+
+    const result = await build(repo, provider).deleteYouTubeData('int-1', 'disconnect');
+
+    expect(provider.revokeToken).toHaveBeenCalledWith('refresh-token');
+    expect(result).toEqual({ deleted: true, revoked: true });
+  });
+
+  it('does not ask about the grant when there is no token to revoke with', async () => {
+    const repo = makeRepo([youtubeRow({ token: '', refreshToken: null })]);
+
+    await build(repo).deleteYouTubeData('int-1', 'safety_net');
+
+    expect(repo.sharesGrantWithLiveChannel).not.toHaveBeenCalled();
+    expect(repo.purgeIntegration).toHaveBeenCalled();
+  });
+});
+
+describe('YouTubeDataDeletionService — Phase A daily purge', () => {
+  const notifier = () => ({ inAppNotification: jest.fn(async () => undefined) });
+  const buildN = (repo: any, provider: any, notifications: any) =>
+    new YouTubeDataDeletionService(
+      repo,
+      { getSocialIntegration: jest.fn(() => provider) } as any,
+      makeCache() as any,
+      notifications
+    );
+  const active = (over: Record<string, any> = {}) => ({
+    id: 'int-1',
+    organizationId: 'org-1',
+    internalId: 'UC123',
+    refreshToken: 'refresh-token',
+    refreshNeeded: false,
+    ...over,
+  });
+  const ORIGINAL_ENV = process.env.YOUTUBE_PURGE_ALLOW_MASS_DELETION;
+  afterEach(() => {
+    process.env.YOUTUBE_PURGE_ALLOW_MASS_DELETION = ORIGINAL_ENV;
+  });
+
+  it('notifies the Workspace when a channel is deleted because the reconnect window expired', async () => {
+    const repo = makeRepo();
+    repo.findExpiredReconnects.mockResolvedValue(['int-1']);
+    const notifications = notifier();
+
+    await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+
+    expect(repo.purgeIntegration).toHaveBeenCalled();
+    const [org, subject, message] = notifications.inAppNotification.mock.calls[0] as any[];
+    expect(org).toBe('org-1');
+    expect(subject).toMatch(/removed/);
+    expect(message).toMatch(/not reconnected within 7 days/);
+    expect(message).toMatch(/removed its scheduled posts/);
+    expect(message).toMatch(/Videos already on YouTube are not affected/);
+    expect(message).not.toContain('My Channel');
+  });
+
+  it('notifies the Workspace when a channel is deleted for stale metadata', async () => {
+    const repo = makeRepo();
+    repo.findStaleMetadata.mockResolvedValue(['int-1']);
+    const notifications = notifier();
+
+    await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+
+    const [, , message] = notifications.inAppNotification.mock.calls[0] as any[];
+    expect(message).toMatch(/for 30 days/);
+  });
+
+  it('sends no deletion notice for a deletion someone asked for', async () => {
+    const repo = makeRepo([youtubeRow({ deletedAt: daysBefore(1) })]);
+    repo.findPendingPurge.mockResolvedValue(['int-1']);
+    const notifications = notifier();
+
+    await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+
+    expect(repo.purgeIntegration).toHaveBeenCalled();
+    expect(notifications.inAppNotification).not.toHaveBeenCalled();
+  });
+
+  it('opens the circuit breaker instead of deleting more than 20% of connected channels', async () => {
+    const repo = makeRepo();
+    repo.countConnected.mockResolvedValue(20);
+    repo.findExpiredReconnects.mockResolvedValue(['a', 'b', 'c']);
+    repo.findStaleMetadata.mockResolvedValue(['d', 'e']);
+
+    const result = await build(repo).runDailyPurge(NOW);
+
+    expect(result.circuitOpen).toBe(true);
+    expect(repo.findIntegration).not.toHaveBeenCalled();
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+  });
+
+  it('allows up to 3 automatic deletions however few channels there are', async () => {
+    const repo = makeRepo([
+      youtubeRow({ id: 'a' }),
+      youtubeRow({ id: 'b' }),
+      youtubeRow({ id: 'c' }),
+    ]);
+    repo.countConnected.mockResolvedValue(3);
+    repo.findExpiredReconnects.mockResolvedValue(['a', 'b', 'c']);
+
+    const result = await build(repo).runDailyPurge(NOW);
+
+    expect(result.circuitOpen).toBe(false);
+    expect(result.purged).toBe(3);
+  });
+
+  it('lets an operator override the breaker with YOUTUBE_PURGE_ALLOW_MASS_DELETION', async () => {
+    process.env.YOUTUBE_PURGE_ALLOW_MASS_DELETION = 'true';
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const repo = makeRepo(ids.map((id) => youtubeRow({ id })));
+    repo.countConnected.mockResolvedValue(5);
+    repo.findExpiredReconnects.mockResolvedValue(ids);
+
+    const result = await build(repo).runDailyPurge(NOW);
+
+    expect(result.circuitOpen).toBe(false);
+    expect(result.purged).toBe(5);
+  });
+
+  it('counts a channel once when it is both expired and stale', async () => {
+    const repo = makeRepo();
+    repo.findExpiredReconnects.mockResolvedValue(['int-1']);
+    repo.findStaleMetadata.mockResolvedValue(['int-1']);
+
+    const result = await build(repo).runDailyPurge(NOW);
+
+    expect(result.staleMetadata).toBe(0);
+    expect(repo.findIntegration).toHaveBeenCalledTimes(1);
+  });
+
+  it('lifts the flag on a flagged channel whose grant and metadata work again', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([active({ refreshNeeded: true })]);
+
+    const result = await build(repo).runDailyPurge(NOW);
+
+    expect(repo.clearReconnectFlag).toHaveBeenCalledWith('int-1');
+    expect(result.flagsCleared).toBe(1);
+  });
+
+  it('keeps the flag when the grant works but the metadata cannot be fetched', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([active({ refreshNeeded: true })]);
+    const provider = makeProvider({
+      fetchPageInformation: jest.fn(async () => {
+        throw new Error('quotaExceeded');
+      }),
+    });
+
+    const result = await build(repo, provider).runDailyPurge(NOW);
+
+    expect(repo.clearReconnectFlag).not.toHaveBeenCalled();
+    expect(result.metadataFetchFailed).toBe(1);
+  });
+
+  it('leaves a flagged channel alone, without failing, when its grant is still refused', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([active({ refreshNeeded: true })]);
+    const provider = makeProvider({
+      refreshToken: jest.fn(async () => {
+        throw googleError('invalid_grant');
+      }),
+    });
+
+    const result = await build(repo, provider).runDailyPurge(NOW);
+
+    expect(result.failed).toBe(0);
+    expect(repo.flagForReconnect).not.toHaveBeenCalled();
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+  });
+
+  it('counts metadata fetch failures and does not mark the metadata refreshed', async () => {
+    const repo = makeRepo();
+    repo.findActive.mockResolvedValue([active()]);
+    const provider = makeProvider({
+      fetchPageInformation: jest.fn(async () => {
+        throw new Error('quotaExceeded');
+      }),
+    });
+
+    const result = await build(repo, provider).runDailyPurge(NOW);
+
+    expect(result.metadataFetchFailed).toBe(1);
+    expect(repo.updateFromProbe).toHaveBeenCalledWith(
+      'int-1',
+      expect.objectContaining({ name: undefined })
+    );
+  });
+
+  it('starts the reconnect window, with a notice, for channels flagged before it existed', async () => {
+    const repo = makeRepo();
+    repo.findFlaggedWithoutWindow.mockResolvedValue([{ id: 'int-1', organizationId: 'org-1' }]);
+    const notifications = notifier();
+
+    const result = await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+
+    expect(repo.startReconnectWindow).toHaveBeenCalledWith('int-1');
+    expect(result.windowsStarted).toBe(1);
+    const [, subject, message] = notifications.inAppNotification.mock.calls[0] as any[];
+    expect(subject).toMatch(/reconnected/);
+    expect(message).toMatch(/within 7 days/);
+  });
+
+  it('does not notify twice when the window was already started', async () => {
+    const repo = makeRepo();
+    repo.findFlaggedWithoutWindow.mockResolvedValue([{ id: 'int-1', organizationId: 'org-1' }]);
+    repo.startReconnectWindow.mockResolvedValue(false);
+    const notifications = notifier();
+
+    await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+
+    expect(notifications.inAppNotification).not.toHaveBeenCalled();
+  });
+
+  it('warns once at 23 days of stale metadata', async () => {
+    const repo = makeRepo();
+    repo.findMetadataWarnings.mockResolvedValue([{ id: 'int-1', organizationId: 'org-1' }]);
+    const notifications = notifier();
+
+    const result = await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+
+    expect(repo.findMetadataWarnings).toHaveBeenCalledWith(daysBefore(23));
+    expect(result.metadataWarned).toBe(1);
+    const [, , message] = notifications.inAppNotification.mock.calls[0] as any[];
+    expect(message).toMatch(/for 23 days/);
+    expect(message).toMatch(/within 7 days/);
+
+    repo.markMetadataWarned.mockResolvedValue(false);
+    notifications.inAppNotification.mockClear();
+    await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+    expect(notifications.inAppNotification).not.toHaveBeenCalled();
   });
 });

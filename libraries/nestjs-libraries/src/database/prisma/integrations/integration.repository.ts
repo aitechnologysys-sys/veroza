@@ -213,9 +213,15 @@ export class IntegrationRepository {
         where: {
           id,
         },
+        // The live row takes this login's tokens (below). Leaving them here
+        // too would let a later cleanup of this row revoke them, and with
+        // them the live channel's access.
         data: {
           internalId: `deleted_${params.internalId}_${makeId(10)}`,
           deletedAt: new Date(),
+          token: '',
+          refreshToken: null,
+          tokenExpiration: null,
         },
       });
     }

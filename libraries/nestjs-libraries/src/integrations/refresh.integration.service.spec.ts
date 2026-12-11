@@ -214,7 +214,7 @@ describe('default capability', () => {
   });
 });
 
-describe('RefreshIntegrationService — YouTube revoked grants', () => {
+describe('RefreshIntegrationService — YouTube refused grants', () => {
   const YT = {
     ...INTEGRATION,
     providerIdentifier: 'youtube',
@@ -227,26 +227,19 @@ describe('RefreshIntegrationService — YouTube revoked grants', () => {
     refreshToken,
   });
 
-  const build = (provider: any, handled: boolean | Error, stored: any = YT) => {
+  const build = (provider: any, _unused: unknown, stored: any = YT) => {
     const integrationService = {
       refreshNeeded: jest.fn(async () => true),
       getIntegrationById: jest.fn(async () => stored),
       informAboutRefreshError: jest.fn(async () => undefined),
       createOrUpdateIntegration: jest.fn(async () => ({ id: 'row-1' })),
     };
-    const youtube = {
-      handleRefreshFailure: jest.fn(async () => {
-        if (handled instanceof Error) throw handled;
-        return handled;
-      }),
-    };
     const service = new RefreshIntegrationService(
       { getSocialIntegration: () => provider } as any,
       integrationService as any,
-      {} as any,
-      youtube as any
+      {} as any
     );
-    return { service, integrationService, youtube };
+    return { service, integrationService };
   };
 
   const invalidGrant = () =>
@@ -254,44 +247,27 @@ describe('RefreshIntegrationService — YouTube revoked grants', () => {
       response: { data: { error: 'invalid_grant' } },
     });
 
-  it('deletes the data on invalid_grant and does not flag for reconnect', async () => {
-    const err = invalidGrant();
-    const { service, integrationService, youtube } = build(
-      youtubeProvider(jest.fn(async () => Promise.reject(err))),
-      true
-    );
-
-    await expect(service.refresh(YT)).resolves.toBe(false);
-
-    expect(youtube.handleRefreshFailure).toHaveBeenCalledWith('row-1', err);
-    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
-    expect(integrationService.informAboutRefreshError).toHaveBeenCalledWith(
-      'org-1',
-      YT,
-      expect.stringContaining('revoked')
-    );
-  });
-
-  it('flags for reconnect when the failure is not a revoked grant', async () => {
+  it('flags for reconnect on invalid_grant and deletes nothing: revoked and expired look the same', async () => {
     const { service, integrationService } = build(
-      youtubeProvider(jest.fn(async () => Promise.reject(new Error('ETIMEDOUT')))),
-      false
+      youtubeProvider(jest.fn(async () => Promise.reject(invalidGrant()))),
+      undefined
     );
 
     await expect(service.refresh(YT)).resolves.toBe(false);
 
     expect(integrationService.refreshNeeded).toHaveBeenCalledWith('org-1', 'row-1');
+    expect(integrationService.informAboutRefreshError).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to the reconnect flag when the deletion itself fails', async () => {
+  it('flags for reconnect on a transient failure too', async () => {
     const { service, integrationService } = build(
-      youtubeProvider(jest.fn(async () => Promise.reject(invalidGrant()))),
-      new Error('db down')
+      youtubeProvider(jest.fn(async () => Promise.reject(new Error('ETIMEDOUT')))),
+      undefined
     );
 
     await expect(service.refresh(YT)).resolves.toBe(false);
 
-    expect(integrationService.refreshNeeded).toHaveBeenCalled();
+    expect(integrationService.refreshNeeded).toHaveBeenCalledWith('org-1', 'row-1');
   });
 
   it('does not write tokens back onto a channel deleted mid-refresh', async () => {

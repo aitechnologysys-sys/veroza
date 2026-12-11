@@ -420,6 +420,9 @@ model Integration {
   // YouTube data must not be kept more than 30 days without a refresh; the
   // purge job deletes a channel whose metadata could not be refreshed in time.
   metadataRefreshedAt   DateTime?
+  // When the Workspace was warned that this channel's metadata has not been
+  // refreshed for 23 days. Cleared by the next successful refresh.
+  metadataWarnedAt      DateTime?
   postingTimes          String                 @default("[{\"time\":120}, {\"time\":400}, {\"time\":700}]")
   customInstanceDetails String?
   customerId            String?

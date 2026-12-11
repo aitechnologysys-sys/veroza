@@ -136,6 +136,7 @@ describe('IntegrationService.deleteChannel — YouTube, against a stateful row',
       }),
       getPostIds: jest.fn(async () => [] as string[]),
       getVideoRefs: jest.fn(async () => [] as string[]),
+      sharesGrantWithLiveChannel: jest.fn(async () => false),
       deleteChatMessagesMentioning: jest.fn(async () => 0),
       purgeIntegration: jest.fn(async () => {
         Object.assign(row, {

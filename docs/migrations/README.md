@@ -30,9 +30,10 @@ SELECT
   to_regclass('"OAuthSelfHostedAuthorization"') IS NOT NULL        AS f3,
   to_regclass('"Post_organizationId_publishDate_idx"') IS NOT NULL AS f4,
   to_regclass('"FoundingSeat"') IS NOT NULL                        AS f5,
-  EXISTS (SELECT 1 FROM information_schema.columns
+  (SELECT count(*) = 3 FROM information_schema.columns
           WHERE table_name = 'Integration'
-            AND column_name = 'refreshNeededAt')                   AS f6;
+            AND column_name IN ('refreshNeededAt', 'metadataRefreshedAt',
+                                'metadataWarnedAt'))               AS f6;
 SQL
 ```
 
@@ -110,7 +111,7 @@ pnpm dev
 | 3 | `2026-11-07-upstream-v2.25.1.sql` | Upstream v2.25.1 (channel rename, comment threads) |
 | 4 | `2026-11-07-upstream-main-5a131eb0.sql` | Upstream main (user timezone, 5 indexes) |
 | 5 | `2026-12-01-founding-seats.sql` | Founding offer: the `FoundingSeat` table (PR #39) |
-| 6 | `2026-12-11-integration-refresh-needed-at.sql` | `Integration.refreshNeededAt` and `metadataRefreshedAt`, used by the YouTube data purge job (`fix/youtube-data-deletion`). **Apply before deploying that branch** |
+| 6 | `2026-12-11-integration-refresh-needed-at.sql` | `Integration.refreshNeededAt`, `metadataRefreshedAt` and `metadataWarnedAt`, used by the YouTube data purge job (`fix/youtube-data-deletion`). **Apply before deploying that branch** |
 
 Files 2–4 come with the upstream sync (`chore/upstream-sync-2026-11-07`). If step 2
 shows `f1` as `f` on production today, apply file 1 now; don't wait for the sync.

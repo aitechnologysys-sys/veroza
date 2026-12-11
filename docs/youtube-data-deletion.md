@@ -1,9 +1,12 @@
 # YouTube data deletion
 
 YouTube API Services policy: all stored YouTube Authorized Data must be deleted as
-soon as possible and within 7 calendar days when a user disconnects or revokes the
-channel, submits a deletion request, or deletes their account. Stored API data must
-not be kept for more than 30 days without being refreshed. The privacy policy
+soon as possible and within 7 calendar days when a user disconnects the channel
+in Postaryx, submits a deletion request, or deletes their account (III.D.2.3.i),
+and within 30 calendar days when access is revoked from the user's Google Account
+(III.D.2.3.ii). An app must also periodically check its tokens and delete the data
+of users whose tokens cannot be refreshed. Stored API data must not be kept for
+more than 30 days without being refreshed (III.E.4.c). The privacy policy
 (postaryx.com/privacy, Section 8.7) promises this; the code below is what keeps the
 promise. Change either side only together with the other.
 
@@ -30,6 +33,18 @@ metadata could not be refreshed for 30 days is deleted.
 `libraries/nestjs-libraries/src/database/prisma/deletion/` does all of the above.
 It is idempotent, and throws if a store could not be cleared.
 
+**One Google grant, many channels.** Google keeps one grant per Google account
+and OAuth client, and revoking any token ends all of it. YouTube, Google Business
+Profile (`gmb`) and Google sign-in share one client (`YOUTUBE_CLIENT_ID`), and for
+YouTube and GMB rows `rootInternalId` is the Google account id. So before revoking,
+`sharesGrantWithLiveChannel` checks for another live YouTube or GMB row, in any
+Workspace, with the same `rootInternalId`, refresh token or access token. If there
+is one, Google is not called (`youtube_revoke_skipped_shared_grant`), only this
+channel's data is deleted, and the grant is revoked with the last channel. Picker
+rows (`inBetweenSteps`) do not count. When a channel already connected in the
+Workspace is picked again, `IntegrationRepository.updateIntegration` moves the
+fresh tokens to the live row and blanks them on the abandoned picker row.
+
 **Revoke first, and what happens when Google can't be reached.** The grant is
 revoked before anything is erased, because the refresh token is needed to revoke
 it. That is why the in-app disconnect only *retires* the row (`deletedAt`) before
@@ -46,16 +61,36 @@ and `youtube_revoke_gave_up` is logged, so deletion still finishes within 7 days
 | Disconnect in the app (also public API, enterprise API) | `IntegrationService.deleteChannel` | Immediately |
 | Account deletion (Settings → Delete account) | `UsersService.deleteAccount`, before `deleteIntegrationsForAccount` | Immediately |
 | Emailed deletion request | `POST /admin/youtube-data-deletion` (super admin; dry run unless `confirm: true`) | When an operator runs it |
-| Revoked in Google Account permissions | `RefreshIntegrationService` on `invalid_grant`, and the daily job's grant check | On the next refresh, or within a day |
+| Revoked in Google Account permissions, or the grant expired | `RefreshIntegrationService` and the daily job's grant check flag it for reconnect on `invalid_grant`; the daily job deletes it after the 7-day window | Flagged on the next refresh or within a day, deleted about 7–8 days later |
 | Anything that failed above | `youtubeDataPurgeWorkflow` (daily) | Within a day |
 
-When a YouTube channel is flagged for reconnect, the Workspace's members get an
-in-app notice and an email saying it must be reconnected within 7 days or its
-YouTube data is deleted (`YOUTUBE_RECONNECT_WARNING`; sent once, when the flag is set).
+**A refused grant is flagged, not deleted.** Google answers `invalid_grant` both
+for a grant the user revoked and for one that expired (OAuth app in Testing mode,
+the per-account token limit, a Workspace session policy, `invalid_rapt`), and the
+two cannot be told apart. So the channel is flagged for reconnect
+(`refreshNeeded`, `refreshNeededAt`) and the Workspace's members get an in-app
+notice and an email saying it must be reconnected within 7 days or its YouTube
+data is deleted and its scheduled posts removed (`YOUTUBE_RECONNECT_WARNING`;
+sent once, when the flag is set). The daily job deletes it after 7 days, well
+within the 30 days allowed for a revocation in the Google Account. If the daily
+grant check finds that a flagged channel's grant and metadata work again (a
+passing failure), it lifts the flag (`youtube_reconnect_flag_cleared`).
 
-The daily job (`runDailyPurge`) also deletes channels that have needed a reconnect
-for more than 7 days (`refreshNeededAt`, e.g. Workspace `invalid_rapt`), and
-`Errors` rows for YouTube older than 30 days, clears YouTube API error text on
+The daily job (`runDailyPurge`) also:
+
+- starts the 7-day window, with the notice, for channels flagged before
+  `refreshNeededAt` existed (`windowsStarted`); a channel is never deleted before
+  its window has started;
+- deletes channel pickers abandoned for a day (a Google login whose channel was
+  never picked);
+- warns the Workspace once when a channel's metadata has not been refreshed for
+  23 days (`metadataWarnedAt`, cleared by the next refresh), and deletes it at 30.
+  Failed metadata fetches are logged (`youtube_metadata_fetch_failed`) and counted
+  (`metadataFetchFailed`);
+- tells the Workspace, without naming the channel (a notice is kept, and the name
+  is YouTube data), whenever it deletes a channel nobody asked to delete: reconnect
+  expired, or metadata stale. Deletions someone asked for send no notice;
+- deletes `Errors` rows for YouTube older than 30 days, clears YouTube API error text on
 posts last updated more than 30 days ago, and deletes notifications quoting a
 YouTube video link (`youtube.com/watch`, `youtu.be/`, `youtube.com/shorts`) in
 Workspaces with no connected YouTube channel, or older than 30 days anywhere
@@ -72,6 +107,15 @@ Postaryx's control.
   `docker exec temporal-admin-tools temporal workflow describe --workflow-id youtube-data-purge-workflow`
 - Its result is logged as `youtube_daily_purge` (`revokePending` counts channels
   still waiting for Google); failures as `youtube_data_deletion_failed`.
+- `youtube_purge_circuit_open` means the job found more channels to delete
+  automatically (reconnect expired plus metadata stale) than
+  max(3, 20% of connected channels) and deleted none of them. That points at a
+  fault on our side, not at users: the OAuth app in Testing mode (refresh tokens
+  die after 7 days), a wrong `YOUTUBE_CLIENT_SECRET`, or a YouTube quota outage.
+  Fix the cause; the channels then refresh and lift their own flags. If the
+  deletions are genuine, set `YOUTUBE_PURGE_ALLOW_MASS_DELETION=true` on the
+  orchestrator for one pass and remove it afterwards. The breaker never holds
+  deletions someone asked for.
 - `youtube_revoke_gave_up` means a grant may still be live at Google although
   Postaryx holds no data or token for it any more. Look into why Google was
   unreachable for 5 days.

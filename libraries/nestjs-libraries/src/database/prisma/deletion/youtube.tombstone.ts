@@ -7,6 +7,15 @@
  */
 export const YOUTUBE_PROVIDER = 'youtube';
 
+/**
+ * Providers that sign in through the same Google OAuth client
+ * (YOUTUBE_CLIENT_ID). Google keeps one grant per Google account and client,
+ * and revoking any token ends that whole grant, so a YouTube revoke also cuts
+ * off every YouTube and Google Business Profile channel connected with the
+ * same Google account. For both, `rootInternalId` is that Google account id.
+ */
+export const GOOGLE_GRANT_PROVIDERS = [YOUTUBE_PROVIDER, 'gmb'];
+
 export const YOUTUBE_TOMBSTONE_NAME = 'Deleted channel';
 
 export const YOUTUBE_TOMBSTONE_PREFIX = 'deleted_';
@@ -17,7 +26,7 @@ export const YOUTUBE_TOMBSTONE_PREFIX = 'deleted_';
  * (YOUTUBE_RECONNECT_WINDOW_DAYS), so the Workspace is told up front.
  */
 export const YOUTUBE_RECONNECT_WARNING =
-  'Reconnect this YouTube channel within 7 days, or Postaryx will delete its stored YouTube data (channel details, video IDs, upload status and tokens) as required by YouTube API Services policy';
+  'Reconnect this YouTube channel within 7 days, or Postaryx will delete its stored YouTube data (channel details, video IDs, upload status and tokens) and remove its scheduled posts, as required by YouTube API Services policy. Videos already on YouTube are not affected';
 
 export const isYouTubeTombstone = (integration: {
   name: string;

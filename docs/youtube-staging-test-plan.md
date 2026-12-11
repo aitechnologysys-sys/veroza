@@ -85,7 +85,7 @@ purge_now() {   # STAGING ONLY: restarts the live purge workflow
 purge_now
 # The pass is finished when ActivityTaskCompleted appears (seconds to minutes):
 docker exec temporal-admin-tools temporal workflow show --workflow-id youtube-data-purge-workflow
-plogs | tail -3   # last line: {"event":"youtube_daily_purge","purged":…,"revokedAtGoogle":…,…}
+plogs | tail -3   # last line: {"event":"youtube_daily_purge","purged":…,"flagged":…,"circuitOpen":false,…}
 ```
 Check `workflow describe` afterwards: it must show `Running` (sleeping). If you ever leave it terminated, restarting `postaryx` registers it again.
 
@@ -220,13 +220,22 @@ The Integration row is deliberately kept as an anonymised tombstone (posts refer
 1. Reconnect the test channel. A disconnected channel stays a tombstone, so reconnecting creates a **new** row. Seed and snapshot again, and re-export `IID`/`ORG`/`CID` plus new `AT`/`RT`.
 2. At myaccount.google.com/permissions (test account) → Postaryx → **Remove access**.
 3. Run the step 5 curl calls from scenario 1 straight away. The refresh call must return `invalid_grant`. This confirms Google has revoked the grant before you run the purge.
-4. Run the verification SQL **before** the purge. It should still show the data, which proves the purge is what deletes it.
-   - Caveat: the regular token-refresh job may notice the revocation first and delete the data itself. In that case the backend or orchestrator log shows `"reason":"google_revoked"`. That's also a pass; skip to step 6.
-5. `purge_now`. Wait for `ActivityTaskCompleted`, then check `plogs | tail -2`:
-   - `{"event":"youtube_data_deleted","integrationId":"<IID>","reason":"google_revoked","revoked":true,...}`. Here `revoked:true` means Google answered 400, i.e. already revoked.
-   - `{"event":"youtube_daily_purge",...,"revokedAtGoogle":1,...}`
-6. Run the verification SQL. Everything must pass.
-7. No notice is expected on this path: the daily purge deletes without telling the workspace. Only when the regular token refresh notices the revocation first (the caveat in step 4) does the workspace get an in-app notice that the channel's data was deleted because access was revoked.
+4. Run the verification SQL **before** the purge. It should still show the data.
+   - The regular token-refresh job may notice the refused grant first. That's fine: it flags the channel the same way (`refreshNeeded`, `refreshNeededAt`) and sends the same notice. Then step 5 reports `flagged:0`; go on with step 6.
+5. `purge_now`. Wait for `ActivityTaskCompleted`, then check `plogs | tail -1`: `{"event":"youtube_daily_purge",...,"flagged":1,...,"purged":0,...}`.
+   - **Nothing is deleted yet.** Google gives the same `invalid_grant` for a revoked and an expired grant, so the channel gets a 7-day reconnect window.
+   - In the app: the channel shows as needing a reconnect, and the bell has "Your YouTube channel needs to be reconnected", saying the data is deleted and scheduled posts removed if it is not reconnected within 7 days.
+   - SQL: `SELECT "refreshNeeded", "refreshNeededAt" FROM "Integration" WHERE id = '$IID';` → `t`, about now.
+6. Simulate the 7 days passing (**staging/local only**; this rewrites a timestamp):
+   ```bash
+   q <<<"UPDATE \"Integration\" SET \"refreshNeededAt\" = now() - interval '8 days' WHERE id = '$IID';"
+   ```
+7. `purge_now`, then `plogs | tail -2`:
+   - `{"event":"youtube_data_deleted","integrationId":"<IID>","reason":"reconnect_expired","revoked":true,...}`. Here `revoked:true` means Google answered 400, i.e. already revoked.
+   - `{"event":"youtube_daily_purge",...,"expiredReconnects":1,"circuitOpen":false,...,"purged":1,...}`
+   - `"circuitOpen":true` instead means more than max(3, 20% of connected) channels were due at once, usually leftover flagged or stale rows from earlier runs. Clear those, or set `YOUTUBE_PURGE_ALLOW_MASS_DELETION=true` on the orchestrator for one pass.
+8. Run the verification SQL. Everything must pass.
+9. The bell now also has "A YouTube channel was removed from Postaryx": not reconnected within 7 days, data deleted, scheduled posts removed, videos on YouTube not affected. It does not name the channel.
 
 ## Scenario 3: account deletion
 

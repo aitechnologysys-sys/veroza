@@ -512,6 +512,17 @@ the ledger in §4 below.
 untagged layers only, so `postaryx-app:rollback-pre-sync` stays until you
 `docker rmi` it.
 
+**D6. Delete the pre-deploy dump** from C5 once the deploy is confirmed (D1–D3 pass
+and you will not roll back), and in any case within 5 days. It is a full copy of
+the database, and the privacy policy promises deleted YouTube data is gone within
+7 days, which a forgotten dump breaks.
+
+```bash
+ls -l ~/backups/postaryx-*.dump
+rm ~/backups/postaryx-YYYYMMDD-HHMM.dump          # the C5 dump of this deploy
+find ~/backups -name 'postaryx-*.dump' -mtime +4 -delete   # anything older left behind
+```
+
 ---
 
 ## 3. Rollback
@@ -581,6 +592,16 @@ POSTARYX_IMAGE=postaryx-app POSTARYX_IMAGE_TAG=rollback-pre-sync docker compose 
 
 Then mark files 2–4 as "not yet" again in the ledger.
 
+A restore brings back YouTube data deleted since the dump was taken. Run the
+YouTube purge straight away rather than waiting for its next daily pass: grants
+revoked at Google since the dump fail their check and are deleted again.
+
+```bash
+docker exec temporal-admin-tools temporal workflow terminate \
+  --workflow-id youtube-data-purge-workflow --reason "database restore"
+docker compose -p postaryx-prod restart postaryx    # boot starts a fresh run, which purges first
+```
+
 ---
 
 ## 4. Migration ledger
@@ -594,10 +615,16 @@ Production schema changes live in `docs/migrations/` as reviewed SQL (generated 
 | 2 | `2026-11-07-upstream-v2.24.0.sql` | 2026-11-07 | Upstream v2.24.0: `Clipping`/`ClippingClip` tables, 6 indexes, `Subscription.provider` (`NOT NULL DEFAULT 'stripe'`), `Media.status`/`processingError`, `deletedAt` on User/Organization, OAuth DCR columns, enum `Provider` + `APPLE`. The `mastra_*` statements were removed on 12 Nov 2026: Mastra manages those tables itself at startup | **No, but no data loss:** `OAuthApp.organizationId`/`clientSecret` become nullable, and the `OAuthApp → Organization` FK is re-created `ON DELETE SET NULL` | **Applied** 2026-11-12 |
 | 3 | `2026-11-07-upstream-v2.25.1.sql` | 2026-11-07 | Upstream v2.25.1: `Integration.customName`, `Post.batchId`, comment threading/anchoring columns, `OAuthSelfHostedAuthorization` table, 5 indexes | **No, but no data loss:** `Comments.userId` becomes nullable and its FK is re-created `ON DELETE SET NULL` (was RESTRICT) | **Applied** 2026-11-12 |
 | 4 | `2026-11-07-upstream-main-5a131eb0.sql` | 2026-11-07 | Upstream main at `5a131eb0`: `User.timezoneName` (nullable) + 5 indexes (2 on `Post`) | **Yes.** Index builds lock writes. Consider `CONCURRENTLY` for the 2 `Post` indexes (C7) | **Applied** 2026-11-12 |
+| 5 | `2026-12-01-founding-seats.sql` | 2026-12-01 | `FoundingSeat` table for the founding offer (PR #39) | **Yes** | **Applied** 2026-11-28 |
+| 6 | `2026-12-11-integration-refresh-needed-at.sql` | 2026-12-11 | `Integration.refreshNeededAt` + `metadataRefreshedAt` + `metadataWarnedAt` (nullable) and an index, for the YouTube data purge (`fix/youtube-data-deletion`). Apply before deploying that branch | **Yes** | Not yet |
+| 7 | `2026-12-11-post-release-refreshed-at.sql` | 2026-12-11 | `Post.releaseRefreshedAt` (nullable), backfilled for existing YouTube video IDs, for the YouTube data purge (`fix/youtube-data-deletion`). Apply before deploying that branch | **Yes** | Not yet |
 
-Dependencies: 3 needs 2, and 4 needs 2 and 3. File 1 is independent but goes first.
+Dependencies: 3 needs 2, and 4 needs 2 and 3. File 1 is independent but goes first;
+5, 6 and 7 are independent of each other and go after 4.
 Every database that runs this code (production, staging, any other install) needs
-all four, each applied once. The authoritative per-database ledger, with who and when,
+all seven, each applied once. C4 and C7 above were written for the Nov 2026 sync and
+cover files 1–4; for 5, 6 and 7 use the check query and apply command in
+[migrations/README.md](./migrations/README.md). The authoritative per-database ledger, with who and when,
 is in [migrations/README.md](./migrations/README.md#ledger). Update both after applying.
 
 ---

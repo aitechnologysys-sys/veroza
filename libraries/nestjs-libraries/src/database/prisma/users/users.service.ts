@@ -7,6 +7,7 @@ import { TimezoneDto } from '@gitroom/nestjs-libraries/dtos/users/timezone.dto';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
+import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
 
 @Injectable()
 export class UsersService {
@@ -14,7 +15,8 @@ export class UsersService {
     private _usersRepository: UsersRepository,
     private _organizationRepository: OrganizationRepository,
     private _integrationRepository: IntegrationRepository,
-    private _notificationService: NotificationService
+    private _notificationService: NotificationService,
+    private _youtubeDataDeletionService: YouTubeDataDeletionService
   ) {}
 
   private readonly _logger = new Logger(UsersService.name);
@@ -134,6 +136,12 @@ export class UsersService {
           }
         }
 
+        // Before deleteIntegrationsForAccount: YouTube must be revoked while
+        // a token still exists, and its rows must never be hashed. A failure
+        // does not block the account deletion; the organization is marked
+        // deleted below and the daily YouTube purge finishes the job.
+        await this.deleteYouTubeDataForOrganization(org.id);
+
         await this._integrationRepository.deleteIntegrationsForAccount(org.id);
         await this._organizationRepository.deleteOrganization(org.id);
       } else {
@@ -150,6 +158,34 @@ export class UsersService {
     );
 
     return { deletedOrgs };
+  }
+
+  private async deleteYouTubeDataForOrganization(orgId: string) {
+    try {
+      await this._youtubeDataDeletionService.deleteYouTubeDataForOrganization(
+        orgId,
+        'account_deletion'
+      );
+    } catch (err) {
+      this._logger.error(
+        `YouTube data deletion for organization ${orgId} deferred to the daily purge: ${
+          (err as Error)?.message
+        }`
+      );
+    }
+
+    // The assistant's history can quote channel names and pictures.
+    try {
+      await this._youtubeDataDeletionService.deleteChatHistoryForOrganization(
+        orgId
+      );
+    } catch (err) {
+      this._logger.error(
+        `Assistant chat history deletion for organization ${orgId} failed: ${
+          (err as Error)?.message
+        }`
+      );
+    }
   }
 
   activateUser(id: string) {

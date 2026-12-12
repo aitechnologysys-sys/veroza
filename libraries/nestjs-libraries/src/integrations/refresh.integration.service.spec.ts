@@ -15,6 +15,21 @@
  * visible route was delete-and-re-add, which randomises the old row's
  * internalId and detaches its post history.
  */
+// The service only needs these as DI tokens. Their real modules pull in the
+// storage layer, whose `file-type` dependency is ESM-only and cannot load
+// under this Jest config, which stopped the whole suite from running.
+jest.mock(
+  '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service',
+  () => ({ IntegrationService: class IntegrationService {} })
+);
+jest.mock(
+  '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service',
+  () => ({ YouTubeDataDeletionService: class YouTubeDataDeletionService {} })
+);
+jest.mock('@gitroom/nestjs-libraries/integrations/integration.manager', () => ({
+  IntegrationManager: class IntegrationManager {},
+}));
+
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 
 const INTEGRATION = {
@@ -196,5 +211,157 @@ describe('default capability', () => {
     await service.refresh(INTEGRATION);
 
     expect(provider.refreshToken).toHaveBeenCalled();
+  });
+});
+
+describe('RefreshIntegrationService — YouTube refused grants', () => {
+  const YT = {
+    ...INTEGRATION,
+    providerIdentifier: 'youtube',
+    internalId: 'UC123',
+  };
+
+  const youtubeProvider = (refreshToken: jest.Mock) => ({
+    identifier: 'youtube',
+    oneTimeToken: false,
+    refreshToken,
+  });
+
+  const build = (provider: any, _unused: unknown, stored: any = YT) => {
+    const integrationService = {
+      refreshNeeded: jest.fn(async () => true),
+      getIntegrationById: jest.fn(async () => stored),
+      informAboutRefreshError: jest.fn(async () => undefined),
+      createOrUpdateIntegration: jest.fn(async () => ({ id: 'row-1' })),
+    };
+    const service = new RefreshIntegrationService(
+      { getSocialIntegration: () => provider } as any,
+      integrationService as any,
+      {} as any
+    );
+    return { service, integrationService };
+  };
+
+  const invalidGrant = () =>
+    Object.assign(new Error('invalid_grant'), {
+      response: { data: { error: 'invalid_grant' } },
+    });
+
+  it('flags for reconnect on invalid_grant and deletes nothing: revoked and expired look the same', async () => {
+    const { service, integrationService } = build(
+      youtubeProvider(jest.fn(async () => Promise.reject(invalidGrant()))),
+      undefined
+    );
+
+    await expect(service.refresh(YT)).resolves.toBe(false);
+
+    expect(integrationService.refreshNeeded).toHaveBeenCalledWith('org-1', 'row-1');
+    expect(integrationService.informAboutRefreshError).toHaveBeenCalledTimes(1);
+  });
+
+  it('flags for reconnect on a transient failure too', async () => {
+    const { service, integrationService } = build(
+      youtubeProvider(jest.fn(async () => Promise.reject(new Error('ETIMEDOUT')))),
+      undefined
+    );
+
+    await expect(service.refresh(YT)).resolves.toBe(false);
+
+    expect(integrationService.refreshNeeded).toHaveBeenCalledWith('org-1', 'row-1');
+  });
+
+  it('does not write tokens back onto a channel deleted mid-refresh', async () => {
+    const refresh = jest.fn(async () => ({
+      accessToken: 'new',
+      refreshToken: 'r',
+      expiresIn: 3600,
+      id: '1',
+      name: 'n',
+      picture: '',
+      username: '',
+    }));
+    const { service, integrationService } = build(youtubeProvider(refresh), false, {
+      ...YT,
+      internalId: 'deleted_abc',
+      deletedAt: new Date(),
+    });
+
+    await expect(service.refresh(YT)).resolves.toBe(false);
+
+    expect(integrationService.createOrUpdateIntegration).not.toHaveBeenCalled();
+  });
+});
+
+describe('RefreshIntegrationService.setBetweenSteps — YouTube', () => {
+  const build = (flagged = true) => {
+    const integrationService = {
+      refreshNeeded: jest.fn(async () => flagged),
+      setBetweenRefreshSteps: jest.fn(async () => undefined),
+      informAboutRefreshError: jest.fn(async () => undefined),
+    };
+    const service = new RefreshIntegrationService(
+      {} as any,
+      integrationService as any,
+      {} as any
+    );
+    return { service, integrationService };
+  };
+
+  const picked = {
+    ...INTEGRATION,
+    providerIdentifier: 'youtube',
+    internalId: 'UCoP5h8Sb8eGq7MdRK7n6VmA',
+    rootInternalId: '100840906769332787019',
+  } as any;
+
+  it('flags a picked channel for reconnect instead of putting it back in the picker', async () => {
+    const { service, integrationService } = build();
+
+    await service.setBetweenSteps(picked, 'quotaExceeded');
+
+    expect(integrationService.setBetweenRefreshSteps).not.toHaveBeenCalled();
+    expect(integrationService.refreshNeeded).toHaveBeenCalledWith('org-1', picked.id);
+    expect(integrationService.informAboutRefreshError).toHaveBeenCalledWith(
+      'org-1',
+      picked,
+      'quotaExceeded'
+    );
+  });
+
+  it('does not notify again when the channel was already flagged', async () => {
+    const { service, integrationService } = build(false);
+
+    await service.setBetweenSteps(picked, 'quotaExceeded');
+
+    expect(integrationService.informAboutRefreshError).not.toHaveBeenCalled();
+  });
+
+  it('treats a legacy row with no rootInternalId as picked', async () => {
+    const { service, integrationService } = build();
+
+    await service.setBetweenSteps({ ...picked, rootInternalId: null }, '');
+
+    expect(integrationService.setBetweenRefreshSteps).not.toHaveBeenCalled();
+    expect(integrationService.refreshNeeded).toHaveBeenCalled();
+  });
+
+  it('keeps the picker state for a row on which no channel was picked yet', async () => {
+    const { service, integrationService } = build();
+    const neverPicked = { ...picked, internalId: picked.rootInternalId };
+
+    await service.setBetweenSteps(neverPicked, '');
+
+    expect(integrationService.setBetweenRefreshSteps).toHaveBeenCalledWith(neverPicked.id);
+    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+  });
+
+  it('leaves other providers on the picker path', async () => {
+    const { service, integrationService } = build();
+    const page = { ...picked, providerIdentifier: 'facebook' };
+
+    await service.setBetweenSteps(page, '');
+
+    expect(integrationService.setBetweenRefreshSteps).toHaveBeenCalledWith(page.id);
+    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
   });
 });

@@ -168,7 +168,13 @@ export class PostActivity {
       return false;
     }
 
-    return reanchorInterval(post);
+    // The workflow keeps this result in its Temporal history while it sleeps
+    // until the publish date, so return only what it reads before the sleep.
+    // getPostById includes the whole channel row (tokens, and for YouTube the
+    // channel's name and picture, which must not outlive a deletion or go
+    // 30 days unrefreshed). The channel is read fresh after the sleep.
+    const { id, state, publishDate } = reanchorInterval(post);
+    return { id, state, publishDate };
   }
 
   @ActivityMethod()

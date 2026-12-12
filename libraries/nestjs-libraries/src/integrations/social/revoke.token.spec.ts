@@ -101,15 +101,21 @@ describe.each([
       }
     );
 
-    it('does not read the response body at all', async () => {
+    it('keeps nothing from the body but an error code, and never the raw text', async () => {
+      // The Google provider reads `error` from the JSON body (the deletion
+      // service needs `invalid_token` / `invalid_grant`); nothing else of the
+      // body, which echoes the token, may end up on the error.
       const body = notOk(400);
       const textSpy = jest.fn(async () => `token=${TOKEN}`);
       mockFetch({ ...body, text: textSpy } as Partial<Response>);
 
-      await provider.revokeToken(TOKEN).catch(() => undefined);
+      const error = await provider.revokeToken(TOKEN).catch((e: Error) => e);
 
-      // Never reading it is the strongest guarantee it cannot be logged.
       expect(textSpy).not.toHaveBeenCalled();
+      expect(Object.keys(error).every((key) => ['status', 'code'].includes(key))).toBe(true);
+      for (const value of Object.values(error)) {
+        expect(String(value)).not.toContain(TOKEN);
+      }
     });
   });
 });

@@ -883,5 +883,7 @@
   "media_settings_section_tooltip": "Thumbnails apply to videos in the main post and are sent to every channel that supports them. YouTube may ignore them on videos it treats as Shorts (vertical, up to 3 minutes) without failing the publish, and requires a phone-verified channel for custom thumbnails. If YouTube rejects the thumbnail the video is still published, and Postaryx cannot check eligibility in advance.",
   "youtube_thumbnail_overrides_media": "This post has a YouTube-specific thumbnail, which overrides the thumbnail set in the media settings.",
   "join_10000_entrepreneurs_who_use_postaryx": "Join 10,000+ Entrepreneurs Who Use Postaryx",
-  "please_close_this_dialog_and_reconnect_the_existing_channel": "Please close this dialog and use Reconnect on the existing channel. Deleting it and adding a new one would detach your post history."
+  "please_close_this_dialog_and_reconnect_the_existing_channel": "Please close this dialog and use Reconnect on the existing channel. Deleting it and adding a new one would detach your post history.",
+  "delete_youtube_channel_notice": "Postaryx will delete the YouTube data it stores for this channel (channel details, video IDs, upload status and access tokens) and remove its scheduled posts. This does not change anything on YouTube: your videos stay on your channel. To delete a video from YouTube, use YouTube Studio.",
+  "delete_account_platform_notice": "This deletes the data Postaryx stores, including the YouTube data of your connected channels. It does not delete anything on YouTube or other platforms: videos and posts already published stay there. To delete a YouTube video, use YouTube Studio."
 }

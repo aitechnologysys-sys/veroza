@@ -8,6 +8,10 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { TemporalService } from 'nestjs-temporal-core';
 import { timer } from '@gitroom/helpers/utils/timer';
+import {
+  isNeverPickedYouTubeRow,
+  YOUTUBE_PROVIDER,
+} from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
 @Injectable()
 export class RefreshIntegrationService {
@@ -28,6 +32,23 @@ export class RefreshIntegrationService {
       return false as const;
     }
 
+    // YouTube: a channel deleted while the refresh was in flight must not be
+    // written back. The upsert below matches on internalId, which a deletion
+    // replaces, so it would otherwise recreate the row with the old channel.
+    if (integration.providerIdentifier === 'youtube') {
+      const current = await this._integrationService.getIntegrationById(
+        integration.organizationId,
+        integration.id
+      );
+      if (
+        !current ||
+        current.deletedAt ||
+        current.internalId !== integration.internalId
+      ) {
+        return false as const;
+      }
+    }
+
     await this._integrationService.createOrUpdateIntegration(
       undefined,
       !!socialProvider.oneTimeToken,
@@ -46,6 +67,29 @@ export class RefreshIntegrationService {
   }
 
   public async setBetweenSteps(integration: Integration, cause = '') {
+    // YouTube: a picked channel must never go back to the picker state. The
+    // daily purge treats a picker row a day old as abandoned and deletes it,
+    // so a passing failure here (a quota error in reConnect's channels.list)
+    // would delete a working channel. Flag it for reconnect instead: the
+    // 7-day window, its notice and the purge's circuit breaker apply.
+    if (
+      integration.providerIdentifier === YOUTUBE_PROVIDER &&
+      !isNeverPickedYouTubeRow(integration)
+    ) {
+      const flagged = await this._integrationService.refreshNeeded(
+        integration.organizationId,
+        integration.id
+      );
+      if (flagged) {
+        await this._integrationService.informAboutRefreshError(
+          integration.organizationId,
+          integration,
+          cause
+        );
+      }
+      return;
+    }
+
     await this._integrationService.setBetweenRefreshSteps(integration.id);
     await this._integrationService.informAboutRefreshError(
       integration.organizationId,
@@ -140,6 +184,12 @@ export class RefreshIntegrationService {
           await timer(1000 * (attempt + 1));
         }
       }
+
+      // YouTube: a refused grant (invalid_grant) is flagged below like any
+      // other failure. Google gives the same answer for a revoked grant and an
+      // expired one, so the channel is not deleted here: the daily YouTube
+      // purge deletes it if it is not reconnected within 7 days, and the
+      // notice below tells the Workspace so (YOUTUBE_RECONNECT_WARNING).
 
       console.error(
         `Could not refresh ${integration.providerIdentifier} integration ${integration.id}`,

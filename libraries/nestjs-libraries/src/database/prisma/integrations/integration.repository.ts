@@ -7,6 +7,11 @@ import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { IntegrationTimeDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.time.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { PlugDto } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
+import {
+  YOUTUBE_PROVIDER,
+  isYouTubeTombstone,
+  tombstoneIdentity,
+} from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
 @Injectable()
 export class IntegrationRepository {
@@ -164,7 +169,18 @@ export class IntegrationRepository {
   }
 
   async updateIntegration(id: string, params: Partial<Integration>) {
+    // YouTube keeps Google's image URL rather than a copy in our storage (see
+    // IntegrationService.createOrUpdateIntegration).
+    const keepRemotePicture =
+      (
+        await this._integration.model.integration.findUnique({
+          where: { id },
+          select: { providerIdentifier: true },
+        })
+      )?.providerIdentifier === 'youtube';
+
     if (
+      !keepRemotePicture &&
       params.picture &&
       (params.picture.indexOf(process.env.CLOUDFLARE_BUCKET_URL!) === -1 ||
         params.picture.indexOf(process.env.FRONTEND_URL!) === -1)
@@ -209,9 +225,15 @@ export class IntegrationRepository {
         where: {
           id,
         },
+        // The live row takes this login's tokens (below). Leaving them here
+        // too would let a later cleanup of this row revoke them, and with
+        // them the live channel's access.
         data: {
           internalId: `deleted_${params.internalId}_${makeId(10)}`,
           deletedAt: new Date(),
+          token: '',
+          refreshToken: null,
+          tokenExpiration: null,
         },
       });
     }
@@ -232,11 +254,25 @@ export class IntegrationRepository {
         disabled: false,
         deletedAt: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
       },
     });
   }
 
-  disconnectChannel(org: string, id: string) {
+  async disconnectChannel(org: string, id: string) {
+    // Start the reconnect clock only once, so a channel that keeps failing
+    // does not push its own purge date back on every attempt.
+    await this._integration.model.integration.updateMany({
+      where: {
+        id,
+        organizationId: org,
+        refreshNeededAt: null,
+      },
+      data: {
+        refreshNeededAt: new Date(),
+      },
+    });
+
     return this._integration.model.integration.update({
       where: {
         id,
@@ -396,6 +432,7 @@ export class IntegrationRepository {
         organizationId: org,
         deletedAt: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
       },
     });
 
@@ -421,6 +458,7 @@ export class IntegrationRepository {
           token,
           refreshToken,
           refreshNeeded: false,
+          refreshNeededAt: null,
           ...(expiresIn
             ? { tokenExpiration: new Date(Date.now() + expiresIn * 1000) }
             : {}),
@@ -465,6 +503,7 @@ export class IntegrationRepository {
       },
       data: {
         refreshNeeded: true,
+        refreshNeededAt: new Date(),
       },
     });
 
@@ -836,6 +875,7 @@ export class IntegrationRepository {
         refreshToken: null,
         tokenExpiration: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
         inBetweenSteps: false,
       },
     });
@@ -863,6 +903,7 @@ export class IntegrationRepository {
         refreshToken: null,
         tokenExpiration: null,
         refreshNeeded: false,
+        refreshNeededAt: null,
         inBetweenSteps: false,
       },
     });
@@ -892,6 +933,20 @@ export class IntegrationRepository {
     // by checkPreviousConnections when the same channel is connected again
     // from a new account.
     for (const integration of integrations) {
+      // YouTube rows are never hashed: a hash of a channel ID or title is
+      // still YouTube-derived data. YouTubeDataDeletionService tombstones them
+      // before this runs; one it could not reach only gets deletedAt here, so
+      // the daily purge picks it up. A tombstone is left exactly as it is.
+      if (integration.providerIdentifier === YOUTUBE_PROVIDER) {
+        if (!integration.deletedAt && !isYouTubeTombstone(integration)) {
+          await this._integration.model.integration.update({
+            where: { id: integration.id },
+            data: { deletedAt: new Date() },
+          });
+        }
+        continue;
+      }
+
       await this._integration.model.integration.update({
         where: {
           id: integration.id,
@@ -1149,23 +1204,12 @@ export class IntegrationRepository {
 
     await this._integration.model.integration.update({
       where: { id },
+      // Credentials, Meta identifiers and cached profile data, with the same
+      // placeholders as a YouTube tombstone (one update, so a failure cannot
+      // leave the credentials live).
       data: {
-        // Credentials first, so a later failure cannot leave them live.
-        token: '',
-        refreshToken: null,
-        tokenExpiration: null,
-        refreshNeeded: false,
-        inBetweenSteps: false,
-        disabled: true,
+        ...tombstoneIdentity(),
         deletedAt: new Date(),
-        // Cached Meta profile data.
-        picture: null,
-        profile: null,
-        name: 'Deleted channel',
-        // Keep the row unique while dropping the Meta identifiers, mirroring
-        // the tombstone shape updateIntegration already uses.
-        internalId: `deleted_${makeId(10)}`,
-        rootInternalId: null,
       },
     });
   }

@@ -30,6 +30,8 @@ import utc from 'dayjs/plugin/utc';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { TemporalService } from 'nestjs-temporal-core';
+import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
+import { YOUTUBE_RECONNECT_WARNING } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
 dayjs.extend(utc);
 
@@ -43,7 +45,8 @@ export class IntegrationService {
     private _notificationService: NotificationService,
     @Inject(forwardRef(() => RefreshIntegrationService))
     private _refreshIntegrationService: RefreshIntegrationService,
-    private _temporalService: TemporalService
+    private _temporalService: TemporalService,
+    private _youtubeDataDeletionService: YouTubeDataDeletionService
   ) {}
 
   async changeActiveCron(orgId: string) {
@@ -115,8 +118,11 @@ export class IntegrationService {
     timezone?: number,
     customInstanceDetails?: string
   ) {
+    // YouTube: the channel image stays on Google's servers (the daily YouTube
+    // purge refreshes the URL). A copy in our storage would be YouTube data
+    // to track and delete, and every refresh used to make another one.
     const uploadedPicture = picture
-      ? picture?.indexOf('imagedelivery.net') > -1
+      ? picture?.indexOf('imagedelivery.net') > -1 || provider === 'youtube'
         ? picture
         : await this.storage.uploadSimple(picture).catch((err) => {
             console.log('Failed to upload profile picture:', picture, err);
@@ -323,7 +329,11 @@ export class IntegrationService {
     await this._notificationService.inAppNotification(
       orgId,
       `Could not refresh your ${integration.providerIdentifier} channel`,
-      `Could not refresh your ${integration.providerIdentifier} channel ${err}. Please go back to the system and connect it again ${process.env.FRONTEND_URL}/launches`,
+      `Could not refresh your ${integration.providerIdentifier} channel ${err}. Please go back to the system and connect it again ${process.env.FRONTEND_URL}/launches${
+        integration.providerIdentifier === 'youtube'
+          ? `. ${YOUTUBE_RECONNECT_WARNING}`
+          : ''
+      }`,
       true,
       false,
       'info'
@@ -416,6 +426,32 @@ export class IntegrationService {
       id
     );
 
+    // YouTube: revoke with the refresh token and delete every stored YouTube
+    // value, not just the credentials (YouTube API Services policy).
+    if (integration?.providerIdentifier === 'youtube') {
+      // Retire the row first (deletedAt only), so that if the deletion below
+      // fails the daily purge still finds it and finishes the job. Not
+      // IntegrationRepository.deleteChannel: that erases the tokens, and the
+      // deletion service needs the refresh token to revoke the grant.
+      // getIntegrationById above already checked the row belongs to `org`.
+      await this._youtubeDataDeletionService.retire(id);
+      try {
+        await this._youtubeDataDeletionService.deleteYouTubeData(
+          id,
+          'disconnect'
+        );
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            event: 'youtube_disconnect_deletion_deferred',
+            integrationId: id,
+            message: (err as Error)?.message,
+          })
+        );
+      }
+      return { id };
+    }
+
     if (integration) {
       await this.revokeUpstreamAuthorization(integration);
     }
@@ -491,6 +527,14 @@ export class IntegrationService {
       inBetweenSteps: false,
       token: getIntegrationInformation.access_token,
       profile: getIntegrationInformation.username,
+      // YouTube: the name and picture were just fetched from YouTube, on a
+      // first connect and on a reconnect alike (both go through the picker),
+      // so the channel's details count as refreshed, and a day-17 warning is
+      // answered. The token refresh path re-saves stored details and must
+      // not do this.
+      ...(getIntegration.providerIdentifier === 'youtube'
+        ? { metadataRefreshedAt: new Date(), metadataWarnedAt: null }
+        : {}),
     });
 
     return { success: true };

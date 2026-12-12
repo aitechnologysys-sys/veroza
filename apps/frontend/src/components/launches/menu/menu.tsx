@@ -172,9 +172,22 @@ export const Menu: FC<{
     onChange(false);
   }, [t]);
   const deleteChannel = useCallback(async () => {
+    const isYouTube =
+      integrations.find((integration) => integration.id === id)?.identifier ===
+      'youtube';
+    const question = t(
+      'are_you_sure_delete_channel',
+      'Are you sure you want to delete this channel?'
+    );
+    // YouTube API Services policy: say what deleting here does and does not
+    // delete.
+    const youtubeNotice = t(
+      'delete_youtube_channel_notice',
+      'Postaryx will delete the YouTube data it stores for this channel (channel details, video IDs, upload status and access tokens) and remove its scheduled posts. This does not change anything on YouTube: your videos stay on your channel. To delete a video from YouTube, use YouTube Studio.'
+    );
     if (
       !(await deleteDialog(
-        t('are_you_sure_delete_channel', 'Are you sure you want to delete this channel?'),
+        isYouTube ? `${youtubeNotice} ${question}` : question,
         t('delete_channel_title', 'Delete Channel')
       ))
     ) {
@@ -216,7 +229,7 @@ export const Menu: FC<{
     toast.show(t('channel_deleted', 'Channel Deleted'), 'success');
     setShow(false);
     onChange(true);
-  }, [t, extensionId, id]);
+  }, [t, extensionId, id, integrations]);
 
   const enableChannel = useCallback(async () => {
     await fetch('/integrations/enable', {

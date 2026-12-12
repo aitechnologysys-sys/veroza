@@ -15,6 +15,9 @@ import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integ
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { MediaRepository } from '@gitroom/nestjs-libraries/database/prisma/media/media.repository';
 import { DeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/deletion.service';
+import { YouTubeDataRepository } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.repository';
+import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
+import { YouTubePostWorkflows } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.post.workflows';
 import { NotificationsRepository } from '@gitroom/nestjs-libraries/database/prisma/notifications/notifications.repository';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
@@ -55,6 +58,7 @@ import { MetaDeletionRepository } from '@gitroom/nestjs-libraries/database/prism
 import { MetaDeletionService } from '@gitroom/nestjs-libraries/database/prisma/meta/meta.deletion.service';
 import { MetaSignedRequestService } from '@gitroom/nestjs-libraries/services/meta.signed.request.service';
 import { MetaComplianceAlertService } from '@gitroom/nestjs-libraries/services/meta.compliance.alert.service';
+import { YouTubeRevokeQueue } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.revoke.queue';
 import { AnalyticsCacheService } from '@gitroom/nestjs-libraries/redis/analytics.cache.service';
 import { BillingEventsService } from '@gitroom/nestjs-libraries/database/prisma/billing-events/billing.events.service';
 import { AdminStatsRepository } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.repository';
@@ -99,6 +103,10 @@ import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/foundin
     MediaService,
     MediaRepository,
     DeletionService,
+    YouTubeDataRepository,
+    YouTubeDataDeletionService,
+    YouTubePostWorkflows,
+    YouTubeRevokeQueue,
     AgenciesService,
     AgenciesRepository,
     IntegrationManager,

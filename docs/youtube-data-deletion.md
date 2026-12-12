@@ -167,6 +167,68 @@ Postaryx's control.
   Postaryx holds no data or token for it any more. Look into why Google was
   unreachable for 5 days.
 
+## Environments other than production (`YOUTUBE_GOOGLE_CALLS`)
+
+Google's revoke endpoint needs only the token, not the OAuth client. So any
+environment that holds production tokens, such as staging or a laptop restored
+from a production dump, would end real users' Google grants when its YouTube data
+job runs (it runs at every orchestrator start), whatever `YOUTUBE_CLIENT_ID` it
+is configured with, and its notice emails would reach real users.
+
+Set **`YOUTUBE_GOOGLE_CALLS=false`** on every environment that is not production
+(the orchestrator and the backend). Then the YouTube data job:
+
+- makes no Google call: no revoke (`youtube_revoke_skipped_google_calls_disabled`),
+  no retry of queued revokes, no grant or video check;
+- runs no automatic deletion and no day-17 warning (they depend on the grant
+  check); deletions someone asked for and the database clean-ups still run;
+- sends its notices in the app only, never by email;
+- logs `youtube_google_calls_disabled` on each pass, so the setting shows in the
+  logs at every start.
+
+Unset or any other value means on. Production must leave it unset.
+
+This does not stop the rest of Postaryx from using production tokens (posting,
+token refresh, analytics, every provider). The real protection is never to load
+production tokens anywhere else: scrub them first (below).
+
+**Check a non-production database for production tokens (read-only).** Run on
+the staging host, then the same query on production, and compare. Only hashes
+of channel IDs leave the database, never tokens:
+
+```bash
+# PG_CONTAINER: the Postgres container on that host (docker ps)
+docker exec -i "$PG_CONTAINER" sh -c 'psql -X -A -t -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL' | sort > /tmp/channels-$(hostname).txt
+BEGIN READ ONLY;
+SELECT "providerIdentifier" || '|' || md5("internalId")
+  FROM "Integration"
+ WHERE "deletedAt" IS NULL AND (coalesce(token, '') <> '' OR "refreshToken" IS NOT NULL);
+ROLLBACK;
+SQL
+wc -l /tmp/channels-$(hostname).txt
+```
+
+Copy both files to one machine and count the channels holding a token in both:
+`comm -12 channels-staging.txt channels-prod.txt | cut -d'|' -f1 | sort | uniq -c`.
+Anything beyond your own test channels (connected on both on purpose) means the
+staging database came from production. Delete the two files afterwards.
+
+**Scrub production tokens and emails from a copy (staging, local).** Take a
+dump of that database first. This empties every channel token of every
+provider, disables the channels, and rewrites every email except your test
+accounts, so nothing can reach real accounts or people:
+
+```sql
+BEGIN;
+UPDATE "Integration" SET token = '', "refreshToken" = NULL, disabled = true;
+UPDATE "User" SET email = 'scrubbed-' || id || '@example.invalid'
+ WHERE email NOT IN ('you@your-domain.example');   -- keep your test logins
+COMMIT;
+```
+
+Then reconnect the test channels you need. Run it before the copy's backend or
+orchestrator starts for the first time.
+
 ## Runbook: emailed deletion request
 
 Target: **done within 1 business day** of the email reaching support@postaryx.com.

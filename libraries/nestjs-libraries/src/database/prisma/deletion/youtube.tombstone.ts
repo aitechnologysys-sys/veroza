@@ -36,6 +36,17 @@ export const isYouTubeTombstone = (integration: {
   integration.internalId.startsWith(YOUTUBE_TOMBSTONE_PREFIX);
 
 /**
+ * False only when YOUTUBE_GOOGLE_CALLS is "false": an environment that is
+ * not production (staging, local) and may hold a copy of production data.
+ * Google's revoke endpoint needs only the token, not the client, so such an
+ * environment would end real users' grants; its notice emails would reach
+ * real users. With it off, the YouTube data job makes no Google call (no
+ * revoke, no grant check) and sends notices in the app only. Default on.
+ */
+export const youTubeGoogleCallsEnabled = () =>
+  (process.env.YOUTUBE_GOOGLE_CALLS || '').trim().toLowerCase() !== 'false';
+
+/**
  * A YouTube row whose channel was never picked: the sign-in step stores the
  * Google account ID as both internalId and rootInternalId, and picking a
  * channel replaces internalId with the channel ID. Anything else (including

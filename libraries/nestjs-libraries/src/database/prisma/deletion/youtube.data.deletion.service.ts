@@ -11,6 +11,7 @@ import {
   YOUTUBE_RECONNECT_WARNING,
   isOwnUpload,
   isYouTubeTombstone,
+  youTubeGoogleCallsEnabled,
 } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -522,8 +523,21 @@ export class YouTubeDataDeletionService {
       }
     };
 
+    // YOUTUBE_GOOGLE_CALLS=false (staging, local): no Google call, no
+    // email. Deletions someone asked for and the database clean-ups still
+    // run; the automatic ones, which depend on checking grants with Google,
+    // do not.
+    const googleCalls = youTubeGoogleCallsEnabled();
+    if (!googleCalls) {
+      this._logger.warn(
+        JSON.stringify({ event: 'youtube_google_calls_disabled' })
+      );
+    }
+
     // 0. Revokes Google could not accept earlier.
-    await this.retryQueuedRevokes(result);
+    if (googleCalls) {
+      await this.retryQueuedRevokes(result);
+    }
 
     // 1. Deletions someone asked for; abandoned pickers.
     await deleteAll(
@@ -562,7 +576,9 @@ export class YouTubeDataDeletionService {
 
     // 3. Grants and metadata.
     const provider = this.provider();
-    for (const integration of await this._repository.findActive()) {
+    for (const integration of googleCalls
+      ? await this._repository.findActive()
+      : []) {
       try {
         const outcome = await this.probe(provider, integration, result);
         if (outcome === 'refreshed') result.refreshed += 1;
@@ -580,13 +596,17 @@ export class YouTubeDataDeletionService {
 
     // 4. Automatic deletions. The circuit breaker can hold expired
     // reconnects until their deadline; stale details are never held.
-    const expired = await this._repository.findExpiredReconnects(
-      daysAgo(YOUTUBE_RECONNECT_WINDOW_DAYS)
-    );
+    const expired = googleCalls
+      ? await this._repository.findExpiredReconnects(
+          daysAgo(YOUTUBE_RECONNECT_WINDOW_DAYS)
+        )
+      : [];
     const stale = (
-      await this._repository.findStaleMetadata(
-        daysAgo(YOUTUBE_DATA_MAX_AGE_DAYS)
-      )
+      googleCalls
+        ? await this._repository.findStaleMetadata(
+            daysAgo(YOUTUBE_DATA_MAX_AGE_DAYS)
+          )
+        : []
     ).filter((id) => !expired.includes(id));
     result.expiredReconnects = expired.length;
     result.staleMetadata = stale.length;
@@ -634,9 +654,11 @@ export class YouTubeDataDeletionService {
     // points at a fault on our side, 7 days before those channels are
     // deleted: alert an operator.
     const warnedWorkspaces = new Set<string>();
-    for (const row of await this._repository.findMetadataWarnings(
-      daysAgo(YOUTUBE_METADATA_WARNING_DAYS)
-    )) {
+    for (const row of googleCalls
+      ? await this._repository.findMetadataWarnings(
+          daysAgo(YOUTUBE_METADATA_WARNING_DAYS)
+        )
+      : []) {
       try {
         if (await this._repository.markMetadataWarned(row.id)) {
           result.metadataWarned += 1;
@@ -843,7 +865,9 @@ export class YouTubeDataDeletionService {
         integration.organizationId,
         subject,
         message,
-        true,
+        // No email where YOUTUBE_GOOGLE_CALLS is off: the Workspace's
+        // members may be real users in a copy of production data.
+        youTubeGoogleCallsEnabled(),
         false,
         'info'
       );
@@ -886,6 +910,17 @@ export class YouTubeDataDeletionService {
     const token = usableToken(integration);
 
     if (!this.provider()?.revokeToken || !token) {
+      return 'no_token';
+    }
+
+    if (!youTubeGoogleCallsEnabled()) {
+      this._logger.warn(
+        JSON.stringify({
+          event: 'youtube_revoke_skipped_google_calls_disabled',
+          integrationId: integration.id,
+          reason,
+        })
+      );
       return 'no_token';
     }
 

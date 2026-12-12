@@ -1336,3 +1336,80 @@ describe('YouTubeDataDeletionService — one age limit for every kind of YouTube
     expect(repo.deleteYouTubeNotifications).toHaveBeenCalledWith(cutoff);
   });
 });
+
+describe('YOUTUBE_GOOGLE_CALLS=false (staging, local)', () => {
+  const ORIGINAL = process.env.YOUTUBE_GOOGLE_CALLS;
+  beforeEach(() => {
+    process.env.YOUTUBE_GOOGLE_CALLS = 'false';
+  });
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.YOUTUBE_GOOGLE_CALLS;
+    else process.env.YOUTUBE_GOOGLE_CALLS = ORIGINAL;
+  });
+
+  const quiet = (service: any) => {
+    jest.spyOn(service._logger, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(service._logger, 'log').mockImplementation(() => undefined);
+    return service;
+  };
+
+  it('deletes a channel without revoking at Google and without queueing a revoke', async () => {
+    const repo = makeRepo();
+    const provider = makeProvider();
+    const queue = makeQueue();
+    const service = quiet(build(repo, provider, makeCache(), queue));
+
+    const result = await service.deleteYouTubeData('int-1', 'disconnect');
+
+    expect(result).toEqual({ deleted: true, revoked: false });
+    expect(provider.revokeToken).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
+    expect(repo.purgeIntegration).toHaveBeenCalled();
+  });
+
+  it('makes no Google call in the daily pass and runs no automatic deletion or warning', async () => {
+    const repo = makeRepo();
+    const provider = makeProvider();
+    const queue = makeQueue([{ integrationId: 'old', token: 'tok', rootInternalId: null }]);
+    repo.findExpiredReconnects.mockResolvedValue(['int-1']);
+    repo.findStaleMetadata.mockResolvedValue(['int-1']);
+    repo.findActive.mockResolvedValue([{ id: 'int-1', organizationId: 'org-1' }]);
+    repo.findPendingPurge.mockResolvedValue([]);
+    const service = quiet(build(repo, provider, makeCache(), queue));
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(provider.revokeToken).not.toHaveBeenCalled();
+    expect(provider.refreshToken).not.toHaveBeenCalled();
+    expect(repo.findActive).not.toHaveBeenCalled();
+    expect(repo.findMetadataWarnings).not.toHaveBeenCalled();
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+    expect(queue.list).not.toHaveBeenCalled();
+    expect(result.purged).toBe(0);
+    // Database clean-ups still run.
+    expect(repo.deleteYouTubeNotifications).toHaveBeenCalled();
+  });
+
+  it('still finishes deletions someone asked for, and notifies in the app only', async () => {
+    const repo = makeRepo([youtubeRow({ deletedAt: new Date('2026-12-01') })]);
+    repo.findPendingPurge.mockResolvedValue(['int-1']);
+    repo.findStuckPickedChannels.mockResolvedValue([{ id: 'int-2', organizationId: 'org-1' }]);
+    const notifications = { inAppNotification: jest.fn(async () => undefined) };
+    const service = quiet(
+      new YouTubeDataDeletionService(
+        repo as any,
+        { getSocialIntegration: jest.fn(() => makeProvider()) } as any,
+        makeCache() as any,
+        makeWorkflows() as any,
+        notifications as any,
+        makeQueue() as any
+      )
+    );
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(result.purged).toBe(1);
+    const call = notifications.inAppNotification.mock.calls[0] as any[];
+    expect(call[3]).toBe(false);
+  });
+});

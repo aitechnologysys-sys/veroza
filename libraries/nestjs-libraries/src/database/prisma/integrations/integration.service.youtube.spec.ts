@@ -278,3 +278,60 @@ describe('IntegrationService.createOrUpdateIntegration — channel images', () =
     expect(storage.uploadSimple).toHaveBeenCalledWith('https://yt3.ggpht.com/pic=s88');
   });
 });
+
+describe('IntegrationService.saveProviderPage — channel details refreshed', () => {
+  const setup = (providerIdentifier: string) => {
+    const repository = {
+      getIntegrationById: jest.fn(async () => ({
+        id: 'int-1',
+        organizationId: 'org-1',
+        providerIdentifier,
+        token: 'access',
+        inBetweenSteps: true,
+      })),
+      checkForDeletedOnceAndUpdate: jest.fn(async () => undefined),
+      updateIntegration: jest.fn(async () => ({})),
+    };
+    const manager = {
+      getSocialIntegration: () => ({
+        fetchPageInformation: jest.fn(async () => ({
+          id: 'UC123',
+          name: 'My Channel',
+          picture: 'https://yt3.ggpht.com/x',
+          access_token: 'access',
+          username: '@my',
+        })),
+      }),
+    };
+    const service = new IntegrationService(
+      repository as any,
+      {} as any,
+      manager as any,
+      {} as any,
+      {} as any,
+      {} as any
+    );
+    jest.spyOn(service, 'checkForDeletedOnceAndUpdate').mockResolvedValue(undefined as any);
+    return { service, repository };
+  };
+
+  it('stamps metadataRefreshedAt and clears the day-17 warning for YouTube (connect and reconnect)', async () => {
+    const { service, repository } = setup('youtube');
+
+    await service.saveProviderPage('org-1', 'int-1', { id: 'UC123' });
+
+    const [, params] = repository.updateIntegration.mock.calls[0] as any[];
+    expect(params.metadataRefreshedAt).toBeInstanceOf(Date);
+    expect(params.metadataWarnedAt).toBeNull();
+  });
+
+  it('leaves other providers alone', async () => {
+    const { service, repository } = setup('facebook');
+
+    await service.saveProviderPage('org-1', 'int-1', { id: 'page-1' });
+
+    const [, params] = repository.updateIntegration.mock.calls[0] as any[];
+    expect(params).not.toHaveProperty('metadataRefreshedAt');
+    expect(params).not.toHaveProperty('metadataWarnedAt');
+  });
+});

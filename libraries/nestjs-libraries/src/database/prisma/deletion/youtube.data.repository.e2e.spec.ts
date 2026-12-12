@@ -318,6 +318,37 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
   const age = (id: string, days: number) =>
     prisma.$executeRaw`UPDATE "Integration" SET "updatedAt" = ${daysAgo(days)} WHERE id = ${id}`;
 
+  it('a reconnect through the picker stamps fresh channel details on the live row', async () => {
+    const org = await makeOrg();
+    const google = `google-${randomUUID()}`;
+    const live = await makeChannel(org, {
+      rootInternalId: google,
+      metadataRefreshedAt: daysAgo(20),
+      metadataWarnedAt: daysAgo(3),
+    });
+    const picker = await makeChannel(org, {
+      inBetweenSteps: true,
+      internalId: google,
+      rootInternalId: google,
+    });
+    const at = new Date();
+
+    // What IntegrationService.saveProviderPage passes for YouTube.
+    await integrations.updateIntegration(picker.id, {
+      internalId: live.internalId,
+      organizationId: org,
+      name: 'Fresh name',
+      inBetweenSteps: false,
+      metadataRefreshedAt: at,
+      metadataWarnedAt: null,
+    } as any);
+
+    const row = await prisma.integration.findUnique({ where: { id: live.id } });
+    expect(row!.metadataRefreshedAt!.getTime()).toBe(at.getTime());
+    expect(row!.metadataWarnedAt).toBeNull();
+    expect(await repository.findStaleMetadata(daysAgo(17))).not.toContain(live.id);
+  });
+
   it('purges pickers abandoned for a day, not ones in use', async () => {
     const org = await makeOrg();
     const fresh = await makePicker(org);

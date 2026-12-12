@@ -530,6 +530,14 @@ export class IntegrationService {
       inBetweenSteps: false,
       token: getIntegrationInformation.access_token,
       profile: getIntegrationInformation.username,
+      // YouTube: the name and picture were just fetched from YouTube, on a
+      // first connect and on a reconnect alike (both go through the picker),
+      // so the channel's details count as refreshed, and a day-17 warning is
+      // answered. The token refresh path re-saves stored details and must
+      // not do this.
+      ...(getIntegration.providerIdentifier === 'youtube'
+        ? { metadataRefreshedAt: new Date(), metadataWarnedAt: null }
+        : {}),
     });
 
     return { success: true };

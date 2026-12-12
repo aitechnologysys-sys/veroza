@@ -134,8 +134,8 @@ Add a row each time you apply a file to a database.
 | production | 3 | 2026-11-12 | Koushik Deb |
 | production | 4 | 2026-11-12 | Koushik Deb |
 | production | 5 | 2026-11-28 (founding offer, PR #39) | Koushik Deb |
-| production | 6 | not yet | |
-| production | 7 | not yet | |
+| production | 6 | 2026-12-12 (YouTube data deletion, PR #41) | Koushik Deb |
+| production | 7 | 2026-12-12 (YouTube data deletion, PR #41) | Koushik Deb |
 
 ---
 

@@ -10,6 +10,7 @@ import { PlugDto } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
 import {
   YOUTUBE_PROVIDER,
   isYouTubeTombstone,
+  tombstoneIdentity,
 } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
 @Injectable()
@@ -1203,24 +1204,12 @@ export class IntegrationRepository {
 
     await this._integration.model.integration.update({
       where: { id },
+      // Credentials, Meta identifiers and cached profile data, with the same
+      // placeholders as a YouTube tombstone (one update, so a failure cannot
+      // leave the credentials live).
       data: {
-        // Credentials first, so a later failure cannot leave them live.
-        token: '',
-        refreshToken: null,
-        tokenExpiration: null,
-        refreshNeeded: false,
-        refreshNeededAt: null,
-        inBetweenSteps: false,
-        disabled: true,
+        ...tombstoneIdentity(),
         deletedAt: new Date(),
-        // Cached Meta profile data.
-        picture: null,
-        profile: null,
-        name: 'Deleted channel',
-        // Keep the row unique while dropping the Meta identifiers, mirroring
-        // the tombstone shape updateIntegration already uses.
-        internalId: `deleted_${makeId(10)}`,
-        rootInternalId: null,
       },
     });
   }

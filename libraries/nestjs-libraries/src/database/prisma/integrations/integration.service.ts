@@ -46,7 +46,7 @@ export class IntegrationService {
     @Inject(forwardRef(() => RefreshIntegrationService))
     private _refreshIntegrationService: RefreshIntegrationService,
     private _temporalService: TemporalService,
-    private _youtubeDataDeletionService?: YouTubeDataDeletionService
+    private _youtubeDataDeletionService: YouTubeDataDeletionService
   ) {}
 
   async changeActiveCron(orgId: string) {
@@ -428,10 +428,7 @@ export class IntegrationService {
 
     // YouTube: revoke with the refresh token and delete every stored YouTube
     // value, not just the credentials (YouTube API Services policy).
-    if (
-      integration?.providerIdentifier === 'youtube' &&
-      this._youtubeDataDeletionService
-    ) {
+    if (integration?.providerIdentifier === 'youtube') {
       // Retire the row first (deletedAt only), so that if the deletion below
       // fails the daily purge still finds it and finishes the job. Not
       // IntegrationRepository.deleteChannel: that erases the tokens, and the

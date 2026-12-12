@@ -5,10 +5,10 @@ import {
   PrismaService,
   PrismaTransaction,
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
-import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   GOOGLE_GRANT_PROVIDERS,
   isNeverPickedYouTubeRow,
+  tombstoneIdentity,
   YOUTUBE_PROVIDER,
   YOUTUBE_TOMBSTONE_NAME,
   YOUTUBE_TOMBSTONE_PREFIX,
@@ -563,21 +563,10 @@ export class YouTubeDataRepository {
       this._integration.model.integration.update({
         where: { id },
         data: {
-          token: '',
-          refreshToken: null,
-          tokenExpiration: null,
-          refreshNeeded: false,
-          refreshNeededAt: null,
+          ...tombstoneIdentity(),
           metadataRefreshedAt: null,
           metadataWarnedAt: null,
-          inBetweenSteps: false,
-          disabled: true,
-          name: YOUTUBE_TOMBSTONE_NAME,
           customName: null,
-          internalId: `${YOUTUBE_TOMBSTONE_PREFIX}${makeId(10)}`,
-          rootInternalId: null,
-          picture: null,
-          profile: null,
           customInstanceDetails: null,
           additionalSettings: '[]',
         },

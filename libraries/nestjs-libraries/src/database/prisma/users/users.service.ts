@@ -16,7 +16,7 @@ export class UsersService {
     private _organizationRepository: OrganizationRepository,
     private _integrationRepository: IntegrationRepository,
     private _notificationService: NotificationService,
-    private _youtubeDataDeletionService?: YouTubeDataDeletionService
+    private _youtubeDataDeletionService: YouTubeDataDeletionService
   ) {}
 
   private readonly _logger = new Logger(UsersService.name);
@@ -162,7 +162,7 @@ export class UsersService {
 
   private async deleteYouTubeDataForOrganization(orgId: string) {
     try {
-      await this._youtubeDataDeletionService?.deleteYouTubeDataForOrganization(
+      await this._youtubeDataDeletionService.deleteYouTubeDataForOrganization(
         orgId,
         'account_deletion'
       );
@@ -176,7 +176,7 @@ export class UsersService {
 
     // The assistant's history can quote channel names and pictures.
     try {
-      await this._youtubeDataDeletionService?.deleteChatHistoryForOrganization(
+      await this._youtubeDataDeletionService.deleteChatHistoryForOrganization(
         orgId
       );
     } catch (err) {

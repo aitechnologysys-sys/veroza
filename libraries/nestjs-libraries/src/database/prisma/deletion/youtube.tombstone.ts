@@ -5,6 +5,8 @@
  * schema has no cascades. Every value that came from YouTube or Google is gone;
  * what remains is the internal cuid, the organization, and placeholders.
  */
+import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
+
 export const YOUTUBE_PROVIDER = 'youtube';
 
 /**
@@ -19,6 +21,27 @@ export const GOOGLE_GRANT_PROVIDERS = [YOUTUBE_PROVIDER, 'gmb'];
 export const YOUTUBE_TOMBSTONE_NAME = 'Deleted channel';
 
 export const YOUTUBE_TOMBSTONE_PREFIX = 'deleted_';
+
+/**
+ * The integration columns a channel deletion clears, shared by the YouTube
+ * purge and the Meta scrub: credentials first, then every identifier and
+ * profile value the platform supplied, with placeholders that keep the row
+ * unique. Each caller adds its own provider-specific columns and deletedAt.
+ */
+export const tombstoneIdentity = () => ({
+  token: '',
+  refreshToken: null,
+  tokenExpiration: null,
+  refreshNeeded: false,
+  refreshNeededAt: null,
+  inBetweenSteps: false,
+  disabled: true,
+  name: YOUTUBE_TOMBSTONE_NAME,
+  internalId: `${YOUTUBE_TOMBSTONE_PREFIX}${makeId(10)}`,
+  rootInternalId: null,
+  picture: null,
+  profile: null,
+});
 
 /**
  * Appended to every "reconnect your channel" notice for YouTube. The daily

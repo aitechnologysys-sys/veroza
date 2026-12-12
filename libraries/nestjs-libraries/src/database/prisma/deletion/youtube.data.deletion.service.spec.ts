@@ -73,6 +73,12 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     findMetadataWarnings: jest.fn(async () => [] as any[]),
     markMetadataWarned: jest.fn(async () => true),
     countConnected: jest.fn(async () => 100),
+    countConnectedWorkspaces: jest.fn(async () => 100),
+    // A channel not in the store stands for its own Workspace.
+    countWorkspaces: jest.fn(
+      async (ids: string[]) =>
+        new Set(ids.map((id) => store.get(id)?.organizationId ?? `org-of-${id}`)).size
+    ),
     clearReconnectFlag: jest.fn(async () => true),
     findFlaggedWithoutWindow: jest.fn(async () => [] as any[]),
     findStuckPickedChannels: jest.fn(async () => [] as any[]),
@@ -882,27 +888,92 @@ describe('YouTubeDataDeletionService — Phase A daily purge', () => {
     expect(notifications.inAppNotification).not.toHaveBeenCalled();
   });
 
-  it('opens the circuit breaker instead of deleting more than 20% of connected channels', async () => {
+  /** Expired reconnects in separate Workspaces; `overdue` are past 21 days. */
+  const expiredIn = (repo: any, ids: string[], overdue: string[] = []) => {
+    for (const id of ids) repo.store.set(id, youtubeRow({ id, organizationId: `org-${id}` }));
+    repo.findExpiredReconnects.mockImplementation(async (before: Date) =>
+      before.getTime() === new Date('2026-11-20T00:00:00Z').getTime() ? overdue : ids
+    );
+  };
+
+  it('holds expired reconnects spanning more than 20% of Workspaces, and alerts', async () => {
     const repo = makeRepo();
-    repo.countConnected.mockResolvedValue(20);
-    repo.findExpiredReconnects.mockResolvedValue(['a', 'b', 'c']);
-    repo.findStaleMetadata.mockResolvedValue(['d', 'e']);
+    repo.countConnectedWorkspaces.mockResolvedValue(20);
+    expiredIn(repo, ['a', 'b', 'c', 'd', 'e']);
+    const service = build(repo);
+    const error = jest.spyOn(service['_logger'], 'error').mockImplementation(() => undefined);
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(result.circuitOpen).toBe(true);
+    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+    expect(String(error.mock.calls[0][0])).toContain('youtube_purge_circuit_open');
+  });
+
+  it('counts Workspaces, not channels: many channels of one Workspace do not open it', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const repo = makeRepo(ids.map((id) => youtubeRow({ id })));
+    repo.countConnectedWorkspaces.mockResolvedValue(1);
+    repo.findExpiredReconnects.mockResolvedValue(ids);
 
     const result = await build(repo).runDailyPurge(NOW);
 
-    expect(result.circuitOpen).toBe(true);
-    expect(repo.findIntegration).not.toHaveBeenCalled();
-    expect(repo.purgeIntegration).not.toHaveBeenCalled();
+    expect(result.circuitOpen).toBe(false);
+    expect(result.purged).toBe(5);
   });
 
-  it('allows up to 3 automatic deletions however few channels there are', async () => {
-    const repo = makeRepo([
-      youtubeRow({ id: 'a' }),
-      youtubeRow({ id: 'b' }),
-      youtubeRow({ id: 'c' }),
-    ]);
-    repo.countConnected.mockResolvedValue(3);
-    repo.findExpiredReconnects.mockResolvedValue(['a', 'b', 'c']);
+  it('can only delay: with the breaker open, channels flagged 21+ days ago are deleted anyway', async () => {
+    const repo = makeRepo();
+    repo.countConnectedWorkspaces.mockResolvedValue(1);
+    expiredIn(repo, ['a', 'b', 'c', 'd'], ['a']);
+    const service = build(repo);
+    jest.spyOn(service['_logger'], 'error').mockImplementation(() => undefined);
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(result.circuitOpen).toBe(true);
+    expect(repo.findExpiredReconnects).toHaveBeenCalledWith(new Date('2026-11-20T00:00:00Z'));
+    expect(result.overdueReconnects).toBe(1);
+    expect(repo.purgeIntegration).toHaveBeenCalledTimes(1);
+    expect(repo.purgeIntegration.mock.calls[0][0]).toBe('a');
+  });
+
+  it('never holds stale-details deletions (24 + 6 backup days = 30), but alerts on a mass one', async () => {
+    const repo = makeRepo();
+    repo.countConnectedWorkspaces.mockResolvedValue(4);
+    const ids = ['s1', 's2', 's3', 's4'];
+    for (const id of ids) repo.store.set(id, youtubeRow({ id, organizationId: `org-${id}` }));
+    repo.findStaleMetadata.mockResolvedValue(ids);
+    const service = build(repo);
+    const error = jest.spyOn(service['_logger'], 'error').mockImplementation(() => undefined);
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(result.circuitOpen).toBe(false);
+    expect(result.purged).toBe(4);
+    expect(String(error.mock.calls[0][0])).toContain('youtube_purge_mass_stale_deletion');
+  });
+
+  it('alerts an operator when day-17 warnings span too many Workspaces, 7 days ahead', async () => {
+    const repo = makeRepo();
+    repo.countConnectedWorkspaces.mockResolvedValue(4);
+    repo.findMetadataWarnings.mockResolvedValue(
+      ['w1', 'w2', 'w3', 'w4'].map((id) => ({ id, organizationId: `org-${id}` }))
+    );
+    const service = build(repo);
+    const error = jest.spyOn(service['_logger'], 'error').mockImplementation(() => undefined);
+
+    const result = await service.runDailyPurge(NOW);
+
+    expect(result.metadataWarned).toBe(4);
+    const logged = JSON.parse(String(error.mock.calls[0][0]));
+    expect(logged).toMatchObject({ event: 'youtube_purge_mass_metadata_warning', workspaces: 4, deletionInDays: 7 });
+  });
+
+  it('allows expired reconnects in up to 3 Workspaces however few there are', async () => {
+    const repo = makeRepo();
+    repo.countConnectedWorkspaces.mockResolvedValue(3);
+    expiredIn(repo, ['a', 'b', 'c']);
 
     const result = await build(repo).runDailyPurge(NOW);
 
@@ -913,9 +984,9 @@ describe('YouTubeDataDeletionService — Phase A daily purge', () => {
   it('lets an operator override the breaker with YOUTUBE_PURGE_ALLOW_MASS_DELETION', async () => {
     process.env.YOUTUBE_PURGE_ALLOW_MASS_DELETION = 'true';
     const ids = ['a', 'b', 'c', 'd', 'e'];
-    const repo = makeRepo(ids.map((id) => youtubeRow({ id })));
-    repo.countConnected.mockResolvedValue(5);
-    repo.findExpiredReconnects.mockResolvedValue(ids);
+    const repo = makeRepo();
+    repo.countConnectedWorkspaces.mockResolvedValue(5);
+    expiredIn(repo, ids);
 
     const result = await build(repo).runDailyPurge(NOW);
 

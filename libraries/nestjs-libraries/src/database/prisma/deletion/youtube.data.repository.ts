@@ -274,6 +274,31 @@ export class YouTubeDataRepository {
     return this._integration.model.integration.count({ where: connected });
   }
 
+  /** Workspaces with at least one connected YouTube channel. */
+  countConnectedWorkspaces() {
+    return this._integration.model.integration
+      .findMany({
+        where: connected,
+        select: { organizationId: true },
+        distinct: ['organizationId'],
+      })
+      .then((rows) => rows.length);
+  }
+
+  /** How many Workspaces these channels belong to. */
+  countWorkspaces(ids: string[]) {
+    if (!ids.length) {
+      return Promise.resolve(0);
+    }
+    return this._integration.model.integration
+      .findMany({
+        where: { id: { in: ids } },
+        select: { organizationId: true },
+        distinct: ['organizationId'],
+      })
+      .then((rows) => rows.length);
+  }
+
   /**
    * Connected YouTube channels whose grant the daily job checks, including
    * those flagged for reconnect: a flag left by a passing failure is lifted

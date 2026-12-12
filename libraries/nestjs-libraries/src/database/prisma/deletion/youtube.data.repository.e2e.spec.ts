@@ -501,6 +501,20 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
     expect(pending).not.toContain(flagged.id);
   });
 
+  it('countWorkspaces and countConnectedWorkspaces count each Workspace once', async () => {
+    const org = await makeOrg();
+    const other = await makeOrg();
+    const before = await repository.countConnectedWorkspaces();
+    const a = await makeChannel(org);
+    const b = await makeChannel(org);
+    const c = await makeChannel(other);
+    await makeChannel(other, { inBetweenSteps: true, internalId: 'g', rootInternalId: 'g' });
+
+    await expect(repository.countWorkspaces([a.id, b.id, c.id])).resolves.toBe(2);
+    await expect(repository.countWorkspaces([])).resolves.toBe(0);
+    await expect(repository.countConnectedWorkspaces()).resolves.toBe(before + 2);
+  });
+
   it('findActive and countConnected: connected and flagged channels only', async () => {
     const org = await makeOrg();
     const gone = await makeOrg({ deletedAt: now });

@@ -40,15 +40,31 @@ export const YOUTUBE_METADATA_WARNING_DAYS = 17;
 export const YOUTUBE_ABANDONED_PICKER_DAYS = 1;
 
 /**
- * Circuit breaker: one pass may delete at most this share of connected
- * channels automatically (reconnect expired, metadata stale), and never
- * fewer than YOUTUBE_PURGE_BREAKER_MIN. More than that points at a fault on
- * our side (the OAuth app in Testing mode, a wrong client secret, a quota
- * outage), not at users, so nothing is deleted and an operator is alerted.
- * Set YOUTUBE_PURGE_ALLOW_MASS_DELETION=true for one run once it is checked.
+ * Circuit breaker, counted in Workspaces: when the reconnect windows that
+ * expire in one pass span more than this share of the Workspaces with a
+ * connected YouTube channel (never fewer than YOUTUBE_PURGE_BREAKER_MIN),
+ * that points at a fault on our side (the OAuth app in Testing mode, a
+ * wrong client secret, a quota outage), not at users. Those deletions are
+ * then held and an operator is alerted. Set
+ * YOUTUBE_PURGE_ALLOW_MASS_DELETION=true for one run once it is checked.
+ *
+ * The breaker can only delay, never prevent, a deletion the policy requires:
+ * - a channel whose reconnect window expired is deleted at the latest
+ *   YOUTUBE_RECONNECT_DEADLINE_DAYS after it was flagged, breaker or not;
+ * - stale channel details (24 days) are deleted on time, always: 24 days
+ *   plus 6 days of backups is the policy's 30. The alarm for a fault on our
+ *   side comes earlier instead, when the day-17 warnings span too many
+ *   Workspaces at once (youtube_purge_mass_metadata_warning).
  */
 export const YOUTUBE_PURGE_BREAKER_SHARE = 0.2;
 export const YOUTUBE_PURGE_BREAKER_MIN = 3;
+
+/**
+ * Days after a channel is flagged by which it is deleted even with the
+ * circuit breaker open: the 7-day window, then up to 14 days to fix a fault
+ * on our side. Plus 6 days of backups, within 30.
+ */
+export const YOUTUBE_RECONNECT_DEADLINE_DAYS = 21;
 
 /**
  * How long a revoke Google could not accept is retried. The channel's data
@@ -452,9 +468,11 @@ export class YouTubeDataDeletionService {
    * 3. Checks every connected channel's grant with Google and refreshes its
    *    metadata. A refused grant is flagged for reconnect (never deleted on
    *    the spot); a flag on a channel that works again is lifted.
-   * 4. Deletes channels not reconnected within 7 days and channels whose
-   *    metadata could not be refreshed for 24 days, behind a circuit breaker.
-   * 5. Warns about channels whose metadata is 17 days old.
+   * 4. Deletes channels not reconnected within 7 days (the circuit breaker
+   *    can hold these until 21 days after the flag) and channels whose
+   *    metadata could not be refreshed for 24 days (never held).
+   * 5. Warns about channels whose metadata is 17 days old, and alerts an
+   *    operator when those span too many Workspaces.
    * 6. Drops stored API responses older than 24 days, and clears video IDs
    *    not confirmed with YouTube for 24 days.
    * 7. Deletes every notification about YouTube after 24 days (they may
@@ -468,6 +486,7 @@ export class YouTubeDataDeletionService {
       revokesRetried: 0,
       revokesAbandoned: 0,
       stuckMovedToReconnect: 0,
+      overdueReconnects: 0,
       windowsStarted: 0,
       refreshed: 0,
       flagged: 0,
@@ -559,7 +578,8 @@ export class YouTubeDataDeletionService {
       }
     }
 
-    // 4. Automatic deletions, behind the circuit breaker.
+    // 4. Automatic deletions. The circuit breaker can hold expired
+    // reconnects until their deadline; stale details are never held.
     const expired = await this._repository.findExpiredReconnects(
       daysAgo(YOUTUBE_RECONNECT_WINDOW_DAYS)
     );
@@ -571,38 +591,56 @@ export class YouTubeDataDeletionService {
     result.expiredReconnects = expired.length;
     result.staleMetadata = stale.length;
 
-    const connected = await this._repository.countConnected();
-    const limit = Math.max(
-      YOUTUBE_PURGE_BREAKER_MIN,
-      Math.ceil(connected * YOUTUBE_PURGE_BREAKER_SHARE)
-    );
+    const limit = await this.breakerLimit();
+    const workspaces = await this._repository.countWorkspaces(expired);
 
     if (
-      expired.length + stale.length > limit &&
+      workspaces > limit &&
       process.env.YOUTUBE_PURGE_ALLOW_MASS_DELETION !== 'true'
     ) {
       result.circuitOpen = true;
+      const overdue = await this._repository.findExpiredReconnects(
+        daysAgo(YOUTUBE_RECONNECT_DEADLINE_DAYS)
+      );
+      result.overdueReconnects = overdue.length;
       this._logger.error(
         JSON.stringify({
           event: 'youtube_purge_circuit_open',
           expiredReconnects: expired.length,
+          workspaces,
+          limit,
+          deletedPastDeadline: overdue.length,
+        })
+      );
+      await deleteAll(overdue, 'reconnect_expired');
+    } else {
+      await deleteAll(expired, 'reconnect_expired');
+    }
+
+    const staleWorkspaces = await this._repository.countWorkspaces(stale);
+    if (staleWorkspaces > limit) {
+      this._logger.error(
+        JSON.stringify({
+          event: 'youtube_purge_mass_stale_deletion',
           staleMetadata: stale.length,
-          connected,
+          workspaces: staleWorkspaces,
           limit,
         })
       );
-    } else {
-      await deleteAll(expired, 'reconnect_expired');
-      await deleteAll(stale, 'stale_metadata');
     }
+    await deleteAll(stale, 'stale_metadata');
 
-    // 5. Metadata 17 days old: warn once.
+    // 5. Metadata 17 days old: warn once. Many Workspaces warned in one pass
+    // points at a fault on our side, 7 days before those channels are
+    // deleted: alert an operator.
+    const warnedWorkspaces = new Set<string>();
     for (const row of await this._repository.findMetadataWarnings(
       daysAgo(YOUTUBE_METADATA_WARNING_DAYS)
     )) {
       try {
         if (await this._repository.markMetadataWarned(row.id)) {
           result.metadataWarned += 1;
+          warnedWorkspaces.add(row.organizationId);
           await this.notify(
             row,
             'Your YouTube channel details could not be refreshed',
@@ -615,6 +653,19 @@ export class YouTubeDataDeletionService {
         result.failed += 1;
         this.logFailure(row.id, 'safety_net', err);
       }
+    }
+
+    if (warnedWorkspaces.size > limit) {
+      this._logger.error(
+        JSON.stringify({
+          event: 'youtube_purge_mass_metadata_warning',
+          metadataWarned: result.metadataWarned,
+          workspaces: warnedWorkspaces.size,
+          limit,
+          deletionInDays:
+            YOUTUBE_DATA_MAX_AGE_DAYS - YOUTUBE_METADATA_WARNING_DAYS,
+        })
+      );
     }
 
     // 6. Stored API responses past 24 days, and video IDs not confirmed with
@@ -898,6 +949,15 @@ export class YouTubeDataDeletionService {
       );
       return 'failed';
     }
+  }
+
+  /** The circuit breaker's limit, in Workspaces. */
+  private async breakerLimit() {
+    const connected = await this._repository.countConnectedWorkspaces();
+    return Math.max(
+      YOUTUBE_PURGE_BREAKER_MIN,
+      Math.ceil(connected * YOUTUBE_PURGE_BREAKER_SHARE)
+    );
   }
 
   /**

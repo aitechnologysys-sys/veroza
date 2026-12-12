@@ -2,7 +2,7 @@
 #
 # Read-only pre-deploy checks for the YouTube data deletion release (veroza #41).
 #
-# Runs checks R1-R5 (plus R2b) against the Postaryx database inside one
+# Runs checks R1-R5 (plus R2b) and R6-R9 (review round 2) against the Postaryx database inside one
 # BEGIN READ ONLY ... ROLLBACK transaction, so it cannot change anything.
 # Only counts and dates are selected: no tokens, no channel or account IDs.
 #
@@ -105,6 +105,43 @@ SELECT 'R5', count(*), count(*) FILTER (WHERE "createdAt" < now() - interval '30
 FROM "Integration"
 WHERE "providerIdentifier" = 'youtube' AND "deletedAt" IS NULL;
 
+-- R6: live channels stuck in the picker state after being picked (a failed
+-- refresh during a post sets inBetweenSteps; the purge would treat them as
+-- abandoned pickers). A never-picked row has internalId = rootInternalId.
+SELECT 'R6', count(*)
+FROM "Integration"
+WHERE "providerIdentifier" = 'youtube' AND "inBetweenSteps" AND "deletedAt" IS NULL
+  AND "internalId" IS DISTINCT FROM "rootInternalId";
+
+-- R7: notifications mentioning YouTube that hold no video link (channel names,
+-- YouTube error text): today's purge never deletes these
+SELECT 'R7', count(*), coalesce(to_char(min("createdAt"), 'YYYY-MM-DD'), '-')
+FROM "Notifications"
+WHERE "deletedAt" IS NULL
+  AND (content ILIKE '%youtube%' OR coalesce(link, '') ILIKE '%youtube%')
+  AND content NOT ILIKE '%youtube.com/watch%' AND content NOT ILIKE '%youtu.be/%'
+  AND content NOT ILIKE '%youtube.com/shorts/%'
+  -- this release's own notices never name the channel: leave them out
+  AND content NOT ILIKE '%one of your YouTube channels%';
+
+-- R8: scheduled posts on live YouTube channels waiting to publish: each has an
+-- open Temporal workflow holding a copy of the channel row until it publishes
+SELECT 'R8', count(*), coalesce(to_char(max(p."publishDate"), 'YYYY-MM-DD'), '-')
+FROM "Post" p
+JOIN "Integration" i ON i.id = p."integrationId"
+WHERE i."providerIdentifier" = 'youtube' AND i."deletedAt" IS NULL
+  AND p."deletedAt" IS NULL AND p.state = 'QUEUE' AND p."publishDate" > now();
+
+-- R9: most live YouTube channels in one Workspace (one owner revoking them all
+-- at once is the case the purge's circuit breaker must not block for ever)
+SELECT 'R9', coalesce(max(n), 0)
+FROM (
+  SELECT count(*) AS n
+  FROM "Integration"
+  WHERE "providerIdentifier" = 'youtube' AND "deletedAt" IS NULL AND NOT "inBetweenSteps"
+  GROUP BY "organizationId"
+) s;
+
 ROLLBACK;
 SQL
 )
@@ -114,7 +151,7 @@ while IFS='|' read -r tag a b c; do
   [[ -n "$tag" ]] && row[$tag]="$a|$b|$c"
 done <<<"$results"
 
-for tag in R1 R2 R2b R3 R4 R5; do
+for tag in R1 R2 R2b R3 R4 R5 R6 R7 R8 R9; do
   [[ -n "${row[$tag]:-}" ]] || die "check $tag returned nothing. Raw output:"$'\n'"$results"
 done
 
@@ -131,6 +168,10 @@ r2b_groups=$(field R2b 1); r2b_rows=$(field R2b 2); r2b_ws=$(field R2b 3)
 r3=$(field R3 1)
 r4=$(field R4 1); r4_oldest=$(field R4 2)
 r5_live=$(field R5 1); r5_old=$(field R5 2)
+r6=$(field R6 1)
+r7=$(field R7 1); r7_oldest=$(field R7 2)
+r8=$(field R8 1); r8_latest=$(field R8 2)
+r9=$(field R9 1)
 
 # The purge's circuit breaker stops automatic deletion when one pass would
 # delete more than max(3, ceil(20% of connected channels)). R5 is close to the
@@ -194,6 +235,38 @@ if (( r5_live == 0 )); then
 else
   verdict OK R5 "Live YouTube channels: $r5_live ($r5_old connected more than 30 days ago)" \
     "The first pass should refresh about $r5_live channels. The breaker limit for automatic deletions is $breaker per pass."
+fi
+
+if (( r6 == 0 )); then
+  verdict OK R6 "Live channels stuck in the picker state after being picked: 0" \
+    "No channel that the purge would mistake for an abandoned picker."
+else
+  verdict "LOOK CLOSER" R6 "Live channels stuck in the picker state after being picked: $r6" \
+    "Today's purge would delete these after a day as abandoned pickers, with no notice. Do not deploy until the fix is in."
+fi
+
+if (( r7 == 0 )); then
+  verdict OK R7 "Notifications mentioning YouTube without a video link: 0" \
+    "No notices holding a channel name or YouTube error text."
+else
+  verdict "LOOK CLOSER" R7 "Notifications mentioning YouTube without a video link: $r7 (oldest from $r7_oldest)" \
+    "These can hold a channel name or YouTube error text, and today's purge never deletes them."
+fi
+
+if (( r8 == 0 )); then
+  verdict OK R8 "Scheduled YouTube posts waiting to publish: 0" \
+    "No open post workflow holds a copy of a YouTube channel row."
+else
+  verdict "LOOK CLOSER" R8 "Scheduled YouTube posts waiting to publish: $r8 (latest publish date $r8_latest)" \
+    "Each open post workflow holds a copy of the channel row (tokens, name) in Temporal until it publishes."
+fi
+
+if (( r9 <= breaker )); then
+  verdict OK R9 "Most live YouTube channels in one Workspace: $r9 (breaker limit: $breaker)" \
+    "One Workspace losing all its channels at once stays within the breaker limit."
+else
+  verdict "LOOK CLOSER" R9 "Most live YouTube channels in one Workspace: $r9 (breaker limit: $breaker)" \
+    "If that Workspace revoked them all, the breaker would block their deletion with no deadline."
 fi
 
 echo "Saved to $OUT"

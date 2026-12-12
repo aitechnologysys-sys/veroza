@@ -17,6 +17,7 @@ import { MediaRepository } from '@gitroom/nestjs-libraries/database/prisma/media
 import { DeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/deletion.service';
 import { YouTubeDataRepository } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.repository';
 import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
+import { YouTubePostWorkflows } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.post.workflows';
 import { NotificationsRepository } from '@gitroom/nestjs-libraries/database/prisma/notifications/notifications.repository';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
@@ -104,6 +105,7 @@ import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/foundin
     DeletionService,
     YouTubeDataRepository,
     YouTubeDataDeletionService,
+    YouTubePostWorkflows,
     YouTubeRevokeQueue,
     AgenciesService,
     AgenciesRepository,

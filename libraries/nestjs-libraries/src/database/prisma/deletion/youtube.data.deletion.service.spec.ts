@@ -136,16 +136,23 @@ const makeQueue = (entries: any[] = []) => {
   };
 };
 
+/** Stand-in for YouTubePostWorkflows (Temporal). */
+const makeWorkflows = (stopped = 0) => ({
+  stop: jest.fn(async () => ({ stopped, failed: 0 })),
+});
+
 const build = (
   repo: any,
   provider: any = makeProvider(),
   cache: any = makeCache(),
-  queue: any = makeQueue()
+  queue: any = makeQueue(),
+  workflows: any = makeWorkflows()
 ) =>
   new YouTubeDataDeletionService(
     repo,
     { getSocialIntegration: jest.fn(() => provider) } as any,
     cache,
+    workflows,
     undefined,
     queue
   );
@@ -183,6 +190,26 @@ describe('YouTubeDataDeletionService.deleteYouTubeData', () => {
       'post-1',
       'post-2',
     ]);
+  });
+
+  it('stops the open post workflows of the deleted posts, after the database purge', async () => {
+    const repo = makeRepo();
+    const workflows = makeWorkflows(2);
+    workflows.stop.mockImplementation(async () => {
+      repo.calls.push('stopWorkflows');
+      return { stopped: 2, failed: 0 };
+    });
+    repo.purgeIntegration.mockImplementation(async () => {
+      repo.calls.push('purge');
+    });
+
+    await build(repo, makeProvider(), makeCache(), makeQueue(), workflows).deleteYouTubeData(
+      'int-1',
+      'reconnect_expired'
+    );
+
+    expect(workflows.stop).toHaveBeenCalledWith('org-1', ['post-1', 'post-2']);
+    expect(repo.calls.indexOf('purge')).toBeLessThan(repo.calls.indexOf('stopWorkflows'));
   });
 
   it('revokes before scrubbing, while the token still exists', async () => {
@@ -551,6 +578,7 @@ describe('YouTubeDataDeletionService — reconnect notice', () => {
       repo,
       { getSocialIntegration: jest.fn(() => provider) } as any,
       makeCache() as any,
+      makeWorkflows() as any,
       notifications,
       makeQueue() as any
     );
@@ -795,6 +823,7 @@ describe('YouTubeDataDeletionService — Phase A daily purge', () => {
       repo,
       { getSocialIntegration: jest.fn(() => provider) } as any,
       makeCache() as any,
+      makeWorkflows() as any,
       notifications,
       makeQueue() as any
     );

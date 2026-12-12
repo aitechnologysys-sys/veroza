@@ -4,6 +4,7 @@ import { AnalyticsCacheService } from '@gitroom/nestjs-libraries/redis/analytics
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { YouTubeDataRepository } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.repository';
 import { YouTubeRevokeQueue } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.revoke.queue';
+import { YouTubePostWorkflows } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.post.workflows';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import {
   YOUTUBE_PROVIDER,
@@ -177,6 +178,7 @@ export class YouTubeDataDeletionService {
     private _repository: YouTubeDataRepository,
     private _integrationManager: IntegrationManager,
     private _analyticsCacheService: AnalyticsCacheService,
+    private _postWorkflows: YouTubePostWorkflows,
     @Optional() private _notificationService?: NotificationService,
     @Optional()
     private _revokeQueue: YouTubeRevokeQueue = new YouTubeRevokeQueue()
@@ -269,6 +271,14 @@ export class YouTubeDataDeletionService {
       videoRefs,
     });
 
+    // A sleeping post workflow keeps a copy of the post in its Temporal
+    // history until it wakes. Stopping it closes the history, which the
+    // namespace retention (72 hours) deletes. Best effort, logged.
+    const workflows = await this._postWorkflows.stop(
+      integration.organizationId,
+      postIds
+    );
+
     // The channel image, if an older version of Postaryx copied it into our
     // storage. New connections keep Google's URL and store no file.
     await this.removeStoredPicture(integration.id, integration.picture);
@@ -301,6 +311,8 @@ export class YouTubeDataDeletionService {
         revoked,
         revokeSkipped: outcome === 'shared',
         posts: postIds.length,
+        workflowsStopped: workflows.stopped,
+        workflowsNotStopped: workflows.failed,
       })
     );
 

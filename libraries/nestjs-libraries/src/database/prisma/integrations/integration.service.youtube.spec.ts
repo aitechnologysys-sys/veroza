@@ -154,7 +154,8 @@ describe('IntegrationService.deleteChannel — YouTube, against a stateful row',
     const deletion = new YouTubeDataDeletionService(
       youtubeRepository as any,
       { getSocialIntegration: () => ({ revokeToken }) } as any,
-      { clearIntegrationAnalytics: async () => ({ scanned: 0, deleted: 0, truncated: false }) } as any
+      { clearIntegrationAnalytics: async () => ({ scanned: 0, deleted: 0, truncated: false }) } as any,
+      { stop: async () => ({ stopped: 0, failed: 0 }) } as any
     );
     jest.spyOn((deletion as any)._logger, 'log').mockImplementation(() => undefined);
     const service = new IntegrationService(

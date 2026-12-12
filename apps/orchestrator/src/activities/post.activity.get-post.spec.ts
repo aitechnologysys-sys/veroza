@@ -1,4 +1,17 @@
 import 'reflect-metadata';
+
+// The services PostActivity injects pull in ESM-only packages (dompurify,
+// the storage layer) that the unit Jest config cannot load; getPost uses only
+// the stand-ins passed to the constructor below.
+const stub = (name: string) => ({ [name]: class {} });
+jest.mock('@gitroom/nestjs-libraries/database/prisma/posts/posts.service', () => stub('PostsService'));
+jest.mock('@gitroom/nestjs-libraries/database/prisma/notifications/notification.service', () => stub('NotificationService'));
+jest.mock('@gitroom/nestjs-libraries/integrations/integration.manager', () => stub('IntegrationManager'));
+jest.mock('@gitroom/nestjs-libraries/integrations/refresh.integration.service', () => stub('RefreshIntegrationService'));
+jest.mock('@gitroom/nestjs-libraries/database/prisma/integrations/integration.service', () => stub('IntegrationService'));
+jest.mock('@gitroom/nestjs-libraries/database/prisma/webhooks/webhooks.service', () => stub('WebhooksService'));
+jest.mock('@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service', () => stub('SubscriptionService'));
+
 import { PostActivity } from '@gitroom/orchestrator/activities/post.activity';
 
 // The workflow keeps getPost's result in its Temporal history until the

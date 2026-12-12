@@ -54,6 +54,20 @@ export const YOUTUBE_VIDEO_LINK_PATTERNS = [
   'youtube.com/shorts',
 ];
 
+/**
+ * Text that marks a notification as being about YouTube: post and refresh
+ * notices name the provider ("youtube"/"Youtube"), and may quote the
+ * channel's name or YouTube's error text.
+ */
+const YOUTUBE_MENTION_PATTERNS = ['youtube', 'youtu.be'];
+
+const mentions = (patterns: string[]) => ({
+  OR: patterns.flatMap((pattern) => [
+    { content: { contains: pattern, mode: 'insensitive' as const } },
+    { link: { contains: pattern, mode: 'insensitive' as const } },
+  ]),
+});
+
 const notTombstoned = {
   NOT: {
     AND: [
@@ -376,24 +390,26 @@ export class YouTubeDataRepository {
   }
 
   /**
-   * Daily safety net for notifications that quote a YouTube video link:
-   * deletes those in Workspaces with no connected YouTube channel left, and
-   * any older than the cutoff. Catches notices from before per-channel
-   * cleanup existed, and any a per-channel cleanup could not match.
+   * Daily safety net for notifications about YouTube: deletes every one
+   * older than the cutoff (they may quote a channel's name, a video link or
+   * YouTube's error text), and those quoting a video link in Workspaces with
+   * no connected YouTube channel left. Catches notices from before
+   * per-channel cleanup existed, and any a per-channel cleanup could not
+   * match.
    */
   deleteYouTubeNotifications(cutoff: Date) {
     return this._prisma.notifications.deleteMany({
       where: {
-        AND: [
+        OR: [
           {
-            OR: YOUTUBE_VIDEO_LINK_PATTERNS.flatMap((pattern) => [
-              { content: { contains: pattern, mode: 'insensitive' as const } },
-              { link: { contains: pattern, mode: 'insensitive' as const } },
-            ]),
+            AND: [
+              mentions(YOUTUBE_MENTION_PATTERNS),
+              { createdAt: { lt: cutoff } },
+            ],
           },
           {
-            OR: [
-              { createdAt: { lt: cutoff } },
+            AND: [
+              mentions(YOUTUBE_VIDEO_LINK_PATTERNS),
               {
                 organization: {
                   Integration: {
@@ -409,6 +425,40 @@ export class YouTubeDataRepository {
   }
 
   /**
+   * Which of the Workspace's YouTube notices go with one deleted channel:
+   * those naming it, and, when no other live YouTube channel is left in the
+   * Workspace, every notice about YouTube (error text from the API does not
+   * name the channel). Notices about a remaining channel stay: they may be
+   * its reconnect warning. The daily safety net deletes those at 24 days.
+   */
+  private async channelNoticeFilter(
+    id: string,
+    organizationId: string,
+    channelName: string
+  ): Promise<Prisma.NotificationsWhereInput | undefined> {
+    const othersLive = await this._integration.model.integration.count({
+      where: {
+        id: { not: id },
+        organizationId,
+        providerIdentifier: YOUTUBE_PROVIDER,
+        deletedAt: null,
+        ...notTombstoned,
+      },
+    });
+    if (!othersLive) {
+      return { organizationId, ...mentions(YOUTUBE_MENTION_PATTERNS) };
+    }
+    const name = (channelName || '').trim();
+    if (!name || name === YOUTUBE_TOMBSTONE_NAME) {
+      return undefined;
+    }
+    return {
+      organizationId,
+      AND: [mentions(YOUTUBE_MENTION_PATTERNS), mentions([name])],
+    };
+  }
+
+  /**
    * Deletes every YouTube-derived value held against one integration, in one
    * transaction so a failure leaves nothing half-done.
    *
@@ -417,18 +467,31 @@ export class YouTubeDataRepository {
    *   `error` = API error text) are cleared and the post is retired. The
    *   customer's own text and settings stay, as with the Meta scrub.
    * - Plugs, their stored data and webhook links: removed.
-   * - `Notifications` quoting one of the channel's videos: removed.
+   * - `Notifications` quoting one of the channel's videos, naming the
+   *   channel, or (when it was the Workspace's last YouTube channel) about
+   *   YouTube at all: removed.
    * - `Integration`: turned into a tombstone (see youtube.tombstone.ts).
    */
   async purgeIntegration(
     id: string,
     postIds: string[],
-    notices: { organizationId: string; videoRefs: string[] } = {
+    notices: {
+      organizationId: string;
+      videoRefs: string[];
+      channelName?: string;
+    } = {
       organizationId: '',
       videoRefs: [],
     }
   ) {
     const now = new Date();
+    const channelNotices = notices.organizationId
+      ? await this.channelNoticeFilter(
+          id,
+          notices.organizationId,
+          notices.channelName
+        )
+      : undefined;
 
     await this._transaction.model.$transaction([
       // Publish notices quote the video URL; matched on the IDs and URLs
@@ -445,6 +508,9 @@ export class YouTubeDataRepository {
               },
             }),
           ]
+        : []),
+      ...(channelNotices
+        ? [this._prisma.notifications.deleteMany({ where: channelNotices })]
         : []),
       this._errors.model.errors.deleteMany({
         where: { postId: { in: postIds } },

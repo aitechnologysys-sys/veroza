@@ -269,6 +269,7 @@ export class YouTubeDataDeletionService {
     await this._repository.purgeIntegration(integration.id, postIds, {
       organizationId: integration.organizationId,
       videoRefs,
+      channelName: integration.name,
     });
 
     // A sleeping post workflow keeps a copy of the post in its Temporal
@@ -456,8 +457,9 @@ export class YouTubeDataDeletionService {
    * 5. Warns about channels whose metadata is 17 days old.
    * 6. Drops stored API responses older than 24 days, and clears video IDs
    *    not confirmed with YouTube for 24 days.
-   * 7. Deletes notifications quoting YouTube video links once no channel
-   *    needs them or after 24 days.
+   * 7. Deletes every notification about YouTube after 24 days (they may
+   *    quote a channel name, a video link or YouTube's error text), and
+   *    those quoting video links once no channel needs them.
    */
   async runDailyPurge(now = new Date()) {
     const result = {
@@ -627,8 +629,8 @@ export class YouTubeDataDeletionService {
       )
     ).count;
 
-    // 7. Notifications quoting a YouTube video link, in Workspaces with no
-    // connected YouTube channel, or older than 24 days anywhere.
+    // 7. Notifications about YouTube older than 24 days anywhere, and those
+    // quoting a video link in Workspaces with no connected YouTube channel.
     const notices = await this._repository.deleteYouTubeNotifications(
       daysAgo(YOUTUBE_DATA_MAX_AGE_DAYS)
     );

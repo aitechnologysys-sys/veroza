@@ -9,8 +9,6 @@ const NOW = new Date('2026-12-11T00:00:00Z');
 const VIDEO_NOTICES = {
   organizationId: 'org-1',
   videoRefs: ['dQw4w9WgXcQ', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
-  // Read before the scrub, to find the notices that name the channel.
-  channelName: 'My Channel',
 };
 
 const youtubeRow = (over: Record<string, any> = {}) => ({
@@ -773,7 +771,6 @@ describe('YouTubeDataDeletionService — publish notifications', () => {
     expect(repo.purgeIntegration).toHaveBeenCalledWith('int-1', ['post-1', 'post-2'], {
       organizationId: 'org-1',
       videoRefs: ['vid-1'],
-      channelName: 'My Channel',
     });
   });
 

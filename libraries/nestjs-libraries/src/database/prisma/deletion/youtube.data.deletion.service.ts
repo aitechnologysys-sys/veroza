@@ -286,7 +286,6 @@ export class YouTubeDataDeletionService {
     await this._repository.purgeIntegration(integration.id, postIds, {
       organizationId: integration.organizationId,
       videoRefs,
-      channelName: integration.name,
     });
 
     // A sleeping post workflow keeps a copy of the post in its Temporal

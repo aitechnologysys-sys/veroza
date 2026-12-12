@@ -451,17 +451,18 @@ export class YouTubeDataRepository {
 
   /**
    * Which of the Workspace's YouTube notices go with one deleted channel:
-   * those naming it, and, when no other live YouTube channel is left in the
-   * Workspace, every notice about YouTube (error text from the API does not
-   * name the channel). Notices about a remaining channel stay: they may be
-   * its reconnect warning. The daily safety net deletes those at 24 days.
+   * every notice about YouTube that does not name a YouTube channel still
+   * live in the Workspace. A notice without a channel name (YouTube's error
+   * text, "could not refresh your youtube channel") cannot be tied to one
+   * channel, so it goes too; the in-app copy of another channel's reconnect
+   * notice may go with it (its email was sent, and the channel stays
+   * flagged). With no YouTube channel left, every notice about YouTube goes.
    */
   private async channelNoticeFilter(
     id: string,
-    organizationId: string,
-    channelName: string
-  ): Promise<Prisma.NotificationsWhereInput | undefined> {
-    const othersLive = await this._integration.model.integration.count({
+    organizationId: string
+  ): Promise<Prisma.NotificationsWhereInput> {
+    const remaining = await this._integration.model.integration.findMany({
       where: {
         id: { not: id },
         organizationId,
@@ -469,17 +470,31 @@ export class YouTubeDataRepository {
         deletedAt: null,
         ...notTombstoned,
       },
+      select: { name: true },
     });
-    if (!othersLive) {
-      return { organizationId, ...mentions(YOUTUBE_MENTION_PATTERNS) };
-    }
-    const name = (channelName || '').trim();
-    if (!name || name === YOUTUBE_TOMBSTONE_NAME) {
-      return undefined;
-    }
+    const names = [
+      ...new Set(
+        remaining.map((r) => (r.name || '').trim()).filter(Boolean)
+      ),
+    ];
+    // Names are matched in the text only: `link` is often NULL, and in SQL
+    // NOT (... OR link LIKE ...) is then NULL, which would keep every notice.
     return {
       organizationId,
-      AND: [mentions(YOUTUBE_MENTION_PATTERNS), mentions([name])],
+      AND: [
+        mentions(YOUTUBE_MENTION_PATTERNS),
+        ...(names.length
+          ? [
+              {
+                NOT: {
+                  OR: names.map((name) => ({
+                    content: { contains: name, mode: 'insensitive' as const },
+                  })),
+                },
+              },
+            ]
+          : []),
+      ],
     };
   }
 
@@ -492,9 +507,9 @@ export class YouTubeDataRepository {
    *   `error` = API error text) are cleared and the post is retired. The
    *   customer's own text and settings stay, as with the Meta scrub.
    * - Plugs, their stored data and webhook links: removed.
-   * - `Notifications` quoting one of the channel's videos, naming the
-   *   channel, or (when it was the Workspace's last YouTube channel) about
-   *   YouTube at all: removed.
+   * - `Notifications` quoting one of the channel's videos, and every
+   *   notice about YouTube that does not name a remaining YouTube channel
+   *   of the Workspace: removed.
    * - `Integration`: turned into a tombstone (see youtube.tombstone.ts).
    */
   async purgeIntegration(
@@ -503,7 +518,6 @@ export class YouTubeDataRepository {
     notices: {
       organizationId: string;
       videoRefs: string[];
-      channelName?: string;
     } = {
       organizationId: '',
       videoRefs: [],
@@ -511,11 +525,7 @@ export class YouTubeDataRepository {
   ) {
     const now = new Date();
     const channelNotices = notices.organizationId
-      ? await this.channelNoticeFilter(
-          id,
-          notices.organizationId,
-          notices.channelName
-        )
+      ? await this.channelNoticeFilter(id, notices.organizationId)
       : undefined;
 
     await this._transaction.model.$transaction([

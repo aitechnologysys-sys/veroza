@@ -139,10 +139,13 @@ Workspaces with no connected YouTube channel (`notificationsDeleted` in its log)
 Emails already sent are outside Postaryx's control.
 
 **Notices go with the channel.** Deleting a channel also deletes the Workspace's
-notices that quote its videos or name it and mention YouTube; when it was the
-Workspace's last YouTube channel, every notice there that mentions YouTube (API error
-text does not name the channel). Notices about another remaining channel stay, since
-one may be its reconnect warning; the 24-day rule removes them later.
+notices that quote its videos, and every notice there that mentions YouTube and does
+not name a YouTube channel still live in the Workspace (names are matched in the
+notice text, any letter case). YouTube's error text and "could not refresh your youtube
+channel" notices name no channel, so they cannot be tied to one and go with every
+deletion. The cost: the in-app copy of another channel's reconnect notice may go too;
+its email was already sent, and that channel stays flagged. Notices naming a remaining
+channel stay until the 24-day rule removes them.
 
 **Scheduled posts in Temporal.** A scheduled post's workflow sleeps until the publish
 date, and Temporal keeps its history while it is open. `getPost` therefore returns

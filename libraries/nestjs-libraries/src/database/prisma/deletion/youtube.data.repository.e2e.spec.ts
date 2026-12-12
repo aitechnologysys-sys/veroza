@@ -101,38 +101,41 @@ describeDb('YouTubeDataRepository notifications (real Postgres)', () => {
     await notice(org, 'We couldn\'t post to youtube for Cooking With Ana because it\'s disabled');
     await notice(org, 'Your post has been published on LinkedIn at https://linkedin.com/1');
 
-    await repository.purgeIntegration(channel.id, [], {
-      organizationId: org,
-      videoRefs: [],
-      channelName: 'Cooking With Ana',
-    });
+    await repository.purgeIntegration(channel.id, [], { organizationId: org, videoRefs: [] });
 
     await expect(remaining(org)).resolves.toEqual([
       'Your post has been published on LinkedIn at https://linkedin.com/1',
     ]);
   });
 
-  it('purgeIntegration with another YouTube channel left deletes only the notices naming the deleted one', async () => {
+  it('purgeIntegration with other YouTube channels left keeps only the YouTube notices naming one of them', async () => {
     const org = await makeOrg();
+    const other = await makeOrg();
     const channel = await makeChannel(org, { name: 'Cooking With Ana' });
     await makeChannel(org, { name: 'Travel Vlog' });
+    await makeChannel(org, { name: 'Gone Channel', deletedAt: now }); // not live: does not protect
+    await makeChannel(other, { name: 'Elsewhere' });
     await notice(org, 'Error posting on youtube for Cooking With Ana: quotaExceeded');
-    await notice(org, 'We couldn\'t post to youtube for Travel Vlog because you need to reconnect it');
+    // Unnamed YouTube error text: cannot be tied to one channel, so it goes.
+    await notice(org, 'An error occurred while posting on youtube: The request cannot be completed because you have exceeded your quota');
     await notice(org, 'Could not refresh your youtube channel invalid_grant. Please go back');
-    // Not about YouTube: kept even though it quotes the name.
+    await notice(org, 'We couldn\'t post to youtube for Gone Channel because it\'s disabled');
+    // Names a remaining channel (any letter case): kept.
+    await notice(org, 'We couldn\'t post to youtube for travel vlog because you need to reconnect it');
+    // Not about YouTube: kept, even when it quotes the deleted channel's name.
     await notice(org, 'Cooking With Ana is also on LinkedIn');
+    await notice(org, 'Your post has been published on LinkedIn at https://linkedin.com/1');
+    // Another Workspace: untouched.
+    await notice(other, 'An error occurred while posting on youtube: quota');
 
-    await repository.purgeIntegration(channel.id, [], {
-      organizationId: org,
-      videoRefs: [],
-      channelName: 'Cooking With Ana',
-    });
+    await repository.purgeIntegration(channel.id, [], { organizationId: org, videoRefs: [] });
 
     await expect(remaining(org)).resolves.toEqual([
       'Cooking With Ana is also on LinkedIn',
-      'Could not refresh your youtube channel invalid_grant. Please go back',
-      'We couldn\'t post to youtube for Travel Vlog because you need to reconnect it',
+      'We couldn\'t post to youtube for travel vlog because you need to reconnect it',
+      'Your post has been published on LinkedIn at https://linkedin.com/1',
     ]);
+    await expect(remaining(other)).resolves.toHaveLength(1);
   });
 
   it('deleteYouTubeNotifications deletes every notice about YouTube past the cutoff, links or not', async () => {

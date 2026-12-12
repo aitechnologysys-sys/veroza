@@ -213,8 +213,10 @@ from a production dump, would end real users' Google grants when its YouTube dat
 job runs (it runs at every orchestrator start), whatever `YOUTUBE_CLIENT_ID` it
 is configured with, and its notice emails would reach real users.
 
-Set **`YOUTUBE_GOOGLE_CALLS=false`** on every environment that is not production
-(the orchestrator and the backend). Then the YouTube data job:
+There is no staging environment today, so this setting is only needed if a
+staging or test copy of production data is ever created. In that case, set
+**`YOUTUBE_GOOGLE_CALLS=false`** there (the orchestrator and the backend). Then
+the YouTube data job:
 
 - makes no Google call: no revoke (`youtube_revoke_skipped_google_calls_disabled`),
   no retry of queued revokes, no grant or video check;

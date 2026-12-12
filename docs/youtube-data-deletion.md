@@ -94,8 +94,19 @@ within the 30 days allowed for a revocation in the Google Account. If the daily
 grant check finds that a flagged channel's grant and metadata work again (a
 passing failure), it lifts the flag (`youtube_reconnect_flag_cleared`).
 
+**A failed refresh never puts a picked channel back in the picker.** A YouTube
+token refresh also re-reads the channel (`reConnect`, `channels.list`); when that
+fails (quota, network), `RefreshIntegrationService.setBetweenSteps` flags the
+channel for reconnect like a refused grant. It used to set `inBetweenSteps`, and
+the daily job then took the live channel for an abandoned picker and deleted it a
+day later. A picker row counts as abandoned only if no channel was ever picked on
+it (`internalId = rootInternalId`, `isNeverPickedYouTubeRow`); a legacy row with no
+`rootInternalId` counts as picked.
+
 The daily job (`runDailyPurge`) also:
 
+- moves picked channels a failed refresh left in the picker state (before the fix
+  above) to the reconnect flow, with the notice (`stuckMovedToReconnect`);
 - starts the 7-day window, with the notice, for channels flagged before
   `refreshNeededAt` existed (`windowsStarted`); a channel is never deleted before
   its window has started;
@@ -103,6 +114,9 @@ The daily job (`runDailyPurge`) also:
   never picked);
 - warns the Workspace once when a channel's metadata has not been refreshed for
   17 days (`metadataWarnedAt`, cleared by the next refresh), and deletes it at 24.
+  A connect or reconnect counts as a refresh: the picker save has just fetched the
+  channel's name and picture, so it sets `metadataRefreshedAt` and clears
+  `metadataWarnedAt`. A token refresh does not (it re-saves the stored details).
   Failed metadata fetches are logged (`youtube_metadata_fetch_failed`) and counted
   (`metadataFetchFailed`);
 - tells the Workspace, without naming the channel (a notice is kept, and the name
@@ -118,11 +132,28 @@ The daily job (`runDailyPurge`) also:
   working, are cleared (`videosExpired`). Old posts then lose their "view on
   YouTube" link and per-video analytics;
 - deletes `Errors` rows for YouTube older than 24 days, clears YouTube API error text on
-posts last updated more than 24 days ago, and deletes notifications quoting a
-YouTube video link (`youtube.com/watch`, `youtu.be/`, `youtube.com/shorts`) in
-Workspaces with no connected YouTube channel, or older than 24 days anywhere
-(`notificationsDeleted` in its log). Publish emails already sent are outside
-Postaryx's control.
+posts last updated more than 24 days ago, and deletes every notification about
+YouTube (mentioning `youtube` or `youtu.be`: they can quote a channel's name, a video
+link or YouTube's error text) older than 24 days, and those quoting a video link in
+Workspaces with no connected YouTube channel (`notificationsDeleted` in its log).
+Emails already sent are outside Postaryx's control.
+
+**Notices go with the channel.** Deleting a channel also deletes the Workspace's
+notices that quote its videos or name it and mention YouTube; when it was the
+Workspace's last YouTube channel, every notice there that mentions YouTube (API error
+text does not name the channel). Notices about another remaining channel stay, since
+one may be its reconnect warning; the 24-day rule removes them later.
+
+**Scheduled posts in Temporal.** A scheduled post's workflow sleeps until the publish
+date, and Temporal keeps its history while it is open. `getPost` therefore returns
+only the post's `id`, `state` and `publishDate`, never the channel row (tokens, name,
+picture); the channel is read after the sleep. Every YouTube deletion terminates the
+deleted posts' running workflows (`YouTubePostWorkflows`, by the Workspace's
+`organizationId` search attribute; `workflowsStopped` / `workflowsNotStopped` in
+`youtube_data_deleted`), as the in-app Delete always did; the closed history then goes
+with the 72-hour retention. Workflows started before this release still hold the
+whole post: the pre-check's R8 counts scheduled YouTube posts; if it is above 0 at
+deploy, re-save those posts after the deploy (any edit restarts the workflow).
 
 ## Operations
 
@@ -136,7 +167,7 @@ Postaryx's control.
   |---|---|---|
   | Delete in the app, account deletion | at once (a failed inline run: next daily pass, ≤ ~1 day) | ≤ ~6 days (≤ ~7 after a failed inline run) |
   | Emailed deletion request | when an operator runs it: target 1 business day | that + ~6 days |
-  | Revoked or expired at Google | flagged ≤ ~1 day after; deleted after the 7-day window, ≤ ~9 days | ≤ ~15 days (policy allows 30) |
+  | Revoked or expired at Google | flagged ≤ ~1 day after; deleted after the 7-day window, ≤ ~9 days; with the circuit breaker open, ≤ 22 days | ≤ ~15 days, ≤ ~28 with the breaker open (policy allows 30) |
   | Any YouTube data not refreshed: channel details, video IDs, stored API responses (`Errors`), notices quoting videos | day 24 (+ ≤ 1 day) | ≤ ~31 days after the last refresh: a backup taken on day 24 holds day-0 data until ~day 30 |
 
   Every kind of stored YouTube data that is not refreshed is deleted at day 24, not 30
@@ -154,15 +185,22 @@ Postaryx's control.
 - Its result is logged as `youtube_daily_purge` (`revokePending` counts queued
   revokes still waiting for Google, `revokesRetried` those Google accepted on a retry,
   `revokesAbandoned` those given up); failures as `youtube_data_deletion_failed`.
-- `youtube_purge_circuit_open` means the job found more channels to delete
-  automatically (reconnect expired plus metadata stale) than
-  max(3, 20% of connected channels) and deleted none of them. That points at a
-  fault on our side, not at users: the OAuth app in Testing mode (refresh tokens
-  die after 7 days), a wrong `YOUTUBE_CLIENT_SECRET`, or a YouTube quota outage.
-  Fix the cause; the channels then refresh and lift their own flags. If the
-  deletions are genuine, set `YOUTUBE_PURGE_ALLOW_MASS_DELETION=true` on the
-  orchestrator for one pass and remove it afterwards. The breaker never holds
-  deletions someone asked for.
+- `youtube_purge_circuit_open` means the reconnect windows expiring in this pass
+  span more Workspaces than max(3, 20% of the Workspaces with a connected YouTube
+  channel), so those deletions are held. That points at a fault on our side, not
+  at users: the OAuth app in Testing mode (refresh tokens die after 7 days), a
+  wrong `YOUTUBE_CLIENT_SECRET`, or a YouTube quota outage. Fix the cause; the
+  channels then refresh and lift their own flags. If the deletions are genuine,
+  set `YOUTUBE_PURGE_ALLOW_MASS_DELETION=true` on the orchestrator for one pass and
+  remove it afterwards. **The breaker can only delay**: a channel flagged 21 days
+  ago (`YOUTUBE_RECONNECT_DEADLINE_DAYS`) is deleted anyway (`deletedPastDeadline`
+  in the event), so with 6 days of backups the 30 days hold. It never holds
+  deletions someone asked for, nor stale channel details (24 + 6 = 30 leaves no
+  room).
+- `youtube_purge_mass_metadata_warning` is the early alarm for the same faults:
+  the day-17 warnings of one pass span too many Workspaces. Those channels are
+  deleted in 7 days unless their details refresh; fix the cause now.
+  `youtube_purge_mass_stale_deletion` means that deletion is happening.
 - `youtube_revoke_gave_up` means a grant may still be live at Google although
   Postaryx holds no data or token for it any more. Look into why Google was
   unreachable for 5 days.
@@ -228,6 +266,22 @@ COMMIT;
 
 Then reconnect the test channels you need. Run it before the copy's backend or
 orchestrator starts for the first time.
+
+## Design decisions
+
+- **Trial abuse (accepted gap).** `checkPreviousConnections` stops a trial Workspace
+  from connecting an account some other Workspace already had, by `rootInternalId`
+  (for YouTube, the Google account ID), raw or as the md5 hash that account deletion
+  keeps for other providers. A deleted YouTube channel's tombstone keeps neither, so
+  the same Google account can start a new trial elsewhere. Keeping the ID, or a hash
+  of it, to block that would be data derived from the Google/YouTube grant kept past
+  the deletion, which the policy does not allow. Trial abuse through YouTube is accepted;
+  other signals (payment method, email) are where it should be caught.
+- **The revoke-retry queue stays in Redis.** A revoke Google could not accept must be
+  retried, and that needs the token. Keeping it in Postgres would put it into every
+  daily backup for 5 more days; Redis is not backed up, holds it with a 5-day TTL,
+  and loses nothing that matters if it evicts the key early (only the retries end
+  sooner, logged as `youtube_revoke_gave_up` once they run out).
 
 ## Runbook: emailed deletion request
 

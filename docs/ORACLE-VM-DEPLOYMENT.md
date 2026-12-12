@@ -392,12 +392,15 @@ sudo crontab -e
 > the `-p postaryx-prod` project name). Confirm with `docker volume ls`.
 
 **Retention is 5 days, on purpose.** The privacy policy promises that YouTube data
-is deleted within 7 days of a disconnect, revocation, deletion request or account
-deletion, and says backups are kept 5 days and deleted at the next daily cleanup.
-`-mtime +4` matches files at least 5 full days old; because the cleanup runs once
-a day, a dump is deleted when it is between 5 and just under 6 days old. With the
-app's own deletion taking at most a day, that stays inside 7 days. Do not raise it
-without changing the policy first.
+is deleted within 7 days of a disconnect in Postaryx, a deletion request or account
+deletion, within 30 days of access being revoked in the user's Google Account, and
+that stored YouTube data is refreshed or deleted within 30 days; it says backups are
+kept 5 days and deleted at the next daily cleanup. `-mtime +4` matches files at
+least 5 full days old; because the cleanup runs once a day, a dump is deleted when
+it is between 5 and just under 6 days old. With the app's own deletion taking at
+most a day, that stays inside 7 days, and the app deletes unrefreshed data at day 24
+so the backups are gone by day 30 (`docs/youtube-data-deletion.md`). Do not raise it
+without changing the policy and `BACKUP_RETENTION_DAYS` first.
 
 Copy `/opt/backups/` **off the VM** (OCI Object Storage via `oci os object put`,
 or `rsync` elsewhere). Any off-VM copy must expire on the same 5-day schedule

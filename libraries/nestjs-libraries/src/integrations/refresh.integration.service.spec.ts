@@ -291,3 +291,77 @@ describe('RefreshIntegrationService — YouTube refused grants', () => {
     expect(integrationService.createOrUpdateIntegration).not.toHaveBeenCalled();
   });
 });
+
+describe('RefreshIntegrationService.setBetweenSteps — YouTube', () => {
+  const build = (flagged = true) => {
+    const integrationService = {
+      refreshNeeded: jest.fn(async () => flagged),
+      setBetweenRefreshSteps: jest.fn(async () => undefined),
+      informAboutRefreshError: jest.fn(async () => undefined),
+    };
+    const service = new RefreshIntegrationService(
+      {} as any,
+      integrationService as any,
+      {} as any
+    );
+    return { service, integrationService };
+  };
+
+  const picked = {
+    ...INTEGRATION,
+    providerIdentifier: 'youtube',
+    internalId: 'UCoP5h8Sb8eGq7MdRK7n6VmA',
+    rootInternalId: '100840906769332787019',
+  } as any;
+
+  it('flags a picked channel for reconnect instead of putting it back in the picker', async () => {
+    const { service, integrationService } = build();
+
+    await service.setBetweenSteps(picked, 'quotaExceeded');
+
+    expect(integrationService.setBetweenRefreshSteps).not.toHaveBeenCalled();
+    expect(integrationService.refreshNeeded).toHaveBeenCalledWith('org-1', picked.id);
+    expect(integrationService.informAboutRefreshError).toHaveBeenCalledWith(
+      'org-1',
+      picked,
+      'quotaExceeded'
+    );
+  });
+
+  it('does not notify again when the channel was already flagged', async () => {
+    const { service, integrationService } = build(false);
+
+    await service.setBetweenSteps(picked, 'quotaExceeded');
+
+    expect(integrationService.informAboutRefreshError).not.toHaveBeenCalled();
+  });
+
+  it('treats a legacy row with no rootInternalId as picked', async () => {
+    const { service, integrationService } = build();
+
+    await service.setBetweenSteps({ ...picked, rootInternalId: null }, '');
+
+    expect(integrationService.setBetweenRefreshSteps).not.toHaveBeenCalled();
+    expect(integrationService.refreshNeeded).toHaveBeenCalled();
+  });
+
+  it('keeps the picker state for a row on which no channel was picked yet', async () => {
+    const { service, integrationService } = build();
+    const neverPicked = { ...picked, internalId: picked.rootInternalId };
+
+    await service.setBetweenSteps(neverPicked, '');
+
+    expect(integrationService.setBetweenRefreshSteps).toHaveBeenCalledWith(neverPicked.id);
+    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+  });
+
+  it('leaves other providers on the picker path', async () => {
+    const { service, integrationService } = build();
+    const page = { ...picked, providerIdentifier: 'facebook' };
+
+    await service.setBetweenSteps(page, '');
+
+    expect(integrationService.setBetweenRefreshSteps).toHaveBeenCalledWith(page.id);
+    expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+  });
+});

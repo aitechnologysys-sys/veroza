@@ -250,16 +250,65 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
     await expect(repository.sharesGrantWithLiveChannel(abandoned!)).resolves.toBe(true);
   });
 
+  // A picker row as the sign-in step leaves it: the Google account ID as both
+  // internalId and rootInternalId, no channel picked yet.
+  const makePicker = (org: string) => {
+    const google = `google-${randomUUID()}`;
+    return makeChannel(org, { inBetweenSteps: true, internalId: google, rootInternalId: google });
+  };
+  const age = (id: string, days: number) =>
+    prisma.$executeRaw`UPDATE "Integration" SET "updatedAt" = ${daysAgo(days)} WHERE id = ${id}`;
+
   it('purges pickers abandoned for a day, not ones in use', async () => {
     const org = await makeOrg();
-    const fresh = await makeChannel(org, { inBetweenSteps: true });
-    const old = await makeChannel(org, { inBetweenSteps: true });
-    await prisma.$executeRaw`UPDATE "Integration" SET "updatedAt" = ${daysAgo(2)} WHERE id = ${old.id}`;
+    const fresh = await makePicker(org);
+    const old = await makePicker(org);
+    await age(old.id, 2);
 
     const pending = await repository.findPendingPurge(daysAgo(1));
 
     expect(pending).toContain(old.id);
     expect(pending).not.toContain(fresh.id);
+  });
+
+  it('never purges a picked channel that a failed refresh left in the picker state', async () => {
+    const org = await makeOrg();
+    const stuck = await makeChannel(org, { inBetweenSteps: true });
+    const legacy = await makeChannel(org, { inBetweenSteps: true, rootInternalId: null });
+    await age(stuck.id, 5);
+    await age(legacy.id, 5);
+
+    const pending = await repository.findPendingPurge(daysAgo(1));
+
+    expect(pending).not.toContain(stuck.id);
+    expect(pending).not.toContain(legacy.id);
+    const found = (await repository.findStuckPickedChannels()).map((r) => r.id);
+    expect(found).toEqual(expect.arrayContaining([stuck.id, legacy.id]));
+  });
+
+  it('a stuck channel moves to the reconnect flow once, keeping a running window', async () => {
+    const org = await makeOrg();
+    const picker = await makePicker(org);
+    const stuck = await makeChannel(org, { inBetweenSteps: true });
+    const windowStart = daysAgo(3);
+    const flaggedEarlier = await makeChannel(org, {
+      inBetweenSteps: true,
+      refreshNeeded: true,
+      refreshNeededAt: windowStart,
+    });
+
+    expect((await repository.findStuckPickedChannels()).map((r) => r.id)).not.toContain(picker.id);
+    await expect(repository.moveStuckChannelToReconnect(stuck.id)).resolves.toBe(true);
+    await expect(repository.moveStuckChannelToReconnect(stuck.id)).resolves.toBe(false);
+    await expect(repository.moveStuckChannelToReconnect(flaggedEarlier.id)).resolves.toBe(true);
+
+    const moved = await prisma.integration.findUnique({ where: { id: stuck.id } });
+    expect(moved).toMatchObject({ inBetweenSteps: false, refreshNeeded: true });
+    expect(moved!.refreshNeededAt).not.toBeNull();
+    const kept = await prisma.integration.findUnique({ where: { id: flaggedEarlier.id } });
+    expect(kept!.refreshNeededAt!.getTime()).toBe(windowStart.getTime());
+    // Back in the connected set, so the daily check can heal it or the window can expire.
+    expect((await repository.findActive()).map((r) => r.id)).toContain(stuck.id);
   });
 
   it('finds expired reconnects, windows not started, stale and to-be-warned channels', async () => {

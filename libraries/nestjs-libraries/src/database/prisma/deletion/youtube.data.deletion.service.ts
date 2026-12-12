@@ -431,9 +431,11 @@ export class YouTubeDataDeletionService {
    *
    * 0. Retries revokes Google could not accept (YouTubeRevokeQueue).
    * 1. Finishes deletions someone asked for (disconnect, account deletion,
-   *    deletion request) and purges abandoned channel pickers.
-   * 2. Starts the reconnect window, with a notice, for channels flagged
-   *    before the window existed.
+   *    deletion request) and purges abandoned channel pickers (rows on
+   *    which no channel was ever picked).
+   * 2. Moves picked channels a failed refresh left in the picker state to
+   *    the reconnect flow, and starts the reconnect window, with a notice,
+   *    for channels flagged before the window existed.
    * 3. Checks every connected channel's grant with Google and refreshes its
    *    metadata. A refused grant is flagged for reconnect (never deleted on
    *    the spot); a flag on a channel that works again is lifted.
@@ -451,6 +453,7 @@ export class YouTubeDataDeletionService {
       revokePending: 0,
       revokesRetried: 0,
       revokesAbandoned: 0,
+      stuckMovedToReconnect: 0,
       windowsStarted: 0,
       refreshed: 0,
       flagged: 0,
@@ -497,7 +500,21 @@ export class YouTubeDataDeletionService {
       'safety_net'
     );
 
-    // 2. Reconnect windows that never started.
+    // 2. Channels a failed refresh left in the picker state: flagged, with a
+    // 7-day reconnect window and notice, like any refused grant.
+    for (const row of await this._repository.findStuckPickedChannels()) {
+      try {
+        if (await this._repository.moveStuckChannelToReconnect(row.id)) {
+          result.stuckMovedToReconnect += 1;
+          await this.notifyReconnect(row);
+        }
+      } catch (err) {
+        result.failed += 1;
+        this.logFailure(row.id, 'safety_net', err);
+      }
+    }
+
+    // Reconnect windows that never started.
     for (const row of await this._repository.findFlaggedWithoutWindow()) {
       try {
         if (await this._repository.startReconnectWindow(row.id)) {

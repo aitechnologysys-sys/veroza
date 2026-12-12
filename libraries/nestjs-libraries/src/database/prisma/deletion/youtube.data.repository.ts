@@ -8,6 +8,7 @@ import {
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import {
   GOOGLE_GRANT_PROVIDERS,
+  isNeverPickedYouTubeRow,
   YOUTUBE_PROVIDER,
   YOUTUBE_TOMBSTONE_NAME,
   YOUTUBE_TOMBSTONE_PREFIX,
@@ -121,27 +122,90 @@ export class YouTubeDataRepository {
    * YouTube rows whose deletion someone asked for: disconnected channels,
    * channels of deleted organizations, and channel pickers abandoned before
    * `abandonedPickerBefore` (a login whose channel was never picked).
+   *
+   * A picker row counts only if no channel was ever picked on it
+   * (isNeverPickedYouTubeRow). A picked channel in the picker state is a
+   * live channel a failed refresh put there: findStuckPickedChannels hands
+   * it to the reconnect flow instead.
    */
-  findPendingPurge(abandonedPickerBefore: Date) {
-    return this._integration.model.integration
-      .findMany({
-        where: {
-          providerIdentifier: YOUTUBE_PROVIDER,
-          ...notTombstoned,
-          OR: [
-            { deletedAt: { not: null } },
-            { organization: { deletedAt: { not: null } } },
-            {
-              inBetweenSteps: true,
-              // updatedAt, not createdAt: a reconnect puts an old row back
-              // into the picker.
-              updatedAt: { lt: abandonedPickerBefore },
-            },
-          ],
-        },
-        select: { id: true },
-      })
-      .then((rows) => rows.map((r) => r.id));
+  async findPendingPurge(abandonedPickerBefore: Date) {
+    const rows = await this._integration.model.integration.findMany({
+      where: {
+        providerIdentifier: YOUTUBE_PROVIDER,
+        ...notTombstoned,
+        OR: [
+          { deletedAt: { not: null } },
+          { organization: { deletedAt: { not: null } } },
+          {
+            inBetweenSteps: true,
+            // updatedAt, not createdAt: a reconnect puts an old row back
+            // into the picker.
+            updatedAt: { lt: abandonedPickerBefore },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        internalId: true,
+        rootInternalId: true,
+        inBetweenSteps: true,
+        deletedAt: true,
+        organization: { select: { deletedAt: true } },
+      },
+    });
+
+    return rows
+      .filter(
+        (row) =>
+          row.deletedAt ||
+          row.organization?.deletedAt ||
+          isNeverPickedYouTubeRow(row)
+      )
+      .map((row) => row.id);
+  }
+
+  /**
+   * Live channels stuck in the picker state although a channel was picked:
+   * before the fix in RefreshIntegrationService.setBetweenSteps, a failed
+   * refresh during a post put them there.
+   */
+  async findStuckPickedChannels() {
+    const rows = await this._integration.model.integration.findMany({
+      where: {
+        providerIdentifier: YOUTUBE_PROVIDER,
+        deletedAt: null,
+        inBetweenSteps: true,
+        organization: { deletedAt: null },
+        ...notTombstoned,
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        internalId: true,
+        rootInternalId: true,
+      },
+    });
+    return rows.filter((row) => !isNeverPickedYouTubeRow(row));
+  }
+
+  /**
+   * Moves a stuck channel to the reconnect flow: out of the picker state,
+   * flagged, with its 7-day window started (kept if one is already running).
+   * True only for the call that moved it.
+   */
+  async moveStuckChannelToReconnect(id: string) {
+    const { count } = await this._integration.model.integration.updateMany({
+      where: { id, deletedAt: null, inBetweenSteps: true },
+      data: { inBetweenSteps: false, refreshNeeded: true },
+    });
+    if (count !== 1) {
+      return false;
+    }
+    await this._integration.model.integration.updateMany({
+      where: { id, refreshNeededAt: null },
+      data: { refreshNeededAt: new Date() },
+    });
+    return true;
   }
 
   /** Connected channels that have waited for a reconnect since the cutoff. */

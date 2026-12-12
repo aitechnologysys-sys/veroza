@@ -36,6 +36,20 @@ export const isYouTubeTombstone = (integration: {
   integration.internalId.startsWith(YOUTUBE_TOMBSTONE_PREFIX);
 
 /**
+ * A YouTube row whose channel was never picked: the sign-in step stores the
+ * Google account ID as both internalId and rootInternalId, and picking a
+ * channel replaces internalId with the channel ID. Anything else (including
+ * a legacy row with no rootInternalId) counts as a picked channel, the safe
+ * side: a picked channel is never purged as an abandoned picker.
+ */
+export const isNeverPickedYouTubeRow = (integration: {
+  internalId: string;
+  rootInternalId?: string | null;
+}) =>
+  !!integration.rootInternalId &&
+  integration.internalId === integration.rootInternalId;
+
+/**
  * True when a URL points at a file in Postaryx's own storage (local uploads
  * or the Cloudflare bucket), not at Google's servers. Only such a URL may be
  * handed to the storage provider's removeFile: the bucket provider deletes

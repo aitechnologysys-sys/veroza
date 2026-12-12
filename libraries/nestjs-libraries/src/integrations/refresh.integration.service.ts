@@ -8,6 +8,10 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { TemporalService } from 'nestjs-temporal-core';
 import { timer } from '@gitroom/helpers/utils/timer';
+import {
+  isNeverPickedYouTubeRow,
+  YOUTUBE_PROVIDER,
+} from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.tombstone';
 
 @Injectable()
 export class RefreshIntegrationService {
@@ -63,6 +67,29 @@ export class RefreshIntegrationService {
   }
 
   public async setBetweenSteps(integration: Integration, cause = '') {
+    // YouTube: a picked channel must never go back to the picker state. The
+    // daily purge treats a picker row a day old as abandoned and deletes it,
+    // so a passing failure here (a quota error in reConnect's channels.list)
+    // would delete a working channel. Flag it for reconnect instead: the
+    // 7-day window, its notice and the purge's circuit breaker apply.
+    if (
+      integration.providerIdentifier === YOUTUBE_PROVIDER &&
+      !isNeverPickedYouTubeRow(integration)
+    ) {
+      const flagged = await this._integrationService.refreshNeeded(
+        integration.organizationId,
+        integration.id
+      );
+      if (flagged) {
+        await this._integrationService.informAboutRefreshError(
+          integration.organizationId,
+          integration,
+          cause
+        );
+      }
+      return;
+    }
+
     await this._integrationService.setBetweenRefreshSteps(integration.id);
     await this._integrationService.informAboutRefreshError(
       integration.organizationId,

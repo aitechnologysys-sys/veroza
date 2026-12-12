@@ -73,6 +73,8 @@ const makeRepo = (rows: any[] = [youtubeRow()]) => {
     countConnected: jest.fn(async () => 100),
     clearReconnectFlag: jest.fn(async () => true),
     findFlaggedWithoutWindow: jest.fn(async () => [] as any[]),
+    findStuckPickedChannels: jest.fn(async () => [] as any[]),
+    moveStuckChannelToReconnect: jest.fn(async () => true),
     startReconnectWindow: jest.fn(async () => true),
     sharesGrantWithLiveChannel: jest.fn(async () => false),
     pictureUsedElsewhere: jest.fn(async () => false),
@@ -971,6 +973,33 @@ describe('YouTubeDataDeletionService — Phase A daily purge', () => {
     const [, subject, message] = notifications.inAppNotification.mock.calls[0] as any[];
     expect(subject).toMatch(/reconnected/);
     expect(message).toMatch(/within 7 days/);
+  });
+
+  it('moves a picked channel stuck in the picker state to the reconnect flow, with a notice, and never deletes it', async () => {
+    const repo = makeRepo();
+    repo.findStuckPickedChannels.mockResolvedValue([{ id: 'int-1', organizationId: 'org-1' }]);
+    const notifications = notifier();
+
+    const result = await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+
+    expect(repo.moveStuckChannelToReconnect).toHaveBeenCalledWith('int-1');
+    expect(result.stuckMovedToReconnect).toBe(1);
+    expect(result.purged).toBe(0);
+    const [, subject, message] = notifications.inAppNotification.mock.calls[0] as any[];
+    expect(subject).toMatch(/reconnected/);
+    expect(message).toMatch(/within 7 days/);
+  });
+
+  it('does not notify again for a stuck channel another pass already moved', async () => {
+    const repo = makeRepo();
+    repo.findStuckPickedChannels.mockResolvedValue([{ id: 'int-1', organizationId: 'org-1' }]);
+    repo.moveStuckChannelToReconnect.mockResolvedValue(false);
+    const notifications = notifier();
+
+    const result = await buildN(repo, makeProvider(), notifications).runDailyPurge(NOW);
+
+    expect(result.stuckMovedToReconnect).toBe(0);
+    expect(notifications.inAppNotification).not.toHaveBeenCalled();
   });
 
   it('does not notify twice when the window was already started', async () => {

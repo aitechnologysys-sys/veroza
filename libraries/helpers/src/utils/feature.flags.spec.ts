@@ -3,6 +3,9 @@ import {
   featureFlagsForClient,
   isApiKeyEnabled,
   isFeatureEnabled,
+  automationPolicyWarnings,
+  logAutomationPolicyWarnings,
+  WEBHOOKS_YOUTUBE_WARNING,
   whenEnabled,
   type FeatureFlag,
 } from './feature.flags';
@@ -16,11 +19,14 @@ describe('feature flags', () => {
   });
   beforeEach(() => {
     for (const name of Object.values(FEATURE_FLAGS)) delete process.env[name];
+    delete process.env.POSTARYX_WEBHOOKS_EXCLUDE;
   });
 
   it('every flag is off when its variable is unset', () => {
     for (const flag of flags) expect(isFeatureEnabled(flag)).toBe(false);
-    expect(Object.values(featureFlagsForClient()).every((v) => v === false)).toBe(true);
+    const { webhooksExclude, ...client } = featureFlagsForClient();
+    expect(Object.values(client).every((v) => v === false)).toBe(true);
+    expect(webhooksExclude).toEqual([]);
     expect(isApiKeyEnabled()).toBe(false);
   });
 
@@ -54,5 +60,42 @@ describe('feature flags', () => {
     process.env.POSTARYX_ENABLE_WEBHOOKS = 'true';
     expect(whenEnabled('webhooks', ['a', 'b'])).toEqual(['a', 'b']);
     expect(whenEnabled('mcp', ['a'])).toEqual([]);
+  });
+
+  describe('startup policy warning', () => {
+    it('warns when webhooks are on and youtube is not excluded', () => {
+      process.env.POSTARYX_ENABLE_WEBHOOKS = 'true';
+      expect(automationPolicyWarnings()).toEqual([WEBHOOKS_YOUTUBE_WARNING]);
+
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = 'tiktok, x';
+      expect(automationPolicyWarnings()).toEqual([WEBHOOKS_YOUTUBE_WARNING]);
+    });
+
+    it('is quiet when youtube is excluded, in any case or position', () => {
+      process.env.POSTARYX_ENABLE_WEBHOOKS = 'true';
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = 'tiktok, YouTube ';
+      expect(automationPolicyWarnings()).toEqual([]);
+    });
+
+    it('is quiet while webhooks are off, whatever the list says', () => {
+      expect(automationPolicyWarnings()).toEqual([]);
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = 'tiktok';
+      expect(automationPolicyWarnings()).toEqual([]);
+    });
+
+    it('logs the exact message through the given logger', () => {
+      process.env.POSTARYX_ENABLE_WEBHOOKS = 'true';
+      const warn = jest.fn();
+      logAutomationPolicyWarnings(warn);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        'Webhooks are enabled for YouTube \u2013 this breaks YouTube API policy III.I.15'
+      );
+    });
+
+    it('client flags carry the parsed exclusion list', () => {
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = ' YouTube,tiktok ';
+      expect(featureFlagsForClient().webhooksExclude).toEqual(['youtube', 'tiktok']);
+    });
   });
 });

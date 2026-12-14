@@ -16,6 +16,7 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
 
 const sampleUploadUrl =
   process.env.NEXT_PUBLIC_POSTARYX_UPLOAD_URL ||
@@ -139,6 +140,16 @@ export const AddOrEditWebhook: FC<{
   const fetch = useFetch();
   const t = useT();
   const options = getWebhookOptions(t);
+  // Channels on platforms in POSTARYX_WEBHOOKS_EXCLUDE never get webhooks
+  // (the orchestrator skips them too), so they are not offered here.
+  const { features } = useVariables();
+  const notExcluded = useCallback(
+    (p: any) =>
+      !features.webhooksExclude.includes(
+        String(p?.identifier ?? p?.providerIdentifier ?? '').toLowerCase()
+      ),
+    [features.webhooksExclude]
+  );
   const [allIntegrations, setAllIntegrations] = useState(
     (data?.integrations?.length || 0) > 0 ? options[1] : options[0]
   );
@@ -149,7 +160,10 @@ export const AddOrEditWebhook: FC<{
     values: {
       name: data?.name || '',
       url: data?.url || '',
-      integrations: data?.integrations?.map((p: any) => p.integration) || [],
+      integrations:
+        data?.integrations
+          ?.map((p: any) => p.integration)
+          .filter(notExcluded) || [],
     },
   });
   const integrations = form.watch('integrations');
@@ -276,7 +290,7 @@ export const AddOrEditWebhook: FC<{
             </Select>
             {allIntegrations.value === 'specific' && dataList && !isLoading && (
               <PickPlatforms
-                integrations={dataList.integrations}
+                integrations={dataList.integrations.filter(notExcluded)}
                 selectedIntegrations={integrations as any[]}
                 onChange={(e) => form.setValue('integrations', e)}
                 singleSelect={false}

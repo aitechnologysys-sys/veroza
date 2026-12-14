@@ -22,12 +22,17 @@ describe('PostActivity.sendWebhooks follows POSTARYX_ENABLE_WEBHOOKS', () => {
       { url: 'https://hooks.example/1', integrations: [] },
     ]),
   };
+  let provider: string | undefined = 'youtube';
   const postService = {
-    getPostByForWebhookId: jest.fn(async () => ({
-      id: 'post-1',
-      content: 'hello',
-      releaseURL: 'https://www.youtube.com/watch?v=abc',
-    })),
+    // the repository returns a list of rows (normally one)
+    getPostByForWebhookId: jest.fn(async () => [
+      {
+        id: 'post-1',
+        content: 'hello',
+        releaseURL: 'https://www.youtube.com/watch?v=abc',
+        integration: provider ? { id: 'int-1', providerIdentifier: provider } : null,
+      },
+    ]),
   };
   const activity = new PostActivity(
     postService as any,
@@ -44,6 +49,7 @@ describe('PostActivity.sendWebhooks follows POSTARYX_ENABLE_WEBHOOKS', () => {
     global.fetch = fetchMock as any;
   });
   afterEach(() => {
+    provider = 'youtube';
     process.env = { ...env };
     global.fetch = realFetch;
     jest.clearAllMocks();
@@ -59,8 +65,49 @@ describe('PostActivity.sendWebhooks follows POSTARYX_ENABLE_WEBHOOKS', () => {
 
   it('on: the post is sent to every matching webhook, as before', async () => {
     process.env.POSTARYX_ENABLE_WEBHOOKS = 'true';
+    delete process.env.POSTARYX_WEBHOOKS_EXCLUDE;
     await activity.sendWebhooks('post-1', 'org-1', 'int-1');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((fetchMock.mock.calls[0] as any[])[0]).toBe('https://hooks.example/1');
+  });
+
+  describe('POSTARYX_WEBHOOKS_EXCLUDE', () => {
+    beforeEach(() => {
+      process.env.POSTARYX_ENABLE_WEBHOOKS = 'true';
+    });
+
+    it('an excluded platform sends nothing', async () => {
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = 'tiktok, YouTube';
+      await activity.sendWebhooks('post-1', 'org-1', 'int-1');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a platform not in the list still sends', async () => {
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = 'youtube';
+      provider = 'x';
+      await activity.sendWebhooks('post-1', 'org-1', 'int-1');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('youtube is not excluded unless it is listed', async () => {
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = 'tiktok';
+      await activity.sendWebhooks('post-1', 'org-1', 'int-1');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('no post found: nothing is sent (fails closed)', async () => {
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = 'youtube';
+      provider = 'x';
+      postService.getPostByForWebhookId.mockResolvedValueOnce([]);
+      await activity.sendWebhooks('post-1', 'org-1', 'int-1');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a post whose platform is unknown is not sent (fails closed)', async () => {
+      process.env.POSTARYX_WEBHOOKS_EXCLUDE = 'youtube';
+      provider = undefined;
+      await activity.sendWebhooks('post-1', 'org-1', 'int-1');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });

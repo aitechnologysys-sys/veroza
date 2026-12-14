@@ -41,6 +41,22 @@ else is off. Never read these variables directly: import the helper.
 | `POSTARYX_ENABLE_REPEAT_POSTS` | Posts with `intervalInDays` | Saving a repeat interval is rejected (400); post workflows do not start the next occurrence (`patched('repeat-post-flag')` + the `isRepeatPostEnabled` activity); the calendar shows only the original post; the composer hides Repeat |
 | `POSTARYX_ENABLE_CLIPPING` | `/clipping/*`, the clipping tools, the clipping workflow | Controller not mounted; `ClippingService.startClipping` throws; tools not offered; the workflow stops at its first step |
 
+### Per-platform exclusions
+
+A feature that is on still skips the platforms in its exclusion list. The lists
+are parsed by one helper, `libraries/helpers/src/utils/platform.exclusions.ts`:
+comma-separated provider identifiers (`Integration.providerIdentifier`),
+case-insensitive, spaces trimmed. Nothing is excluded unless it is written in
+the list; YouTube is not hard-coded.
+
+| Variable | Feature | Effect |
+|---|---|---|
+| `POSTARYX_WEBHOOKS_EXCLUDE` | Outgoing webhooks | `sendWebhooks` sends nothing for a post on a listed platform (or whose platform is unknown); the webhook channel picker hides those channels. Production value: `youtube`. |
+
+If `POSTARYX_ENABLE_WEBHOOKS="true"` and `youtube` is not in
+`POSTARYX_WEBHOOKS_EXCLUDE`, the backend and the orchestrator log at every start:
+`Webhooks are enabled for YouTube – this breaks YouTube API policy III.I.15`.
+
 The organization API key is only returned by `/user/self`, and can only be
 rotated, while the public API or MCP is on. Tools that create, change or delete
 posts are left out of the agent and MCP toolsets unless the agent or MCP is on.

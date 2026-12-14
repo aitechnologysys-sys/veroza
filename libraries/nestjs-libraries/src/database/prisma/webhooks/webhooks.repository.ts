@@ -30,6 +30,7 @@ export class WebhooksRepository {
                 id: true,
                 picture: true,
                 name: true,
+                providerIdentifier: true,
               },
             },
           },

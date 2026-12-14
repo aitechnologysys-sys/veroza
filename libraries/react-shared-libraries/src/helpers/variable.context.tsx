@@ -48,6 +48,7 @@ const featuresOff: ClientFeatureFlags = {
   webhooks: false,
   repeatPosts: false,
   clipping: false,
+  webhooksExclude: [],
 };
 const VariableContext = createContext({
   features: featuresOff,

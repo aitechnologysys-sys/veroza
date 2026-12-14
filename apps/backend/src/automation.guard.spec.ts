@@ -130,4 +130,41 @@ describe('automation guard: only the post editor can schedule or publish', () =>
       }).toEqual({ file, guarded: true });
     }
   });
+
+  describe('webhook platform exclusion (POSTARYX_WEBHOOKS_EXCLUDE)', () => {
+    it('sendWebhooks checks the flag first and the exclusion before sending anything', () => {
+      const code = read('apps/orchestrator/src/activities/post.activity.ts');
+      const start = code.indexOf('async sendWebhooks(');
+      const body = code.slice(start, code.indexOf('\n  @ActivityMethod()', start));
+      const flag = body.indexOf('if (!isWebhooksEnabled())');
+      const excluded = body.search(/providers\.some\(\(provider\) => !provider \|\| isWebhookExcludedPlatform\(provider\)\)/);
+      const send = body.indexOf('fetch(webhook.url');
+      expect({ flag: flag > -1, excluded: excluded > -1, send: send > -1 }).toEqual({ flag: true, excluded: true, send: true });
+      expect(flag).toBeLessThan(excluded);
+      expect(excluded).toBeLessThan(send);
+    });
+
+    it('sendWebhooks is the only place a webhook is sent', () => {
+      const senders = serverFiles().filter((f) => /fetch\(\s*webhook\.url/.test(read(f)));
+      expect(senders).toEqual(['apps/orchestrator/src/activities/post.activity.ts']);
+    });
+
+    it('the example env excludes youtube (it is not hard-coded anywhere)', () => {
+      const line = read('.env.example').match(/^POSTARYX_WEBHOOKS_EXCLUDE=(.*)$/m);
+      const { parsePlatformList } = require('@gitroom/helpers/utils/platform.exclusions');
+      expect(parsePlatformList(line?.[1]?.replace(/"/g, ''))).toContain('youtube');
+    });
+
+    it('the backend and the orchestrator both log the policy warning at startup', () => {
+      for (const file of ['apps/backend/src/main.ts', 'apps/orchestrator/src/main.ts']) {
+        expect({ file, warns: /logAutomationPolicyWarnings\(/.test(read(file)) }).toEqual({ file, warns: true });
+      }
+    });
+
+    it('the webhook channel picker hides excluded platforms', () => {
+      const picker = read('apps/frontend/src/components/webhooks/webhooks.tsx');
+      expect(picker).toMatch(/features\.webhooksExclude\.includes\(/);
+      expect(picker).toMatch(/integrations=\{dataList\.integrations\.filter\(notExcluded\)\}/);
+    });
+  });
 });

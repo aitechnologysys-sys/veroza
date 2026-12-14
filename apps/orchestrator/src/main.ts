@@ -8,6 +8,8 @@ dayjs.extend(utc);
 import { NestFactory } from '@nestjs/core';
 import { armStartupWatchdog } from '@gitroom/nestjs-libraries/helpers/startup.watchdog';
 import { AppModule } from '@gitroom/orchestrator/app.module';
+import { Logger } from '@nestjs/common';
+import { logAutomationPolicyWarnings } from '@gitroom/helpers/utils/feature.flags';
 import * as dns from 'node:dns';
 dns.setDefaultResultOrder('ipv4first');
 
@@ -18,6 +20,10 @@ const disarmWatchdog = armStartupWatchdog('orchestrator');
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  // The orchestrator is what sends webhooks, so it warns too.
+  logAutomationPolicyWarnings((message) =>
+    Logger.warn(message, 'AutomationPolicy')
+  );
   app.enableShutdownHooks();
   const port = process.env.ORCHESTRATOR_PORT || 3002;
   await app.listen(port);

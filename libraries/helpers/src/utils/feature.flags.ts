@@ -14,6 +14,8 @@
  * mounted, its UI is shown and its background work runs.
  * See docs/automation-feature-flags.md.
  */
+import { excludedPlatforms } from '@gitroom/helpers/utils/platform.exclusions';
+
 const on = (name: string) => process.env[name] === 'true';
 
 export const FEATURE_FLAGS = {
@@ -64,6 +66,31 @@ export const featureFlagsForClient = () => ({
   webhooks: isWebhooksEnabled(),
   repeatPosts: isRepeatPostsEnabled(),
   clipping: isClippingEnabled(),
+  // platforms whose channels the webhook picker hides (platform.exclusions.ts)
+  webhooksExclude: excludedPlatforms('webhooks'),
 });
 
 export type ClientFeatureFlags = ReturnType<typeof featureFlagsForClient>;
+
+export const WEBHOOKS_YOUTUBE_WARNING =
+  'Webhooks are enabled for YouTube – this breaks YouTube API policy III.I.15';
+
+/**
+ * Settings that re-open a path the YouTube review was told is closed. Each
+ * service logs these at startup so a misconfigured .env is visible at once.
+ */
+export const automationPolicyWarnings = (): string[] => {
+  const warnings: string[] = [];
+  if (isWebhooksEnabled() && !excludedPlatforms('webhooks').includes('youtube')) {
+    warnings.push(WEBHOOKS_YOUTUBE_WARNING);
+  }
+  return warnings;
+};
+
+export const logAutomationPolicyWarnings = (
+  warn: (message: string) => void = (message) => console.warn(message)
+) => {
+  const warnings = automationPolicyWarnings();
+  warnings.forEach((message) => warn(message));
+  return warnings;
+};

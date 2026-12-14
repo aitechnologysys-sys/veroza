@@ -8,8 +8,8 @@ publish, or download video. The code is still in the repository. Each feature
 sits behind an environment flag that is **off unless its value is exactly
 `true`**. Before you turn any of them back on, read [section 6](#6-the-youtube-rule--read-before-re-enabling-anything).
 
-Line numbers below refer to branch `fix/disable-automation-surfaces` at commit
-`610dd8a7`. They will drift as the code changes; the file paths and function
+Line numbers below refer to branch `fix/disable-automation-surfaces` with the
+webhook platform exclusion (section 3.4) applied on top of commit `610dd8a7`. They will drift as the code changes; the file paths and function
 names are the stable reference.
 
 ---
@@ -172,7 +172,7 @@ Landing commits (local, not yet pushed): `68682d8` (homepage), `f107d40`
   to third-party endpoints.
 - **Why Google objects:** YouTube data leaves Postaryx to an arbitrary third
   party (III.I.15).
-- **Code:** `apps/orchestrator/src/activities/post.activity.ts:539`
+- **Code:** `apps/orchestrator/src/activities/post.activity.ts:540`
   (`sendWebhooks`); payload from `getPostByForWebhookId`
   (`libraries/nestjs-libraries/src/database/prisma/posts/posts.repository.ts:1191`);
   routes in `WebhookController`.
@@ -232,24 +232,24 @@ Before `fix/no-youtube-automation`, `landing-postaryx` advertised:
 ### 3.1 The flags
 
 All flags are read by one helper,
-`libraries/helpers/src/utils/feature.flags.ts` (names at `:19-26`,
-`whenEnabled` at `:55`, client values at `:59`). A flag is on **only** when its
+`libraries/helpers/src/utils/feature.flags.ts` (names at `:21-28`,
+`whenEnabled` at `:57`, client values at `:61`). A flag is on **only** when its
 value is exactly the string `true`. Unset, `TRUE`, `1` or `yes` all mean off.
 The frontend gets the values at request time from the server layouts
 (`featureFlagsForClient()`, for example `apps/frontend/src/app/(app)/layout.tsx:122`)
 through `VariableContextComponent`
-(`libraries/react-shared-libraries/src/helpers/variable.context.tsx:40-101`,
+(`libraries/react-shared-libraries/src/helpers/variable.context.tsx:40-102`,
 default all off).
 
 | Feature | Env flag | Default | Server-side enforcement | UI hidden | nginx rule (`postaryx-block-automation.conf`) |
 |---|---|---|---|---|---|
 | Public API + `/enterprise` | `POSTARYX_ENABLE_PUBLIC_API` | off | `public.api.module.ts:18` controllers and `:44` middleware via `whenEnabled`; `api.module.ts:120` `EnterpriseController` | "Agents / Dev" tab: `settings.component.tsx:103` and `:243` (also needs `SHOW_DEVELOPER_PORTAL` and tier `public_api`) | `^~ /api/public/v1/`, `^~ /api/enterprise/` |
-| MCP server + widgets | `POSTARYX_ENABLE_MCP` | off | `main.ts:72-73` (`startMcp` only when on); widgets `api.module.ts:97`, `:161-167` | same "Agents / Dev" tab | `^~ /api/mcp`, `^~ /api/sse/`, `^~ /api/message/`, `^~ /api/.well-known/`, `^~ /api/media-widget`, `^~ /api/clipping` (also covers `/clipping-widget`) |
+| MCP server + widgets | `POSTARYX_ENABLE_MCP` | off | `main.ts:75-76` (`startMcp` only when on); widgets `api.module.ts:97`, `:161-167` | same "Agents / Dev" tab | `^~ /api/mcp`, `^~ /api/sse/`, `^~ /api/message/`, `^~ /api/.well-known/`, `^~ /api/media-widget`, `^~ /api/clipping` (also covers `/clipping-widget`) |
 | API key | on if public API **or** MCP is on | off | `organization.service.ts:64-70` (`getOrgByApiKey` returns null); `users.controller.ts:116` (`publicApi: ''`), `:248-250` (rotate returns 404); `no.auth.integrations.controller.ts:309` (no key sent to `webhookUrl`) | key not shown | `= /api/user/api-key/rotate` |
 | Third-party OAuth provider | `POSTARYX_ENABLE_OAUTH_APPS` | off | `api.module.ts:84-93` (four controllers); `oauth.service.ts:786` (`pos_` tokens resolve to nothing), `:759` (self-hosted relay) | Apps tab `settings.component.tsx:128`, `:252`; `/oauth/authorize` 404 `apps/frontend/src/app/(app)/oauth/authorize/page.tsx:12-13` | `^~ /api/oauth/`, `^~ /api/user/oauth-app`, `^~ /api/user/approved-apps`, `^~ /oauth/authorize` |
 | AI agent | `POSTARYX_ENABLE_AI_AGENT` | off | `copilot.controller.ts:47` `requireAiAgent()` at `:88`, `:146`, `:163` (404); `public.controller.ts:64` | Agents menu `top.menu.tsx:63`; `/agents` 404 `apps/frontend/src/app/(app)/(site)/agents/layout.tsx:16-17` | `^~ /api/copilot/agent`, `= /api/copilot/list`, `~ ^/api/copilot/[^/]+/list$`, `= /api/public/agent`, `^~ /agents` → 302 `/launches` |
-| Outgoing webhooks | `POSTARYX_ENABLE_WEBHOOKS` | off | `api.module.ts:77` (`WebhookController`); `post.activity.ts:543` (`sendWebhooks` returns before reading or sending) | Webhooks tab `settings.component.tsx:113`, `:205` | none needed for sends (they leave from the server); routes are unmounted |
-| Repeat posts | `POSTARYX_ENABLE_REPEAT_POSTS` | off | `posts.service.ts:1171-1172` (400 "Repeating posts are not available"); `posts.repository.ts:716` (interval never stored); `posts.repository.ts:252-259` (calendar shows a repeating post once); `post.activity.ts:91` (`reanchorInterval` returns no interval), `:130` (`isRepeatPostEnabled` activity); every `post.workflow.v1.*.ts` repeat branch guarded by `patched(REPEAT_POST_FLAG) && isRepeatPostEnabled()` (`v1.1.2.ts:720`; marker in `repeat.post.flag.ts`) | Repeat control `manage.modal.tsx:478`, `:728`, `:1132`, `:1290`, `:1350`; `add.edit.modal.tsx:200` | none (not reachable from outside) |
+| Outgoing webhooks | `POSTARYX_ENABLE_WEBHOOKS` (+ `POSTARYX_WEBHOOKS_EXCLUDE`, 3.4) | off | `api.module.ts:77` (`WebhookController`); `post.activity.ts:544` (`sendWebhooks` returns before reading or sending); `:571-579` (excluded or unknown platform: nothing sent) | Webhooks tab `settings.component.tsx:113`, `:205`; excluded channels hidden in the picker `webhooks/webhooks.tsx:146`, `:166`, `:293` | none needed for sends (they leave from the server); routes are unmounted |
+| Repeat posts | `POSTARYX_ENABLE_REPEAT_POSTS` | off | `posts.service.ts:1171-1172` (400 "Repeating posts are not available"); `posts.repository.ts:716` (interval never stored); `posts.repository.ts:252-259` (calendar shows a repeating post once); `post.activity.ts:92` (`reanchorInterval` returns no interval), `:131` (`isRepeatPostEnabled` activity); every `post.workflow.v1.*.ts` repeat branch guarded by `patched(REPEAT_POST_FLAG) && isRepeatPostEnabled()` (`v1.1.2.ts:720`; marker in `repeat.post.flag.ts`) | Repeat control `manage.modal.tsx:478`, `:728`, `:1132`, `:1290`, `:1350`; `add.edit.modal.tsx:200` | none (not reachable from outside) |
 | Clipping | `POSTARYX_ENABLE_CLIPPING` | off | `api.module.ts:72` (`ClippingController`); `clipping.service.ts:184` (`startClipping` 404), `:403`, `:662`, `:778` (workflow steps stop with `ClippingStop`); `upload.factory.ts:64` (`clippingEnabled()` also gates the clipping tools, widget and ingest) | no UI outside the agent/MCP | `^~ /api/clipping` |
 
 Frontend paths above are under `apps/frontend/src/components/` unless written in
@@ -305,6 +305,46 @@ WHERE "revokedAt" IS NULL;
 COMMIT;
 -- check: SELECT count(*) FROM "OAuthAuthorization" WHERE "revokedAt" IS NULL;  -- must be 0
 ```
+
+### 3.4 Per-platform exclusion for webhooks (`POSTARYX_WEBHOOKS_EXCLUDE`)
+
+Added after the switch-off so webhooks can come back for other platforms while
+YouTube stays out.
+
+- **What it is:** a comma-separated list of provider identifiers
+  (`Integration.providerIdentifier`, for example `youtube,tiktok`).
+  Case-insensitive; spaces are trimmed; blanks and repeats are ignored.
+- **YouTube is not hard-coded.** Only what is written in the list is excluded.
+  Production must keep `youtube` in it. `.env.example:388` sets
+  `POSTARYX_WEBHOOKS_EXCLUDE=youtube`.
+- **Parsing:** one shared helper,
+  `libraries/helpers/src/utils/platform.exclusions.ts`
+  (`parsePlatformList`, `excludedPlatforms`, `isPlatformExcluded`,
+  `isWebhookExcludedPlatform`). Another feature gets its own list by adding a
+  key to `PLATFORM_EXCLUSIONS` there.
+- **Sending:** `sendWebhooks` (`apps/orchestrator/src/activities/post.activity.ts:571-579`)
+  sends nothing when the published post is on an excluded platform. It also
+  sends nothing when the post or its platform cannot be found: it fails closed.
+- **Picker:** the webhook form hides channels on excluded platforms, including
+  ones already saved on an existing webhook
+  (`apps/frontend/src/components/webhooks/webhooks.tsx:146-166`, `:293`). The
+  list reaches the browser as `features.webhooksExclude`
+  (`featureFlagsForClient`, `feature.flags.ts:61`). Saved webhooks now return
+  each channel's `providerIdentifier`
+  (`libraries/nestjs-libraries/src/database/prisma/webhooks/webhooks.repository.ts:33`)
+  so the form can tell.
+- **Startup warning:** when `POSTARYX_ENABLE_WEBHOOKS="true"` and `youtube` is
+  not in the list, the backend (`apps/backend/src/main.ts:81`) and the
+  orchestrator (`apps/orchestrator/src/main.ts:24`) log, at every start:
+  `Webhooks are enabled for YouTube – this breaks YouTube API policy III.I.15`
+  (`automationPolicyWarnings` in `feature.flags.ts:82`).
+- **Tests:** `libraries/helpers/src/utils/platform.exclusions.spec.ts` (parsing),
+  `libraries/helpers/src/utils/feature.flags.spec.ts` (warning appears when
+  youtube is missing, quiet otherwise),
+  `apps/orchestrator/src/activities/post.activity.webhooks.spec.ts` (excluded
+  platform sends nothing, others send, unknown or missing post sends nothing),
+  and the guard test (section 6.3).
+
 
 ---
 
@@ -418,14 +458,25 @@ today would break the policies in section 1.
 
 - **nginx:** nothing to remove (no rule; the route is unmounted in code).
 - **UI:** the Webhooks tab returns for plans with `tier.webhooks`.
-- **Manual work:** skip YouTube posts in `sendWebhooks` (6.2).
+- **Before turning it on:** confirm `.env.prod` has
+  `POSTARYX_WEBHOOKS_EXCLUDE=youtube` (plus any other platform whose terms
+  forbid sharing its data). The YouTube exclusion is already built (3.4); it
+  only works if the list says so.
+- **After the recreate:** check the logs of both services. If you see
+  `Webhooks are enabled for YouTube – this breaks YouTube API policy III.I.15`,
+  turn the flag off again and fix the list:
+  ```bash
+  docker logs postaryx 2>&1 | grep -F 'III.I.15'   # must print nothing
+  ```
 - **Side effects:** **existing webhooks start firing again immediately** for the
-  next published post. Consider telling users, or clearing old rows, first.
+  next published post on a non-excluded platform. A webhook set to "All
+  integrations" keeps skipping excluded platforms. Consider telling users, or
+  clearing old rows, first.
 - **Landing text:** pricing (webhook counts were removed from all four plans in
   `lib/site.ts`); docs page `content/docs/general/automations/_webhooks.mdx`
   (rename without `_` and add back to `meta.json`); settings and
   where-things-live docs; Terms 1.21; Data Deletion "webhooks".
-- **Verify:** `npx jest -w 1 apps/orchestrator/src/activities/post.activity.webhooks.spec.ts`; publish a non-YouTube test post to a request bin.
+- **Verify:** `npx jest -w 1 apps/orchestrator/src/activities/post.activity.webhooks.spec.ts libraries/helpers/src/utils/platform.exclusions.spec.ts`; publish a non-YouTube test post to a request bin (it arrives) and a YouTube test post (nothing arrives); open Settings, Webhooks, and check no YouTube channel is offered.
 
 ### 5.6 Repeat posts (`POSTARYX_ENABLE_REPEAT_POSTS`)
 
@@ -491,9 +542,14 @@ exactly this. Do not change that text unless the product changes with it.
 
 A channel is YouTube when `Integration.providerIdentifier === 'youtube'`
 (`libraries/nestjs-libraries/src/integrations/social/youtube.provider.ts:65`).
-Put the check in **one shared helper** (for example
-`isYouTubeIntegration(integration)` in `libraries/helpers/src/utils/`) and use it
-everywhere below, so the rule is applied the same way in every place.
+Use the shared exclusion helper,
+`libraries/helpers/src/utils/platform.exclusions.ts`, rather than comparing
+strings in each place: add a key for the feature to `PLATFORM_EXCLUSIONS` (for
+example `publicApi: 'POSTARYX_PUBLIC_API_EXCLUDE'`), check it with
+`isPlatformExcluded`, put `youtube` in the new variable in `.env.example` and
+`.env.prod`, and extend `automationPolicyWarnings` in `feature.flags.ts` so the
+service warns at startup when the feature is on and `youtube` is missing.
+Webhooks (3.4) are the worked example.
 
 ### 6.2 Where to add the exclusion
 
@@ -503,7 +559,7 @@ everywhere below, so the rule is applied the same way in every place.
 | MCP and agent | `libraries/nestjs-libraries/src/chat/load.tools.service.ts:33-34` (tool filtering) and each tool in `chat/tools/` | `integration.list.tool.ts`: drop YouTube channels. `integration.schedule.post.ts` (`:182-256`), `post.settings.tool.ts`, `delete.post.tool.ts`, `integration.trigger.tool.ts`, `posts.list.tool.ts`: refuse YouTube integrations and posts. Better still: give the agent draft-only scheduling (save as `type: 'draft'`). Leave clipping tools out (`upload.factory.ts:60-64`). |
 | `/public/agent` | `public.controller.ts:60-74` → `AgentGraphInsertService` | It only writes to the popular-posts library. Keep it that way: it must never read YouTube data or create posts for a YouTube channel. |
 | OAuth apps | `oauth.service.ts` (token issue and `getOrgByOAuthToken` at `:782`) and `/oauth/authorize` | Tokens only reach the public API and MCP, so the exclusions above protect YouTube. Add "no YouTube access" to the consent screen. |
-| Webhooks | `post.activity.ts:539` (`sendWebhooks`) | Return early when the published post's integration is YouTube (the payload from `getPostByForWebhookId` already includes `integration.providerIdentifier`). Hide YouTube from the webhook channel picker. |
+| Webhooks | **Done** (3.4): `post.activity.ts:571-579` and `webhooks/webhooks.tsx` | Keep `youtube` in `POSTARYX_WEBHOOKS_EXCLUDE`. Nothing else to build. |
 | Repeat posts | `posts.service.ts:1171` (`createPost`) and `post.activity.ts` (`reanchorInterval`, `isRepeatPostEnabled`) | Reject `inter` when any post in the request targets YouTube; in the workflow, skip the repeat when the post is YouTube. Hide the Repeat control when a YouTube channel is selected (`manage.modal.tsx`). |
 | Clipping | `clipping.service.ts:151` | YouTube sources must never be accepted. See 5.7. |
 
@@ -518,6 +574,13 @@ removed or moved. If your change adds a caller:
 2. Add it to `ALLOWED` with a written `why`. Never widen the regex or delete an
    assertion to make it pass.
 3. Run it: `npx jest -w 1 apps/backend/src/automation.guard.spec.ts`.
+
+It also holds the webhook exclusion in place (`describe('webhook platform
+exclusion ...')`, `:134`): `sendWebhooks` must check the flag, then the
+exclusion, before any `fetch`; it must be the only place a webhook is sent;
+`.env.example` must list `youtube` in `POSTARYX_WEBHOOKS_EXCLUDE`; both services
+must log the startup warning; and the webhook picker must filter excluded
+platforms.
 
 Add a test for each YouTube exclusion: with the flag on, a YouTube request is
 refused and a non-YouTube one works.
@@ -540,6 +603,7 @@ refused and a non-YouTube one works.
 ## 8. Checklist: before re-enabling a feature
 
 - [ ] I have read section 6 and the feature excludes YouTube in every path in 6.2.
+- [ ] The feature's `*_EXCLUDE` variable lists `youtube` in `.env.prod`, and the startup logs show no `III.I.15` warning.
 - [ ] There is a test showing YouTube is refused with the flag on, and the guard test passes.
 - [ ] Any new publish/schedule caller is in `ALLOWED` with a written reason.
 - [ ] `tsc` (backend, orchestrator, frontend) and `npx jest -w 1` pass.

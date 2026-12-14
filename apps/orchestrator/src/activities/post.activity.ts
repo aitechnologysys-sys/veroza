@@ -1,3 +1,4 @@
+import { isWebhookExcludedPlatform } from '@gitroom/helpers/utils/platform.exclusions';
 import {
   isRepeatPostsEnabled,
   isWebhooksEnabled,
@@ -563,6 +564,19 @@ export class PostActivity {
         postId,
         integrationId
       );
+      // Platforms listed in POSTARYX_WEBHOOKS_EXCLUDE (production: youtube)
+      // never leave Postaryx through a webhook (platform.exclusions.ts). The
+      // payload is a list of rows (normally one); nothing is sent if it is
+      // empty or any row's platform is unknown or excluded: fail closed.
+      const providers = (post || []).map(
+        (p) => p.integration?.providerIdentifier
+      );
+      if (
+        !providers.length ||
+        providers.some((provider) => !provider || isWebhookExcludedPlatform(provider))
+      ) {
+        return;
+      }
       await Promise.all(
         webhooks.map(async (webhook) => {
           try {

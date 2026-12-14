@@ -20,7 +20,10 @@ import { PostValidationExceptionFilter } from '@gitroom/backend/api/routes/posts
 import { HttpExceptionFilter } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ConfigurationChecker } from '@gitroom/helpers/configuration/configuration.checker';
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
-import { isMcpEnabled } from '@gitroom/helpers/utils/feature.flags';
+import {
+  isMcpEnabled,
+  logAutomationPolicyWarnings,
+} from '@gitroom/helpers/utils/feature.flags';
 
 // Same failure mode as the orchestrator: the backend hung twice on
 // 2026-10-20, alive and `online` but never binding :3000.
@@ -72,6 +75,12 @@ async function start() {
   if (isMcpEnabled()) {
     await startMcp(app);
   }
+
+  // A switched-on automation that still reaches YouTube is logged loudly at
+  // every start (docs/internal/automation-switch-off.md, section 6).
+  logAutomationPolicyWarnings((message) =>
+    Logger.warn(message, 'AutomationPolicy')
+  );
 
   app.useGlobalPipes(
     new ValidationPipe({

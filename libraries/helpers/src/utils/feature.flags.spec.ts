@@ -3,6 +3,7 @@ import {
   featureFlagsForClient,
   isApiKeyEnabled,
   isFeatureEnabled,
+  whenEnabled,
   type FeatureFlag,
 } from './feature.flags';
 
@@ -46,5 +47,12 @@ describe('feature flags', () => {
     delete process.env.POSTARYX_ENABLE_PUBLIC_API;
     process.env.POSTARYX_ENABLE_MCP = 'true';
     expect(isApiKeyEnabled()).toBe(true);
+  });
+
+  it('whenEnabled returns the items only while the flag is on', () => {
+    expect(whenEnabled('webhooks', ['a', 'b'])).toEqual([]);
+    process.env.POSTARYX_ENABLE_WEBHOOKS = 'true';
+    expect(whenEnabled('webhooks', ['a', 'b'])).toEqual(['a', 'b']);
+    expect(whenEnabled('mcp', ['a'])).toEqual([]);
   });
 });

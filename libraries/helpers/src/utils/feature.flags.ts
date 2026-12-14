@@ -47,6 +47,14 @@ export const isClippingEnabled = () => isFeatureEnabled('clipping');
 /** The organization API key is only useful to the public API and MCP */
 export const isApiKeyEnabled = () => isPublicApiEnabled() || isMcpEnabled();
 
+/**
+ * `items` when the flag is on, otherwise nothing. Used to mount controllers
+ * (Nest reads the list once, when the module file loads) and to build tool
+ * lists, so a feature that is off is never registered at all.
+ */
+export const whenEnabled = <T>(flag: FeatureFlag, items: T[]): T[] =>
+  isFeatureEnabled(flag) ? items : [];
+
 /** What the frontend needs, read at request time from the same env */
 export const featureFlagsForClient = () => ({
   publicApi: isPublicApiEnabled(),

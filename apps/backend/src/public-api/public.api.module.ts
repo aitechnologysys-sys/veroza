@@ -11,8 +11,13 @@ import { CodesService } from '@gitroom/nestjs-libraries/services/codes.service';
 import { PublicIntegrationsController } from '@gitroom/backend/public-api/routes/v1/public.integrations.controller';
 import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
 import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guard';
+import { whenEnabled } from '@gitroom/helpers/utils/feature.flags';
 
-const authenticatedController = [PublicIntegrationsController];
+// /public/v1 is mounted only when POSTARYX_ENABLE_PUBLIC_API is "true", see
+// docs/automation-feature-flags.md. Off, the routes do not exist (404).
+const authenticatedController = whenEnabled('publicApi', [
+  PublicIntegrationsController,
+]);
 @Module({
   imports: [UploadModule],
   controllers: process.env.MCP_ONLY ? [] : [...authenticatedController],
@@ -33,7 +38,11 @@ const authenticatedController = [PublicIntegrationsController];
 })
 export class PublicApiModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(PublicAuthMiddleware).forRoutes(...authenticatedController);
+    if (authenticatedController.length) {
+      consumer
+        .apply(PublicAuthMiddleware)
+        .forRoutes(...authenticatedController);
+    }
   }
 }
 

@@ -1,0 +1,63 @@
+/**
+ * The backend's Nest modules cannot be loaded under jest (several ESM-only
+ * dependencies), so this reads their source instead: every controller that
+ * belongs to an automation flag must be listed only inside
+ * `whenEnabled('<flag>', [...])`, so it is not mounted while the flag is off.
+ * `whenEnabled` itself is tested in libraries/helpers. The routes are also
+ * checked live against a running backend, see docs/automation-feature-flags.md.
+ */
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+const root = join(__dirname, '..', '..', '..');
+const source = (path: string) => readFileSync(join(root, path), 'utf8');
+
+/** Every `whenEnabled('flag', [ A, B ])` block in the file, as flag -> names */
+const gatedBlocks = (code: string) => {
+  const found: Record<string, string[]> = {};
+  const re = /whenEnabled\(\s*'(\w+)',\s*\[([^\]]*)\]/g;
+  for (const m of code.matchAll(re)) {
+    const names = m[2]
+      .replace(/\/\/[^\n]*/g, '')
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean);
+    found[m[1]] = [...(found[m[1]] || []), ...names];
+  }
+  return found;
+};
+
+/** Mentions of `name` as an identifier, outside import statements */
+const usesOutsideImports = (code: string, name: string) =>
+  code
+    .split('\n')
+    .filter((line) => !/^\s*(import|\}\s*from|[\w\s,{}]*\}\s*from)/.test(line))
+    .join('\n')
+    .match(new RegExp(`\\b${name}\\b`, 'g'))?.length || 0;
+
+export const expectGated = (path: string, flag: string, names: string[]) => {
+  const code = source(path);
+  const blocks = gatedBlocks(code);
+  for (const name of names) {
+    expect({ name, flag: blocks[flag]?.includes(name) }).toEqual({
+      name,
+      flag: true,
+    });
+    // listed once, inside the gate, and nowhere else
+    expect({ name, uses: usesOutsideImports(code, name) }).toEqual({
+      name,
+      uses: 1,
+    });
+  }
+};
+
+describe('automation flags: controllers are only mounted through their flag', () => {
+  it('public API (/public/v1) and the API-key routes (/enterprise)', () => {
+    expectGated('apps/backend/src/public-api/public.api.module.ts', 'publicApi', [
+      'PublicIntegrationsController',
+    ]);
+    expectGated('apps/backend/src/api/api.module.ts', 'publicApi', [
+      'EnterpriseController',
+    ]);
+  });
+});

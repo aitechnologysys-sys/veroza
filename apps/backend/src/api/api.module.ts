@@ -1,3 +1,4 @@
+import { whenEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { AuthController } from '@gitroom/backend/api/routes/auth.controller';
 import { AuthService } from '@gitroom/backend/services/auth/auth.service';
@@ -99,7 +100,9 @@ const authenticatedController = [
         AuthController,
         PublicController,
         MonitorController,
-        EnterpriseController,
+        // authenticates with the organization API key, so it goes with the
+        // public API (docs/automation-feature-flags.md)
+        ...whenEnabled('publicApi', [EnterpriseController]),
         NoAuthIntegrationsController,
         // Meta calls these server to server with no session; authenticity comes
         // from the signed_request HMAC, so they stay outside AuthMiddleware.

@@ -68,7 +68,8 @@ const authenticatedController = [
   SettingsController,
   PostsController,
   MediaController,
-  ClippingController,
+  // clipping downloads YouTube videos, off unless POSTARYX_ENABLE_CLIPPING
+  ...whenEnabled('clipping', [ClippingController]),
   BillingController,
   NotificationsController,
   CopilotController,

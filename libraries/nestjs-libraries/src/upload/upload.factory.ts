@@ -1,3 +1,4 @@
+import { isClippingEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { CloudflareStorage } from './cloudflare.storage';
 import { IUploadProvider } from './upload.interface';
 import { LocalStorage } from './local.storage';
@@ -58,6 +59,9 @@ export class UploadFactory {
   // transcriber, so it is only available on cloud storage as well
   static clippingEnabled() {
     return (
+      // off unless POSTARYX_ENABLE_CLIPPING is "true", whatever else is set
+      // (docs/automation-feature-flags.md): no tool, widget or media job
+      isClippingEnabled() &&
       process.env.STORAGE_PROVIDER === 'cloudflare' &&
       !!process.env.RUNPOD_API_KEY &&
       !!process.env.RUNPOD_INGEST_ENDPOINT_ID &&

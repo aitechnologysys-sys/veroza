@@ -30,6 +30,7 @@ import {
   SubscriptionException,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
+import { isClippingEnabled } from '@gitroom/helpers/utils/feature.flags';
 
 // A reason retrying can't change (private video, no minutes left, no speech):
 // the workflow stops and the message is what the customer reads
@@ -178,6 +179,11 @@ export class ClippingService {
   }
 
   async startClipping(org: Organization, body: ClippingDto) {
+    // Clipping downloads the YouTube video it cuts, so it is off unless
+    // POSTARYX_ENABLE_CLIPPING is "true" (docs/automation-feature-flags.md).
+    if (!isClippingEnabled()) {
+      throw new HttpException('Clipping is not available', 404);
+    }
     if (
       !this.ingest ||
       !this.clipper ||
@@ -392,6 +398,11 @@ export class ClippingService {
   // The remaining minutes are the duration limit, so a video that does not fit
   // is refused before anything is paid for
   async submitAnalyse(clippingId: string) {
+    // a job already running when clipping was turned off stops here, before
+    // anything is downloaded or rendered
+    if (!isClippingEnabled()) {
+      throw new ClippingStop('Clipping is not available');
+    }
     const clipping = await this._clippingRepository.getClippingById(clippingId);
     if (!clipping) {
       throw new ClippingStop('Clipping not found');
@@ -646,6 +657,11 @@ export class ClippingService {
 
   // Only the window of the clip is downloaded, never the whole video
   async submitClipFetch(clipId: string) {
+    // a job already running when clipping was turned off stops here, before
+    // anything is downloaded or rendered
+    if (!isClippingEnabled()) {
+      throw new ClippingStop('Clipping is not available');
+    }
     const clip = await this._clippingRepository.getClipById(clipId);
     if (!clip) {
       throw new ClippingStop('Clip not found');
@@ -757,6 +773,11 @@ export class ClippingService {
   }
 
   async submitClipRender(clipId: string) {
+    // a job already running when clipping was turned off stops here, before
+    // anything is downloaded or rendered
+    if (!isClippingEnabled()) {
+      throw new ClippingStop('Clipping is not available');
+    }
     const clip = await this._clippingRepository.getClipById(clipId);
     if (!clip) {
       throw new ClippingStop('Clip not found');

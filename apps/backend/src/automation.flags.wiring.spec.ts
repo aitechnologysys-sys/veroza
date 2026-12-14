@@ -125,4 +125,8 @@ describe('automation flags: controllers are only mounted through their flag', ()
       /async createPost\([\s\S]*?\): Promise<any\[\]> \{\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(body\.inter && !isRepeatPostsEnabled\(\)\) \{\s*throw new BadRequestException/
     );
   });
+
+  it('clipping: /clipping is only mounted with the flag', () => {
+    expectGated('apps/backend/src/api/api.module.ts', 'clipping', ['ClippingController']);
+  });
 });

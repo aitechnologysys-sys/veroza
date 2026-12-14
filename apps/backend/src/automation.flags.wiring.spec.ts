@@ -81,4 +81,14 @@ describe('automation flags: controllers are only mounted through their flag', ()
       'OAuthAuthorizedController',
     ]);
   });
+
+  it('API key: /user/self hides it and rotate is 404 unless the public API or MCP is on', () => {
+    const users = source('apps/backend/src/api/routes/users.controller.ts');
+    expect(users).toMatch(/publicApi:\s*isApiKeyEnabled\(\) &&/);
+    expect(users).toMatch(
+      /async rotateApiKey\([\s\S]*?\) \{\s*if \(!isApiKeyEnabled\(\)\) \{\s*throw new NotFoundException\(\);/
+    );
+    const callback = source('apps/backend/src/api/routes/no.auth.integrations.controller.ts');
+    expect(callback).toMatch(/if \(webhookUrl && isApiKeyEnabled\(\)\)/);
+  });
 });

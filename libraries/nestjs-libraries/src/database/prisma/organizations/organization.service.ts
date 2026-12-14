@@ -1,3 +1,4 @@
+import { isApiKeyEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { HttpException, Injectable } from '@nestjs/common';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
@@ -60,7 +61,12 @@ export class OrganizationService {
     return this._organizationRepository.getAccountOverview(orgId);
   }
 
-  getOrgByApiKey(api: string) {
+  async getOrgByApiKey(api: string) {
+    // The API key only opens the public API and MCP; while both are off it
+    // matches nothing (docs/automation-feature-flags.md).
+    if (!isApiKeyEnabled()) {
+      return null;
+    }
     return this._organizationRepository.getOrgByApiKey(api);
   }
 

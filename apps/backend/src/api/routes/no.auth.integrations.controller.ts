@@ -1,3 +1,4 @@
+import { isApiKeyEnabled } from '@gitroom/helpers/utils/feature.flags';
 import {
   Body,
   Controller,
@@ -303,7 +304,9 @@ export class NoAuthIntegrationsController {
     }
 
     const webhookUrl = await ioRedis.get(`webhookUrl:${body.state}`);
-    if (webhookUrl) {
+    // set by /enterprise/url; the callback carries the API key, so it is only
+    // sent while the API key is usable (docs/automation-feature-flags.md)
+    if (webhookUrl && isApiKeyEnabled()) {
       try {
         await fetch(webhookUrl, {
           method: 'POST',

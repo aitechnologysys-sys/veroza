@@ -1,8 +1,10 @@
+import { isApiKeyEnabled } from '@gitroom/helpers/utils/feature.flags';
 import {
   Body,
   Controller,
   Get,
   HttpException,
+  NotFoundException,
   Post,
   Query,
   Req,
@@ -109,11 +111,13 @@ export class UsersController {
       isTrailing: !isBillingEnabled() ? false : organization?.isTrailing,
       allowTrial: organization?.allowTrial,
       streakSince: organization?.streakSince || null,
+      // only while the public API or MCP is on (docs/automation-feature-flags.md)
       publicApi:
+        isApiKeyEnabled() &&
         // @ts-ignore
-        organization?.users[0]?.role === 'SUPERADMIN' ||
-        // @ts-ignore
-        organization?.users[0]?.role === 'ADMIN'
+        (organization?.users[0]?.role === 'SUPERADMIN' ||
+          // @ts-ignore
+          organization?.users[0]?.role === 'ADMIN')
           ? organization?.apiKey
           : '',
     };
@@ -242,6 +246,9 @@ export class UsersController {
   @Post('/api-key/rotate')
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async rotateApiKey(@GetOrgFromRequest() organization: Organization) {
+    if (!isApiKeyEnabled()) {
+      throw new NotFoundException();
+    }
     return this._orgService.updateApiKey(organization.id);
   }
 

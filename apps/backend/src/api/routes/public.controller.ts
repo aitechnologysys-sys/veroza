@@ -9,7 +9,9 @@ import {
   Res,
   StreamableFile,
   UseGuards,
+  NotFoundException,
 } from '@nestjs/common';
+import { isAiAgentEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { Throttle } from '@nestjs/throttler';
 import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/founding.offer.service';
@@ -57,6 +59,11 @@ export class PublicController {
 
   @Post('/agent')
   async createAgent(@Body() body: { text: string; apiKey: string }) {
+    // off unless POSTARYX_ENABLE_AI_AGENT is "true", whatever AGENT_API_KEY
+    // says (docs/automation-feature-flags.md)
+    if (!isAiAgentEnabled()) {
+      throw new NotFoundException();
+    }
     if (
       !body.apiKey ||
       !process.env.AGENT_API_KEY ||

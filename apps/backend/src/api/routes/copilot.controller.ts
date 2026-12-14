@@ -7,7 +7,9 @@ import {
   Res,
   Query,
   Param,
+  NotFoundException,
 } from '@nestjs/common';
+import { isAiAgentEnabled } from '@gitroom/helpers/utils/feature.flags';
 import {
   CopilotRuntime,
   OpenAIAdapter,
@@ -38,6 +40,15 @@ const copilotCors = () => ({
   ],
   credentials: !process.env.NOT_SECURED,
 });
+
+// The in-app AI agent can create and schedule posts, so its routes 404 unless
+// POSTARYX_ENABLE_AI_AGENT is "true" (docs/automation-feature-flags.md).
+// /chat (the post editor's writing helper) and /credits stay.
+const requireAiAgent = () => {
+  if (!isAiAgentEnabled()) {
+    throw new NotFoundException();
+  }
+};
 
 @Controller('/copilot')
 export class CopilotController {
@@ -74,6 +85,7 @@ export class CopilotController {
     @Res() res: Response,
     @GetOrgFromRequest() organization: Organization
   ) {
+    requireAiAgent();
     if (
       process.env.OPENAI_API_KEY === undefined ||
       process.env.OPENAI_API_KEY === ''
@@ -131,6 +143,7 @@ export class CopilotController {
     @GetOrgFromRequest() organization: Organization,
     @Param('thread') threadId: string
   ): Promise<any> {
+    requireAiAgent();
     const mastra = await this._mastraService.mastra();
     const memory = await mastra.getAgent('postaryx').getMemory();
     try {
@@ -147,6 +160,7 @@ export class CopilotController {
   @Get('/list')
   @CheckPolicies([AuthorizationActions.Create, Sections.AI])
   async getList(@GetOrgFromRequest() organization: Organization) {
+    requireAiAgent();
     const mastra = await this._mastraService.mastra();
     const memory = await mastra.getAgent('postaryx').getMemory();
     const list = await memory.listThreads({

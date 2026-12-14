@@ -91,4 +91,27 @@ describe('automation flags: controllers are only mounted through their flag', ()
     const callback = source('apps/backend/src/api/routes/no.auth.integrations.controller.ts');
     expect(callback).toMatch(/if \(webhookUrl && isApiKeyEnabled\(\)\)/);
   });
+
+  it('AI agent: /copilot/agent, /copilot/list, /copilot/:thread/list and /public/agent 404 when off', () => {
+    const copilot = source('apps/backend/src/api/routes/copilot.controller.ts');
+    for (const method of ['agent', 'getMessagesList', 'getList']) {
+      expect({
+        method,
+        guarded: new RegExp(
+          `async ${method}\\([\\s\\S]*?\\) \\{\\s*requireAiAgent\\(\\);`
+        ).test(copilot),
+      }).toEqual({ method, guarded: true });
+    }
+    // the editor's writing helper stays
+    const chat = copilot.slice(copilot.indexOf('chatAgent('), copilot.indexOf("@Post('/agent')"));
+    expect(chat.length).toBeGreaterThan(0);
+    expect(chat).not.toContain('requireAiAgent');
+    expect(copilot).toMatch(
+      /const requireAiAgent = \(\) => \{\s*if \(!isAiAgentEnabled\(\)\) \{\s*throw new NotFoundException\(\);/
+    );
+    const publicRoutes = source('apps/backend/src/api/routes/public.controller.ts');
+    expect(publicRoutes).toMatch(
+      /async createAgent\([\s\S]*?\) \{[^}]*?if \(!isAiAgentEnabled\(\)\) \{\s*throw new NotFoundException\(\);/
+    );
+  });
 });

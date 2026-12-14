@@ -22,8 +22,8 @@ describe('PostActivity and POSTARYX_ENABLE_REPEAT_POSTS', () => {
     state: 'QUEUE',
     publishDate: anchor,
     intervalInDays: 7,
-    parentPostId: null,
-    deletedAt: null,
+    parentPostId: null as string | null,
+    deletedAt: null as Date | null,
     integration: { id: 'int-1' },
   };
   const postService = {

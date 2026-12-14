@@ -9,6 +9,7 @@ import {
   setHandler,
   patched,
 } from '@temporalio/workflow';
+import { REPEAT_POST_FLAG } from './repeat.post.flag';
 import dayjs from 'dayjs';
 import { Integration } from '@prisma/client';
 import { capitalize, sortBy } from 'lodash';
@@ -32,6 +33,7 @@ const proxyTaskQueue = (taskQueue: string) => {
 
 const {
   getPostsList,
+  isRepeatPostEnabled,
   getPost,
   inAppNotification,
   changeState,
@@ -483,7 +485,12 @@ export async function postWorkflowV105({
     }
 
     // process repeat post in a new workflow, this is important so the other plugs can keep running
-    if (todo.type === 'repeat-post') {
+    // Repeating posts are off unless POSTARYX_ENABLE_REPEAT_POSTS is "true"
+    // (docs/automation-feature-flags.md); see repeat.post.flag.ts for the patch.
+    if (
+      todo.type === 'repeat-post' &&
+      (!patched(REPEAT_POST_FLAG) || (await isRepeatPostEnabled()))
+    ) {
       await startChild(postWorkflowV105, {
         parentClosePolicy: 'ABANDON',
         args: [

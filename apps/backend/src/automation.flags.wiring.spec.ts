@@ -118,4 +118,11 @@ describe('automation flags: controllers are only mounted through their flag', ()
   it('webhooks: /webhooks is only mounted with the flag', () => {
     expectGated('apps/backend/src/api/api.module.ts', 'webhooks', ['WebhookController']);
   });
+
+  it('repeat posts: createPost refuses an interval before saving anything', () => {
+    const service = source('libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts');
+    expect(service).toMatch(
+      /async createPost\([\s\S]*?\): Promise<any\[\]> \{\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(body\.inter && !isRepeatPostsEnabled\(\)\) \{\s*throw new BadRequestException/
+    );
+  });
 });

@@ -1,3 +1,4 @@
+import { isRepeatPostsEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import { Post as PostBody } from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
@@ -246,9 +247,19 @@ export class PostsRepository {
     const rangeStart = dayjs.utc(startDate);
     const rangeEnd = dayjs.utc(endDate);
     const result: any[] = [];
+    // Off (docs/automation-feature-flags.md): a post with an interval shows
+    // once, on its own date, like any other post.
+    const repeats = isRepeatPostsEnabled();
 
     for (const row of list) {
       const post = { ...row, error: this.curatedError(row.error) };
+      if (post.intervalInDays && !repeats) {
+        const date = dayjs.utc(post.publishDate);
+        if (!date.isBefore(rangeStart) && !date.isAfter(rangeEnd)) {
+          result.push({ ...post, intervalInDays: null });
+        }
+        continue;
+      }
       if (!post.intervalInDays || post.intervalInDays < 1) {
         result.push(post);
         continue;
@@ -701,7 +712,8 @@ export class PostsRepository {
         delay: value.delay || 0,
         group,
         batchId: existingBatchId || batchId,
-        intervalInDays: inter ? +inter : null,
+        // never stored while repeating posts are off, whoever the caller
+        intervalInDays: inter && isRepeatPostsEnabled() ? +inter : null,
         approvedSubmitForOrder: APPROVED_SUBMIT_FOR_ORDER.NO,
         ...(type === 'create' ? { creationMethod } : {}),
         ...(state === 'update'

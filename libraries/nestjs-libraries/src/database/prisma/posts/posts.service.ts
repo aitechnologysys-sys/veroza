@@ -1,3 +1,4 @@
+import { isRepeatPostsEnabled } from '@gitroom/helpers/utils/feature.flags';
 import {
   BadRequestException,
   Injectable,
@@ -1165,6 +1166,11 @@ export class PostsService {
     creationMethod: CreationMethod,
     keepGroup = false
   ): Promise<any[]> {
+    // Repeating posts are off unless POSTARYX_ENABLE_REPEAT_POSTS is "true"
+    // (docs/automation-feature-flags.md): refuse before anything is saved.
+    if (body.inter && !isRepeatPostsEnabled()) {
+      throw new BadRequestException('Repeating posts are not available');
+    }
     const postList = [];
     const batchId = uuidv4();
     for (const post of body.posts) {

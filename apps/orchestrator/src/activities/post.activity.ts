@@ -1,4 +1,7 @@
-import { isWebhooksEnabled } from '@gitroom/helpers/utils/feature.flags';
+import {
+  isRepeatPostsEnabled,
+  isWebhooksEnabled,
+} from '@gitroom/helpers/utils/feature.flags';
 import { Injectable } from '@nestjs/common';
 import {
   Activity,
@@ -78,7 +81,18 @@ const REANCHOR_GRACE_MS = 2 * 60 * 60 * 1000;
 // (postNow) run against a PUBLISHED post and must keep publishing immediately.
 // Occurrences missed within the grace window still catch up and post.
 function reanchorInterval(post: any) {
-  if (!post?.intervalInDays || post.state !== State.QUEUE) {
+  if (!post?.intervalInDays) {
+    return post;
+  }
+
+  // While repeating posts are off (docs/automation-feature-flags.md) a post
+  // with an interval is published once, on its own date: the workflow sees no
+  // interval, so it neither re-anchors nor schedules a next occurrence.
+  if (!isRepeatPostsEnabled()) {
+    return { ...post, intervalInDays: null };
+  }
+
+  if (post.state !== State.QUEUE) {
     return post;
   }
 
@@ -108,6 +122,14 @@ export class PostActivity {
     private _temporalService: TemporalService,
     private _subscriptionService: SubscriptionService
   ) {}
+
+  // Asked by every post workflow before it starts the next occurrence of a
+  // repeating post (apps/orchestrator/src/workflows/post-workflows/
+  // repeat.post.flag.ts). An activity, because workflow code cannot read env.
+  @ActivityMethod()
+  async isRepeatPostEnabled() {
+    return isRepeatPostsEnabled();
+  }
 
   @ActivityMethod()
   async getIntegrationById(orgId: string, id: string) {

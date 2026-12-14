@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, FC, ReactNode, useContext, useEffect } from 'react';
+import type { ClientFeatureFlags } from '@gitroom/helpers/utils/feature.flags';
 interface VariableContextInterface {
   stripeClient: string;
   billingEnabled: boolean;
@@ -35,8 +36,21 @@ interface VariableContextInterface {
   googleAdsId?: string;
   googleAdsTrialTracking?: string;
   recaptchaSiteKey?: string;
+  // automation and third-party access flags (docs/automation-feature-flags.md)
+  features?: ClientFeatureFlags;
 }
+// everything off unless the server says otherwise
+const featuresOff: ClientFeatureFlags = {
+  publicApi: false,
+  mcp: false,
+  oauthApps: false,
+  aiAgent: false,
+  webhooks: false,
+  repeatPosts: false,
+  clipping: false,
+};
 const VariableContext = createContext({
+  features: featuresOff,
   stripeClient: '',
   billingEnabled: false,
   isGeneral: true,
@@ -83,7 +97,9 @@ export const VariableContextComponent: FC<
     }
   }, []);
   return (
-    <VariableContext.Provider value={otherProps}>
+    <VariableContext.Provider
+      value={{ ...otherProps, features: otherProps.features ?? featuresOff }}
+    >
       {children}
     </VariableContext.Provider>
   );

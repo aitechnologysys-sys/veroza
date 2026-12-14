@@ -1,4 +1,5 @@
 export const dynamic = 'force-dynamic';
+import { featureFlagsForClient } from '@gitroom/helpers/utils/feature.flags';
 import '../global.scss';
 import 'react-tooltip/dist/react-tooltip.css';
 import '@copilotkit/react-ui/styles.css';
@@ -81,6 +82,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           isChatBase={false}
           disableImageCompression={!!process.env.DISABLE_IMAGE_COMPRESSION}
           disableXAnalytics={!!process.env.DISABLE_X_ANALYTICS}
+          features={featureFlagsForClient()}
           sentryDsn={process.env.NEXT_PUBLIC_SENTRY_DSN!}
           extensionId={process.env.EXTENSION_ID || ''}
           mediaProcessing={

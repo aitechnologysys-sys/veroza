@@ -1,4 +1,5 @@
 'use client';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
 import 'reflect-metadata';
 import { useLaunchStore } from '@gitroom/frontend/components/new-launch/store';
 import dayjs from 'dayjs';
@@ -162,6 +163,7 @@ const postValues = (posts: Post[]) =>
   }));
 
 export const AddEditModalInnerInner: FC<AddEditModalProps> = (props) => {
+  const { features } = useVariables();
   const existingData = useExistingData();
   const {
     reset,
@@ -193,7 +195,9 @@ export const AddEditModalInnerInner: FC<AddEditModalProps> = (props) => {
 
   useEffect(() => {
     if (existingData.integration) {
-      if (existingData?.posts?.[0]?.intervalInDays) {
+      // a stored interval is ignored while repeating posts are off
+      // (docs/automation-feature-flags.md), so saving the post drops it
+      if (features.repeatPosts && existingData?.posts?.[0]?.intervalInDays) {
         setRepeater(existingData.posts[0].intervalInDays);
       }
       setTags(

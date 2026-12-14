@@ -47,7 +47,7 @@ const SHOW_DEVELOPER_PORTAL = false;
 export const SettingsPopup: FC<{
   getRef?: Ref<any>;
 }> = (props) => {
-  const { isGeneral } = useVariables();
+  const { isGeneral, features } = useVariables();
   const { getRef } = props;
   const fetch = useFetch();
   const toast = useToaster();
@@ -100,6 +100,7 @@ export const SettingsPopup: FC<{
     // Populate tabs based on user permissions
     if (
       SHOW_DEVELOPER_PORTAL &&
+      (features.publicApi || features.mcp) &&
       user?.tier?.public_api &&
       isGeneral &&
       showLogout
@@ -109,7 +110,7 @@ export const SettingsPopup: FC<{
     if (user?.tier?.team_members && isGeneral && user?.role !== 'USER') {
       arr.push({ tab: 'teams', label: t('teams', 'Teams') });
     }
-    if (user?.tier?.webhooks) {
+    if (user?.tier?.webhooks && features.webhooks) {
       arr.push({ tab: 'webhooks', label: t('webhooks_1', 'Webhooks') });
     }
     if (user?.tier?.autoPost) {
@@ -123,10 +124,13 @@ export const SettingsPopup: FC<{
     }
     arr.push({ tab: 'integrations', label: t('integrations', 'Integrations') });
     arr.push({ tab: 'plugs', label: t('plugs', 'Plugs') });
-    arr.push({ tab: 'apps', label: t('apps', 'Apps') });
+    // Approved Apps (and the developer's OAuth app) are third-party access
+    if (features.oauthApps) {
+      arr.push({ tab: 'apps', label: t('apps', 'Apps') });
+    }
 
     return arr;
-  }, [user, isGeneral, showLogout, t]);
+  }, [user, isGeneral, showLogout, t, features]);
 
   const [tab, setTab] = useState(() => {
     const requested = url.get('tab');
@@ -198,7 +202,7 @@ export const SettingsPopup: FC<{
                   </div>
                 )}
 
-              {tab === 'webhooks' && !!user?.tier?.webhooks && (
+              {tab === 'webhooks' && !!user?.tier?.webhooks && features.webhooks && (
                 <div>
                   <Webhooks />
                 </div>
@@ -236,6 +240,7 @@ export const SettingsPopup: FC<{
 
               {tab === 'agents' &&
                 SHOW_DEVELOPER_PORTAL &&
+                (features.publicApi || features.mcp) &&
                 !!user?.tier?.public_api &&
                 isGeneral &&
                 showLogout && (
@@ -244,7 +249,7 @@ export const SettingsPopup: FC<{
                   </div>
                 )}
 
-              {tab === 'apps' && (
+              {tab === 'apps' && features.oauthApps && (
                 <div>
                   <AppsComponent
                     canManageApps={

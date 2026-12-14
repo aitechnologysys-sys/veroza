@@ -1,5 +1,6 @@
 'use client';
 
+import { useVariables } from '@gitroom/react/helpers/variable.context';
 import React, {
   FC,
   ReactNode,
@@ -72,6 +73,7 @@ import {
 } from '@gitroom/frontend/components/new-launch/media.settings.section';
 
 export const ManageModal: FC<AddEditModalProps> = (props) => {
+  const { features } = useVariables();
   const t = useT();
   const fetch = useFetch();
   const ref = useRef(null);
@@ -473,7 +475,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           )
           .join(', ');
         const isRecurring =
-          !!repeater || !!existingData?.posts?.[0]?.intervalInDays;
+          features.repeatPosts &&
+          (!!repeater || !!existingData?.posts?.[0]?.intervalInDays);
 
         // it closes on a choice, so a save that then fails its checks shows
         // the channel to fix
@@ -722,7 +725,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       const data = {
         type,
         ...(republish ? { republish } : {}),
-        ...(repeater ? { inter: repeater } : {}),
+        ...(repeater && features.repeatPosts ? { inter: repeater } : {}),
         tags,
         shortLink,
         date: date.utc().format('YYYY-MM-DDTHH:mm:ss'),
@@ -1124,7 +1127,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               />
             )}
 
-            {!dummy && (
+            {/* repeating posts, off unless POSTARYX_ENABLE_REPEAT_POSTS is
+                "true" (docs/automation-feature-flags.md) */}
+            {!dummy && features.repeatPosts && (
               <RepeatComponent repeat={repeater} onChange={setRepeater} />
             )}
           </div>
@@ -1282,11 +1287,13 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               label={t('add_tag', 'Add Tag')}
               onClick={() => setMobileSheet('tags')}
             />
-            <BottomSheetRow
-              icon={<RepeatIcon size={24} />}
-              label={t('repeat_post', 'Repeat Post')}
-              onClick={() => setMobileSheet('repeat')}
-            />
+            {features.repeatPosts && (
+              <BottomSheetRow
+                icon={<RepeatIcon size={24} />}
+                label={t('repeat_post', 'Repeat Post')}
+                onClick={() => setMobileSheet('repeat')}
+              />
+            )}
             {existingData?.integration && (
               <div
                 onClick={deletePost}
@@ -1340,7 +1347,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           />
         </BottomSheet>
       )}
-      {mobileSheet === 'repeat' && (
+      {mobileSheet === 'repeat' && features.repeatPosts && (
         <BottomSheet
           title={t('repeat_post', 'Repeat Post')}
           onClose={() => setMobileSheet(null)}

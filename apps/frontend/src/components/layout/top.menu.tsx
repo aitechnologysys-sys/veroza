@@ -17,7 +17,7 @@ interface MenuItemInterface {
 }
 
 export const useMenuItem = () => {
-  const { isGeneral } = useVariables();
+  const { isGeneral, features } = useVariables();
   const t = useT();
 
   const firstMenu = [
@@ -59,6 +59,8 @@ export const useMenuItem = () => {
         </svg>
       ),
       path: '/agents',
+      // the in-app AI agent (docs/automation-feature-flags.md)
+      hide: !features.aiAgent,
     },
     {
       name: t('analytics', 'Analytics'),

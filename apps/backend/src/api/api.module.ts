@@ -83,14 +83,20 @@ const authenticatedController = [
   AnnouncementsController,
   AdminController,
 ];
+// The upload and clipping widgets only run inside an MCP host, so they go with
+// the MCP server (docs/automation-feature-flags.md).
+const mcpWidgetControllers = whenEnabled('mcp', [
+  MediaWidgetController,
+  ClippingWidgetController,
+]);
+
 @Module({
   imports: [UploadModule],
   controllers: process.env.MCP_ONLY
     ? [
         RootController,
         OAuthController,
-        MediaWidgetController,
-        ClippingWidgetController,
+        ...mcpWidgetControllers,
       ]
     : [
         RootController,
@@ -108,8 +114,7 @@ const authenticatedController = [
         // from the signed_request HMAC, so they stay outside AuthMiddleware.
         MetaController,
         OAuthController,
-        MediaWidgetController,
-        ClippingWidgetController,
+        ...mcpWidgetControllers,
         ...authenticatedController,
       ],
   providers: [
@@ -144,9 +149,13 @@ const authenticatedController = [
 export class ApiModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer.apply(AuthMiddleware).forRoutes(...authenticatedController);
-    consumer.apply(UploadWidgetAuthMiddleware).forRoutes(MediaWidgetController);
-    consumer
-      .apply(ClippingWidgetAuthMiddleware)
-      .forRoutes(ClippingWidgetController);
+    if (mcpWidgetControllers.length) {
+      consumer
+        .apply(UploadWidgetAuthMiddleware)
+        .forRoutes(MediaWidgetController);
+      consumer
+        .apply(ClippingWidgetAuthMiddleware)
+        .forRoutes(ClippingWidgetController);
+    }
   }
 }

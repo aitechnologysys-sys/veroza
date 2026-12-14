@@ -27,11 +27,13 @@ const gatedBlocks = (code: string) => {
   return found;
 };
 
-/** Mentions of `name` as an identifier, outside import statements */
+/** Mentions of `name` as an identifier, outside imports and middleware wiring */
 const usesOutsideImports = (code: string, name: string) =>
   code
     .split('\n')
     .filter((line) => !/^\s*(import|\}\s*from|[\w\s,{}]*\}\s*from)/.test(line))
+    // attaching middleware to a controller that is not mounted does nothing
+    .filter((line) => !line.includes('.forRoutes('))
     .join('\n')
     .match(new RegExp(`\\b${name}\\b`, 'g'))?.length || 0;
 
@@ -58,6 +60,16 @@ describe('automation flags: controllers are only mounted through their flag', ()
     ]);
     expectGated('apps/backend/src/api/api.module.ts', 'publicApi', [
       'EnterpriseController',
+    ]);
+  });
+
+  it('MCP: the server is only started with the flag, and its widgets go with it', () => {
+    const main = source('apps/backend/src/main.ts');
+    expect(main.match(/startMcp\(/g)).toHaveLength(1);
+    expect(main).toMatch(/if \(isMcpEnabled\(\)\) \{\s*await startMcp\(app\);\s*\}/);
+    expectGated('apps/backend/src/api/api.module.ts', 'mcp', [
+      'MediaWidgetController',
+      'ClippingWidgetController',
     ]);
   });
 });

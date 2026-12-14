@@ -20,6 +20,7 @@ import { PostValidationExceptionFilter } from '@gitroom/backend/api/routes/posts
 import { HttpExceptionFilter } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ConfigurationChecker } from '@gitroom/helpers/configuration/configuration.checker';
 import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
+import { isMcpEnabled } from '@gitroom/helpers/utils/feature.flags';
 
 // Same failure mode as the orchestrator: the backend hung twice on
 // 2026-10-20, alive and `online` but never binding :3000.
@@ -64,7 +65,13 @@ async function start() {
     },
   });
 
-  await startMcp(app);
+  // The MCP server lets outside AI agents read channels and publish, so it is
+  // off unless POSTARYX_ENABLE_MCP is "true" (docs/automation-feature-flags.md).
+  // Off, none of its routes (/mcp, /mcp-oauth*, /sse, /message, .well-known)
+  // are registered.
+  if (isMcpEnabled()) {
+    await startMcp(app);
+  }
 
   app.useGlobalPipes(
     new ValidationPipe({

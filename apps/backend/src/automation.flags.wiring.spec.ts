@@ -114,4 +114,8 @@ describe('automation flags: controllers are only mounted through their flag', ()
       /async createAgent\([\s\S]*?\) \{[^}]*?if \(!isAiAgentEnabled\(\)\) \{\s*throw new NotFoundException\(\);/
     );
   });
+
+  it('webhooks: /webhooks is only mounted with the flag', () => {
+    expectGated('apps/backend/src/api/api.module.ts', 'webhooks', ['WebhookController']);
+  });
 });

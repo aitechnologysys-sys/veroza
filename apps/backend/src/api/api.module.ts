@@ -72,7 +72,8 @@ const authenticatedController = [
   BillingController,
   NotificationsController,
   CopilotController,
-  WebhookController,
+  // outgoing webhooks, off unless POSTARYX_ENABLE_WEBHOOKS is "true"
+  ...whenEnabled('webhooks', [WebhookController]),
   SignatureController,
   AutopostController,
   SetsController,

@@ -1,3 +1,4 @@
+import { isWebhooksEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { Injectable } from '@nestjs/common';
 import {
   Activity,
@@ -514,6 +515,12 @@ export class PostActivity {
 
   @ActivityMethod()
   async sendWebhooks(postId: string, orgId: string, integrationId: string) {
+    // Outgoing webhooks carry the published post (content, its URL on the
+    // platform) to a third-party endpoint, so nothing is sent unless
+    // POSTARYX_ENABLE_WEBHOOKS is "true" (docs/automation-feature-flags.md).
+    if (!isWebhooksEnabled()) {
+      return;
+    }
     // Webhooks are best-effort and run after the post already published, so a
     // failure here must not fail the workflow.
     try {

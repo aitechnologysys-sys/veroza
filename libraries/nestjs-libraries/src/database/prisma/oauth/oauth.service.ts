@@ -5,6 +5,7 @@ import { UpdateOAuthAppDto } from '@gitroom/nestjs-libraries/dtos/oauth/update-o
 import { RegisterClientDto } from '@gitroom/nestjs-libraries/dtos/oauth/register-client.dto';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
+import { isOAuthAppsEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { extractBearerToken } from '@gitroom/nestjs-libraries/chat/oauth-types';
 import { createHash } from 'crypto';
 import { OAuthApp } from '@prisma/client';
@@ -755,7 +756,7 @@ export class OAuthService {
 
   // null when the relay is off or the token is unknown or revoked
   async getSelfHostedByAccessToken(token: string) {
-    if (!selfHostedRelayEnabled()) {
+    if (!selfHostedRelayEnabled() || !isOAuthAppsEnabled()) {
       return null;
     }
 
@@ -779,6 +780,12 @@ export class OAuthService {
   }
 
   async getOrgByOAuthToken(token: string) {
+    // Third-party apps are off unless POSTARYX_ENABLE_OAUTH_APPS is "true"
+    // (docs/automation-feature-flags.md): every pos_ token is then unknown,
+    // for the public API and MCP alike.
+    if (!isOAuthAppsEnabled()) {
+      return null;
+    }
     const encrypted = AuthService.fixedEncryption(token);
     return this._oauthRepository.findByAccessToken(encrypted);
   }

@@ -77,12 +77,19 @@ const authenticatedController = [
   AutopostController,
   SetsController,
   ThirdPartyController,
-  OAuthAppController,
-  ApprovedAppsController,
-  OAuthAuthorizedController,
+  // Postaryx as an OAuth provider for third-party apps, off unless
+  // POSTARYX_ENABLE_OAUTH_APPS is "true" (docs/automation-feature-flags.md)
+  ...whenEnabled('oauthApps', [
+    OAuthAppController,
+    ApprovedAppsController,
+    OAuthAuthorizedController,
+  ]),
   AnnouncementsController,
   AdminController,
 ];
+// /oauth/register, /oauth/authorize, /oauth/token, /oauth/userinfo
+const oauthProviderController = whenEnabled('oauthApps', [OAuthController]);
+
 // The upload and clipping widgets only run inside an MCP host, so they go with
 // the MCP server (docs/automation-feature-flags.md).
 const mcpWidgetControllers = whenEnabled('mcp', [
@@ -95,7 +102,7 @@ const mcpWidgetControllers = whenEnabled('mcp', [
   controllers: process.env.MCP_ONLY
     ? [
         RootController,
-        OAuthController,
+        ...oauthProviderController,
         ...mcpWidgetControllers,
       ]
     : [
@@ -113,7 +120,7 @@ const mcpWidgetControllers = whenEnabled('mcp', [
         // Meta calls these server to server with no session; authenticity comes
         // from the signed_request HMAC, so they stay outside AuthMiddleware.
         MetaController,
-        OAuthController,
+        ...oauthProviderController,
         ...mcpWidgetControllers,
         ...authenticatedController,
       ],

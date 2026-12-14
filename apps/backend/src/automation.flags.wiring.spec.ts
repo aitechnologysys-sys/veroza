@@ -30,8 +30,8 @@ const gatedBlocks = (code: string) => {
 /** Mentions of `name` as an identifier, outside imports and middleware wiring */
 const usesOutsideImports = (code: string, name: string) =>
   code
+    .replace(/^import[\s\S]*?from\s+'[^']+';/gm, '')
     .split('\n')
-    .filter((line) => !/^\s*(import|\}\s*from|[\w\s,{}]*\}\s*from)/.test(line))
     // attaching middleware to a controller that is not mounted does nothing
     .filter((line) => !line.includes('.forRoutes('))
     .join('\n')
@@ -70,6 +70,15 @@ describe('automation flags: controllers are only mounted through their flag', ()
     expectGated('apps/backend/src/api/api.module.ts', 'mcp', [
       'MediaWidgetController',
       'ClippingWidgetController',
+    ]);
+  });
+
+  it('third-party OAuth provider (/oauth, /user/oauth-app, /user/approved-apps)', () => {
+    expectGated('apps/backend/src/api/api.module.ts', 'oauthApps', [
+      'OAuthController',
+      'OAuthAppController',
+      'ApprovedAppsController',
+      'OAuthAuthorizedController',
     ]);
   });
 });

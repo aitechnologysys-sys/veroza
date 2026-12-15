@@ -64,3 +64,21 @@ describe('PostActivity.sendWebhooks', () => {
     );
   });
 });
+
+describe('PostActivity.repeatPostsAllowed', () => {
+  const saved = process.env.REPEAT_POSTS_ENABLED;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.REPEAT_POSTS_ENABLED;
+    else process.env.REPEAT_POSTS_ENABLED = saved;
+  });
+  const activity = () =>
+    new PostActivity({} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+
+  it('repeatPostsAllowed reflects the flag', async () => {
+    delete process.env.REPEAT_POSTS_ENABLED;
+    expect(await activity().repeatPostsAllowed()).toBe(false);
+
+    process.env.REPEAT_POSTS_ENABLED = 'true';
+    expect(await activity().repeatPostsAllowed()).toBe(true);
+  });
+});

@@ -38,6 +38,7 @@ const {
   updatePost,
   sendWebhooks,
   isCommentable,
+  repeatPostsAllowed,
 } = proxyActivities<PostActivity>({
   startToCloseTimeout: '10 minute',
   retry: {
@@ -52,6 +53,8 @@ const poke = defineSignal('poke');
 // Patch marker: a live post is recorded outside the publish retry loop, so a
 // failure while recording can no longer publish it a second time.
 const RECORD_WITHOUT_REPUBLISH = 'record-published-without-republish';
+// Patch marker: the repeat-posts flag is checked before a repeat starts.
+const REPEAT_POSTS_FLAG = 'repeat-posts-flag';
 // Must outlast the missing-post sweeper's 2-day look-back (see
 // recordPublished).
 const RECORD_RETRY_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
@@ -484,6 +487,11 @@ export async function postWorkflowV105({
 
     // process repeat post in a new workflow, this is important so the other plugs can keep running
     if (todo.type === 'repeat-post') {
+      // Repeats can be switched off while a chain is already sleeping here.
+      // Behind patched() so histories recorded before this replay unchanged.
+      if (patched(REPEAT_POSTS_FLAG) && !(await repeatPostsAllowed())) {
+        continue;
+      }
       await startChild(postWorkflowV105, {
         parentClosePolicy: 'ABANDON',
         args: [

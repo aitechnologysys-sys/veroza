@@ -7,6 +7,7 @@ import {
   sleep,
   defineSignal,
   setHandler,
+  patched,
 } from '@temporalio/workflow';
 import dayjs from 'dayjs';
 import { Integration } from '@prisma/client';
@@ -100,6 +101,7 @@ const {
   updatePost,
   sendWebhooks,
   isCommentable,
+  repeatPostsAllowed,
 } = proxyActivities<PostActivity>({
   startToCloseTimeout: '10 minute',
   retry: {
@@ -110,6 +112,9 @@ const {
 });
 
 const poke = defineSignal('poke');
+
+// Patch marker: the repeat-posts flag is checked before a repeat starts.
+const REPEAT_POSTS_FLAG = 'repeat-posts-flag';
 
 const iterate = Array.from({ length: 5 });
 
@@ -711,6 +716,11 @@ export async function postWorkflowV112({
 
     // process repeat post in a new workflow, this is important so the other plugs can keep running
     if (todo.type === 'repeat-post') {
+      // Repeats can be switched off while a chain is already sleeping here.
+      // Behind patched() so histories recorded before this replay unchanged.
+      if (patched(REPEAT_POSTS_FLAG) && !(await repeatPostsAllowed())) {
+        continue;
+      }
       await startChild(postWorkflowV112, {
         parentClosePolicy: 'ABANDON',
         args: [

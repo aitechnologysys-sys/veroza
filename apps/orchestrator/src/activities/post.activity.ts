@@ -25,7 +25,10 @@ import {
 } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
-import { isWebhooksEnabled } from '@gitroom/helpers/utils/feature.flags';
+import {
+  isRepeatPostsEnabled,
+  isWebhooksEnabled,
+} from '@gitroom/helpers/utils/feature.flags';
 import {
   setHeartbeatDetails,
   withHeartbeat,
@@ -511,6 +514,13 @@ export class PostActivity {
       integration.id,
       settings
     );
+  }
+
+  // The workflow can't read env without breaking replay, so it asks here
+  // before each repeat.
+  @ActivityMethod()
+  async repeatPostsAllowed() {
+    return isRepeatPostsEnabled();
   }
 
   @ActivityMethod()

@@ -11,11 +11,14 @@ import { CodesService } from '@gitroom/nestjs-libraries/services/codes.service';
 import { PublicIntegrationsController } from '@gitroom/backend/public-api/routes/v1/public.integrations.controller';
 import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
 import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guard';
+import { withoutDisabledFeatures } from '@gitroom/backend/api/feature.controllers';
 
-const authenticatedController = [PublicIntegrationsController];
+const authenticatedController = process.env.MCP_ONLY
+  ? []
+  : withoutDisabledFeatures([PublicIntegrationsController]);
 @Module({
   imports: [UploadModule],
-  controllers: process.env.MCP_ONLY ? [] : [...authenticatedController],
+  controllers: authenticatedController,
   providers: [
     AuthService,
     StripeService,
@@ -33,7 +36,12 @@ const authenticatedController = [PublicIntegrationsController];
 })
 export class PublicApiModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(PublicAuthMiddleware).forRoutes(...authenticatedController);
+    // Middleware binds by route path even when the controller isn't mounted, so
+    // binding it here would answer 401 where a switched-off API must 404.
+    if (authenticatedController.length) {
+      consumer
+        .apply(PublicAuthMiddleware)
+        .forRoutes(...authenticatedController);
+    }
   }
 }
-

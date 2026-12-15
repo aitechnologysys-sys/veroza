@@ -1,28 +1,67 @@
 // Guard for the YouTube verification promise: outside of the post editor
-// nothing may publish. Pins which controllers the API mounts and every route a
-// caller can reach without logging in, so an upstream merge that adds either
-// fails here. The module is read as text: importing it loads the whole app and
-// is too slow for a unit test (see database.module.spec.ts).
+// nothing may publish. Pins which controllers the API mounts, which ones the
+// session check covers, and every route a caller can reach without logging in,
+// so an upstream merge that adds any of them fails here.
 import 'reflect-metadata';
-import { readFileSync } from 'fs';
-import { join } from 'path';
-// Pulled in through the controllers' imports; its jsdom ships ESM Jest can't load.
+// These modules pull in ESM packages Jest can't load (jsdom through
+// isomorphic-dompurify, Mastra); only the classes and their metadata matter here.
 jest.mock('isomorphic-dompurify', () => ({
   __esModule: true,
   default: { sanitize: (html: string) => html, addHook: () => undefined },
 }));
+jest.mock('@gitroom/nestjs-libraries/chat/mcp.relay.service', () => ({
+  McpRelayService: class McpRelayService {},
+}));
+jest.mock('@ag-ui/mastra', () => ({ MastraAgent: class {} }));
+jest.mock('@gitroom/nestjs-libraries/chat/mastra.service', () => ({
+  MastraService: class MastraService {},
+}));
+jest.mock('@mastra/core/di', () => ({ RequestContext: class {} }));
 
-const apiModule = readFileSync(join(__dirname, 'api.module.ts'), 'utf8');
+const FLAGS = [
+  'PUBLIC_API_ENABLED',
+  'AI_AGENT_ENABLED',
+  'WEBHOOKS_ENABLED',
+  'REPEAT_POSTS_ENABLED',
+  'CLIPPING_ENABLED',
+];
 
-const namesIn = (block: string) =>
-  block
-    .split('\n')
-    .filter((line) => !line.trim().startsWith('//'))
-    .join('\n')
-    .match(/\b[A-Z][A-Za-z0-9]+Controller\b/g) || [];
+// Flags are read when a module is imported, so each case loads a fresh copy.
+const load = (path: string, exportName: string, flagsOn: boolean) => {
+  const saved = { ...process.env };
+  for (const flag of FLAGS) {
+    if (flagsOn) process.env[flag] = 'true';
+    else delete process.env[flag];
+  }
+  delete process.env.MCP_ONLY;
+  let loaded: any;
+  jest.isolateModules(() => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    loaded = require(path)[exportName];
+  });
+  process.env = saved;
+  return loaded;
+};
 
-const between = (start: string, end: string) =>
-  apiModule.slice(apiModule.indexOf(start), apiModule.indexOf(end, apiModule.indexOf(start)));
+const mountedNames = (Module: any): string[] =>
+  Reflect.getMetadata('controllers', Module)
+    .map((controller: { name: string }) => controller.name)
+    .sort();
+
+// Which middleware each module binds, and to which controllers.
+const middlewareOf = (Module: any) => {
+  const bindings: Record<string, string[]> = {};
+  const consumer: any = {
+    apply: (middleware: { name: string }) => ({
+      forRoutes: (...controllers: { name: string }[]) => {
+        bindings[middleware.name] = controllers.map((c) => c.name).sort();
+        return consumer;
+      },
+    }),
+  };
+  new Module().configure(consumer);
+  return bindings;
+};
 
 const AUTHENTICATED_TODAY = [
   'UsersController',
@@ -63,16 +102,104 @@ const UNAUTHENTICATED_TODAY = [
   'ClippingWidgetController',
 ];
 
-describe('controllers the API mounts', () => {
-  it('logged-in controllers are the known list', () => {
-    const block = between('const authenticatedController = [', '];');
-    expect(namesIn(block).sort()).toEqual([...AUTHENTICATED_TODAY].sort());
-  });
+// What a default deployment (no flag set) serves: first-party controllers only.
+const DEFAULT_MOUNTED = [
+  'UsersController',
+  'AnalyticsController',
+  'IntegrationsController',
+  'SettingsController',
+  'PostsController',
+  'MediaController',
+  'BillingController',
+  'NotificationsController',
+  'CopilotController',
+  'SignatureController',
+  'AutopostController',
+  'SetsController',
+  'ThirdPartyController',
+  'AnnouncementsController',
+  'AdminController',
+  'RootController',
+  'PaymentController',
+  'StripeController',
+  'PolarController',
+  'AuthController',
+  'PublicController',
+  'MonitorController',
+  'NoAuthIntegrationsController',
+  'MetaController',
+  'MediaWidgetController',
+];
 
-  it('controllers reachable without the session middleware are the known list', () => {
-    const block = between(': [\n        RootController,\n        PaymentController', '...authenticatedController');
-    expect(namesIn(block).sort()).toEqual([...UNAUTHENTICATED_TODAY].sort());
-  });
+describe('controllers the API mounts', () => {
+  const api = (flagsOn: boolean) =>
+    load('@gitroom/backend/api/api.module', 'ApiModule', flagsOn);
+
+  it("all flags on mount today's controllers with today's middleware", () => {
+    const ApiModule = api(true);
+
+    expect(mountedNames(ApiModule)).toEqual(
+      [...AUTHENTICATED_TODAY, ...UNAUTHENTICATED_TODAY].sort()
+    );
+    expect(middlewareOf(ApiModule)).toEqual({
+      AuthMiddleware: [...AUTHENTICATED_TODAY].sort(),
+      UploadWidgetAuthMiddleware: ['MediaWidgetController'],
+      ClippingWidgetAuthMiddleware: ['ClippingWidgetController'],
+    });
+  }, 60000);
+
+  it('default flags mount only first-party controllers, and no middleware covers the rest, so they 404', () => {
+    const ApiModule = api(false);
+
+    expect(mountedNames(ApiModule)).toEqual([...DEFAULT_MOUNTED].sort());
+    expect(middlewareOf(ApiModule)).toEqual({
+      AuthMiddleware: AUTHENTICATED_TODAY.filter((name) =>
+        DEFAULT_MOUNTED.includes(name)
+      ).sort(),
+      UploadWidgetAuthMiddleware: ['MediaWidgetController'],
+    });
+  }, 60000);
+});
+
+describe('the feature filter', () => {
+  it('drops only the controllers of features that are off', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { withoutDisabledFeatures } = require('@gitroom/backend/api/feature.controllers');
+    const features = {
+      publicApi: false,
+      aiAgent: false,
+      webhooks: false,
+      repeatPosts: false,
+      clipping: true,
+    };
+    const groups = { webhooks: ['hooks'], clipping: ['clips'] };
+
+    expect(withoutDisabledFeatures(['posts', 'hooks', 'clips'], features, groups)).toEqual([
+      'posts',
+      'clips',
+    ]);
+  }, 60000);
+});
+
+describe('public API module', () => {
+  const publicApi = (flagsOn: boolean) =>
+    load('@gitroom/backend/public-api/public.api.module', 'PublicApiModule', flagsOn);
+
+  it('switched-off public API has no routes and no key check, so calls 404', () => {
+    const PublicApiModule = publicApi(false);
+
+    expect(mountedNames(PublicApiModule)).toEqual([]);
+    expect(middlewareOf(PublicApiModule)).toEqual({});
+  }, 60000);
+
+  it('public API on mounts it as today', () => {
+    const PublicApiModule = publicApi(true);
+
+    expect(mountedNames(PublicApiModule)).toEqual(['PublicIntegrationsController']);
+    expect(middlewareOf(PublicApiModule)).toEqual({
+      PublicAuthMiddleware: ['PublicIntegrationsController'],
+    });
+  }, 60000);
 });
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'ALL', 'OPTIONS', 'HEAD', 'SEARCH'];
@@ -143,5 +270,5 @@ describe('routes anyone can call without logging in', () => {
       'POST /public/t',
       'POST /stripe',
     ]);
-  }, 30000);
+  }, 60000);
 });

@@ -289,11 +289,18 @@ their logic and their `mobile:` / responsive classes on top.
 `apps/orchestrator/src/activities/post.activity.ts`,
 `libraries/nestjs-libraries/src/database/prisma/integrations/integration.service.ts`,
 `libraries/nestjs-libraries/src/database/prisma/organizations/organization.repository.ts`,
+`libraries/nestjs-libraries/src/integrations/social/bluesky.provider.ts`,
 `.gitignore`
 
 No policy here — read both sides and merge on the merits. Upstream usually wins
 because these are their bug fixes (`.gitignore` is the exception — just union
 both sides' entries, there's no "theirs vs ours" to weigh).
+
+`bluesky.provider.ts` (Dec 2026, veroza#44): our `readVideoUploadAnswer` reads
+both shapes of the video upload answer, so a refused upload fails once with
+Bluesky's reason. Upstream (0f90c85b, 15 Dec 2026) still reads only the flat
+`jobId`. If upstream fixes it, take theirs and keep `bluesky.provider.spec.ts`
+green.
 
 ### Regenerate the list before you start
 

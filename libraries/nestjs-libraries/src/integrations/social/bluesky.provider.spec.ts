@@ -275,3 +275,129 @@ describe('BlueskyProvider publishing (today, guarded)', () => {
     ).rejects.toBeInstanceOf(BadBody);
   });
 });
+
+describe('BlueskyProvider refused video uploads', () => {
+  const videoPost = () => post([{ path: VIDEO_URL }]);
+  const failure = (promise: Promise<unknown>) => promise.catch((err) => err);
+
+  it('an unconfirmed-email refusal fails once with the confirm-email reason, not a token refresh', async () => {
+    answer(401, {
+      jobStatus: { did: '', error: 'unconfirmed_email', jobId: '', state: '' },
+    });
+
+    const err = await failure(
+      new BlueskyProvider().postPending(
+        'post-1',
+        'token',
+        [videoPost()],
+        integration
+      )
+    );
+
+    expect(err).toBeInstanceOf(BadBody);
+    expect(err.message).toBe(
+      'Bluesky refused the video: confirm the email address on this Bluesky account, then try again. This post was not published.'
+    );
+    expect(uploadCalls()).toHaveLength(1);
+    expect(jobStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a wrapped refusal with a message',
+      403,
+      {
+        jobStatus: {
+          error: 'limit_exceeded',
+          message: 'Daily upload limit reached.',
+          jobId: '',
+        },
+      },
+      'Daily upload limit reached',
+    ],
+    [
+      'a flat refusal with only an error code',
+      400,
+      { error: 'invalid_video', jobId: '' },
+      'invalid_video',
+    ],
+    [
+      'a success answer without a job',
+      200,
+      { state: 'JOB_STATE_CREATED' },
+      'HTTP 200',
+    ],
+  ])(
+    "another refusal fails once with Bluesky's own message: %s",
+    async (_, status, body, reason) => {
+      answer(status, body);
+
+      const err = await failure(
+        new BlueskyProvider().postPending(
+          'post-1',
+          'token',
+          [videoPost()],
+          integration
+        )
+      );
+
+      expect(err).toBeInstanceOf(BadBody);
+      expect(err.message).toBe(
+        `Bluesky refused the video: ${reason}. This post was not published.`
+      );
+      expect(uploadCalls()).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    ['a 503', 503, '<html>Service Unavailable</html>'],
+    [
+      'a 429',
+      429,
+      { error: 'RateLimitExceeded', message: 'Rate Limit Exceeded' },
+    ],
+    ['a non-JSON 200', 200, 'OK'],
+  ])(
+    'a 503, a 429 or a non-JSON answer stays a retryable error: %s',
+    async (_, status, body) => {
+      answer(status, body);
+
+      const err = await failure(
+        new BlueskyProvider().postPending(
+          'post-1',
+          'token',
+          [videoPost()],
+          integration
+        )
+      );
+
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(BadBody);
+      expect(err.message).toBe(
+        `Bluesky video upload failed with HTTP ${status}`
+      );
+    }
+  );
+
+  it('comment() with a refused video fails once', async () => {
+    answer(401, {
+      jobStatus: { did: '', error: 'unconfirmed_email', jobId: '', state: '' },
+    });
+
+    const err = await failure(
+      new BlueskyProvider().comment(
+        'did:plc:me',
+        'at://did:plc:me/app.bsky.feed.post/root',
+        undefined,
+        'token',
+        [videoPost()],
+        integration
+      )
+    );
+
+    expect(err).toBeInstanceOf(BadBody);
+    expect(uploadCalls()).toHaveLength(1);
+    expect(jobStatus).not.toHaveBeenCalled();
+    expect(agent.post).not.toHaveBeenCalled();
+  });
+});

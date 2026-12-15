@@ -72,6 +72,45 @@ async function reduceImageBySize(url: string, maxSizeKB = 976) {
   }
 }
 
+// Postaryx divergence (docs/UPSTREAM-SYNC.md, Group 5): the video service
+// answers flat on success and on a 409 repeat upload, but wraps refusals in
+// `jobStatus` with an empty jobId.
+function readVideoUploadAnswer(
+  httpStatus: number,
+  bodyText: string
+): AppBskyVideoDefs.JobStatus {
+  let body: any;
+  try {
+    body = JSON.parse(bodyText);
+  } catch {
+    /* not JSON */
+  }
+
+  const job = body?.jobId ? body : body?.jobStatus || body || {};
+  if (job.jobId) {
+    return job;
+  }
+
+  // Outages and rate limits are transient: let the workflow retry them.
+  if (!body || httpStatus >= 500 || httpStatus === 429) {
+    throw new Error(`Bluesky video upload failed with HTTP ${httpStatus}`);
+  }
+
+  const reason =
+    job.error === 'unconfirmed_email'
+      ? 'confirm the email address on this Bluesky account, then try again'
+      : String(job.message || job.error || `HTTP ${httpStatus}`).replace(
+          /\.$/,
+          ''
+        );
+  throw new BadBody(
+    'bluesky',
+    JSON.stringify(body),
+    {} as any,
+    `Bluesky refused the video: ${reason}. This post was not published.`
+  );
+}
+
 // Streams the video bytes to the Bluesky video service and returns the job
 // status - it does NOT wait for the processing. The blob only exists once the
 // job completes; a BlobRef can't survive JSON serialization through the
@@ -137,7 +176,10 @@ async function startVideoUpload(
     duplex: 'half',
   } as any);
 
-  const jobStatus = (await uploadResponse.json()) as AppBskyVideoDefs.JobStatus;
+  const jobStatus = readVideoUploadAnswer(
+    uploadResponse.status,
+    await uploadResponse.text()
+  );
   console.log('JobId:', jobStatus.jobId);
 
   if (jobStatus.state === 'JOB_STATE_FAILED') {

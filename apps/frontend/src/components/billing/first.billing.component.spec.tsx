@@ -12,7 +12,11 @@ const mockEmbedded = jest.fn();
 const stub = () => null;
 
 jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({ useFetch: () => mockFetch }));
-jest.mock('@gitroom/react/helpers/variable.context', () => ({ useVariables: () => ({ stripeClient: 'pk_test' }) }));
+const mockFeatures = { publicApi: false, aiAgent: false, webhooks: false, repeatPosts: false, clipping: false };
+jest.mock('@gitroom/react/helpers/variable.context', () => ({
+  useVariables: () => ({ stripeClient: 'pk_test' }),
+  useFeatures: () => mockFeatures,
+}));
 jest.mock('@stripe/stripe-js', () => ({ loadStripe: () => Promise.resolve({}) }));
 jest.mock('next/dynamic', () => () => (props: any) => {
   if (props.secret) mockEmbedded(props);
@@ -35,7 +39,8 @@ jest.mock('@gitroom/frontend/components/layout/logout.component', () => ({ Logou
 jest.mock('@gitroom/frontend/components/developer/developer.icon.component', () => ({ DeveloperIconComponent: stub }));
 jest.mock('@gitroom/frontend/components/layout/invoices.component', () => ({ InvoicesComponent: stub }));
 
-import { FirstBillingComponent } from '@gitroom/frontend/components/billing/first.billing.component';
+import { FirstBillingComponent, useBillingFeatures } from '@gitroom/frontend/components/billing/first.billing.component';
+import { renderHook } from '@testing-library/react';
 
 const respond = (checkout: Record<string, unknown>) =>
   mockFetch.mockImplementation(async (url: string) => ({
@@ -123,5 +128,30 @@ describe('paywall when the last founding seat goes while paying', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('nothing was charged'));
     expect(embeddedCalls).toBe(2);
     expect(screen.queryByRole('region', { name: 'Founding offer' })).toBeNull();
+  });
+});
+
+// The agent and clipping are switched off for YouTube verification, so plans
+// must not sell them (features/youtube-automation-off).
+describe('plan feature lines', () => {
+  const lines = () => renderHook(() => useBillingFeatures('ULTIMATE')).result.current.map((f: any) => f.label);
+  afterEach(() => {
+    mockFeatures.aiAgent = false;
+    mockFeatures.clipping = false;
+  });
+
+  it('AI copilots and clipping hidden while the agent and clipping are off', () => {
+    const text = JSON.stringify(lines());
+    expect(text).not.toContain('AI copilots');
+    expect(text).not.toContain('clipping');
+    expect(text).toContain('AI');
+  });
+
+  it('AI copilots and clipping listed while the agent and clipping are on', () => {
+    mockFeatures.aiAgent = true;
+    mockFeatures.clipping = true;
+    const text = JSON.stringify(lines());
+    expect(text).toContain('AI copilots');
+    expect(text).toContain('clipping');
   });
 });

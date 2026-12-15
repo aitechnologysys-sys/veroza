@@ -53,7 +53,10 @@ import i18next from 'i18next';
 import { AddEditModal } from '@gitroom/frontend/components/new-launch/add.edit.modal';
 import { CreationMethodBadge } from '@gitroom/frontend/components/launches/creation.method.badge';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
-import { useVariables } from '@gitroom/react/helpers/variable.context';
+import {
+  useFeatures,
+  useVariables,
+} from '@gitroom/react/helpers/variable.context';
 import copy from 'copy-to-clipboard';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import {
@@ -772,6 +775,7 @@ export const CalendarColumn: FC<{
   randomHour?: boolean;
 }> = memo((props) => {
   const t = useT();
+  const { repeatPosts } = useFeatures();
 
   const { getDate, randomHour } = props;
   const user = useUser();
@@ -856,7 +860,7 @@ export const CalendarColumn: FC<{
                     )}{' '}
                     {post.integration?.name}{' '}
                     {t('republish_at', 'at')} {getDate.format('DD/MM/YYYY HH:mm')}.
-                    {(!!item.interval || !!post.intervalInDays) && (
+                    {repeatPosts && (!!item.interval || !!post.intervalInDays) && (
                       <div className="mt-[10px]">
                         {t(
                           'republish_recurring_note',
@@ -1231,6 +1235,7 @@ const CalendarItem: FC<{
     openPost,
   } = props;
   const { disableXAnalytics } = useVariables();
+  const { repeatPosts } = useFeatures();
   const user = useUser();
   const showCreationMethodBadge =
     user?.impersonate &&
@@ -1327,7 +1332,8 @@ const CalendarItem: FC<{
           </div>
         )}
         {(state === 'PUBLISHED' || state === 'ERROR') &&
-          !post.intervalInDays &&
+          // a repeat's link points at its first copy, so it's hidden while repeats run
+          !(repeatPosts && post.intervalInDays) &&
           post.releaseURL?.startsWith('http') && (
             <div
               className={clsx(

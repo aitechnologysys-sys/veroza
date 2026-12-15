@@ -3,7 +3,10 @@
 import React, { FC, useCallback, useEffect, useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
-import { useVariables } from '@gitroom/react/helpers/variable.context';
+import {
+  useFeatures,
+  useVariables,
+} from '@gitroom/react/helpers/variable.context';
 import { loadStripe, Stripe } from '@stripe/stripe-js';
 import { OrganizationSelector } from '@gitroom/frontend/components/layout/organization.selector';
 import { LanguageComponent } from '@gitroom/frontend/components/layout/language.component';
@@ -375,6 +378,7 @@ type FeatureItem = {
 
 export const useBillingFeatures = (tier: string) => {
   const t = useT();
+  const { aiAgent, clipping } = useFeatures();
   const features = useMemo(() => {
     const currentPricing = pricing[tier];
     const channelsOr = currentPricing.channel;
@@ -406,7 +410,9 @@ export const useBillingFeatures = (tier: string) => {
         key: 'billing_ai_auto_complete',
         defaultValue: 'AI auto-complete',
       });
-      list.push({ key: 'billing_ai_copilots', defaultValue: 'AI copilots' });
+      if (aiAgent) {
+        list.push({ key: 'billing_ai_copilots', defaultValue: 'AI copilots' });
+      }
       list.push({
         key: 'billing_ai_autocomplete',
         defaultValue: 'AI Autocomplete',
@@ -430,7 +436,7 @@ export const useBillingFeatures = (tier: string) => {
         prefix: currentPricing?.generate_videos,
       });
     }
-    if (currentPricing?.clipping_minutes) {
+    if (clipping && currentPricing?.clipping_minutes) {
       list.push({
         key: 'billing_clipping_minutes_per_month',
         defaultValue: 'minutes of AI video clipping per month',
@@ -438,7 +444,7 @@ export const useBillingFeatures = (tier: string) => {
       });
     }
     return list;
-  }, [tier]);
+  }, [tier, aiAgent, clipping]);
 
   const renderFeature = (feature: FeatureItem) => {
     const translatedText = t(feature.key, feature.defaultValue);

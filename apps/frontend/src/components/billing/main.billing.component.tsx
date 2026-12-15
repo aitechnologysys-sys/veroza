@@ -29,7 +29,10 @@ import { BillingHistory } from '@gitroom/frontend/components/billing/billing.his
 import useSWR, { useSWRConfig } from 'swr';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useVariables } from '@gitroom/react/helpers/variable.context';
+import {
+  useFeatures,
+  useVariables,
+} from '@gitroom/react/helpers/variable.context';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { Textarea } from '@gitroom/react/form/textarea';
 import { useFireEvents } from '@gitroom/helpers/utils/use.fire.events';
@@ -135,7 +138,7 @@ const useRenewal = () => {
   );
 };
 
-const BillingCycle: FC<{
+export const BillingCycle: FC<{
   tier: string;
   canceled: boolean;
 }> = (props) => {
@@ -145,6 +148,7 @@ const BillingCycle: FC<{
   const { data: images } = useCredits('ai_images');
   const { data: videos } = useCredits('ai_videos');
   const { data: clipping } = useCredits('clipping_minutes');
+  const features = useFeatures();
 
   const usage = [
     {
@@ -159,7 +163,7 @@ const BillingCycle: FC<{
     },
     {
       label: t('billing_clipping_minutes', 'Clipping minutes'),
-      total: pricing[tier]?.clipping_minutes,
+      total: features.clipping ? pricing[tier]?.clipping_minutes : 0,
       left: clipping?.credits,
     },
   ].filter((p) => p.total);

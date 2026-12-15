@@ -24,6 +24,7 @@ import { HtmlComponent } from '@gitroom/frontend/components/layout/html.componen
 import Script from 'next/script';
 import { ChangeDirClient } from '@gitroom/frontend/components/new-layout/change.dir.client';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
+import { enabledFeatures } from '@gitroom/helpers/utils/feature.flags';
 
 const geist = Geist({
   subsets: ['latin'],
@@ -99,6 +100,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           stripeClient={process.env.STRIPE_PUBLISHABLE_KEY!}
           isChatBase={!!process.env.CHATBASE_TOKEN}
           billingEnabled={isBillingEnabled()}
+          features={enabledFeatures()}
           discordUrl={process.env.NEXT_PUBLIC_DISCORD_SUPPORT!}
           frontEndUrl={process.env.FRONTEND_URL!}
           isGeneral={!!process.env.IS_GENERAL}

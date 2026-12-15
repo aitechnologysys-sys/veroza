@@ -21,7 +21,10 @@ import { TeamsComponent } from '@gitroom/frontend/components/settings/teams.comp
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { LogoutComponent } from '@gitroom/frontend/components/layout/logout.component';
 import { useSearchParams } from 'next/navigation';
-import { useVariables } from '@gitroom/react/helpers/variable.context';
+import {
+  useFeatures,
+  useVariables,
+} from '@gitroom/react/helpers/variable.context';
 import { PublicComponent } from '@gitroom/frontend/components/public-api/public.component';
 import Link from 'next/link';
 import { Webhooks } from '@gitroom/frontend/components/webhooks/webhooks';
@@ -94,6 +97,7 @@ export const SettingsPopup: FC<{
   }, []);
 
   const t = useT();
+  const features = useFeatures();
   const list = useMemo(() => {
     const arr = [];
     arr.push({ tab: 'global_settings', label: t('global_settings', 'Global Settings') });
@@ -109,7 +113,7 @@ export const SettingsPopup: FC<{
     if (user?.tier?.team_members && isGeneral && user?.role !== 'USER') {
       arr.push({ tab: 'teams', label: t('teams', 'Teams') });
     }
-    if (user?.tier?.webhooks) {
+    if (user?.tier?.webhooks && features.webhooks) {
       arr.push({ tab: 'webhooks', label: t('webhooks_1', 'Webhooks') });
     }
     if (user?.tier?.autoPost) {
@@ -123,10 +127,12 @@ export const SettingsPopup: FC<{
     }
     arr.push({ tab: 'integrations', label: t('integrations', 'Integrations') });
     arr.push({ tab: 'plugs', label: t('plugs', 'Plugs') });
-    arr.push({ tab: 'apps', label: t('apps', 'Apps') });
+    if (features.publicApi) {
+      arr.push({ tab: 'apps', label: t('apps', 'Apps') });
+    }
 
     return arr;
-  }, [user, isGeneral, showLogout, t]);
+  }, [user, isGeneral, showLogout, t, features]);
 
   const [tab, setTab] = useState(() => {
     const requested = url.get('tab');
@@ -198,7 +204,7 @@ export const SettingsPopup: FC<{
                   </div>
                 )}
 
-              {tab === 'webhooks' && !!user?.tier?.webhooks && (
+              {tab === 'webhooks' && !!user?.tier?.webhooks && features.webhooks && (
                 <div>
                   <Webhooks />
                 </div>
@@ -244,7 +250,7 @@ export const SettingsPopup: FC<{
                   </div>
                 )}
 
-              {tab === 'apps' && (
+              {tab === 'apps' && features.publicApi && (
                 <div>
                   <AppsComponent
                     canManageApps={

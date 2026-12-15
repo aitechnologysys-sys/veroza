@@ -275,6 +275,7 @@ their logic and their `mobile:` / responsive classes on top.
 | Sentry | Console levels from `SENTRY_CONSOLE_LEVELS` (default warn, error) and AI prompts only with `SENTRY_RECORD_AI_IO=true`. Upstream forwards every console level |
 | YouTube thumbnail after upload | `finalizePost` never throws once the video is live; it returns a `warning` (#28). Upstream's `PublishedWithError` path covers only `BadBody` and still throws on token errors |
 | Token refresh | `canRefreshToken === false` providers are never asked to refresh and skip upstream's concurrent-refresh wait |
+| YouTube-verification flags | Five off-by-default flags (`docs/feature-flags-youtube-verification.md`). Keep the `withoutDisabledFeatures(...)` wrappers in `api.module.ts` / `public.api.module.ts`, `@RequireFeature` on the copilot agent routes and `/user/api-key/rotate`, and the `patched('repeat-posts-flag')` gate in the post workflows. A new upstream controller fails `mounted-controllers.spec.ts` until it's listed |
 | User-facing "Postiz" | Rebranded, including outbound identifiers (WordPress User-Agent, Discord bot error) and the HubSpot install notice. Left alone only behind switched-off features (`MCP_SELF_HOSTED_RELAY`, hidden connectors) |
 
 #### Group 5 — Ordinary code conflicts (just read them)

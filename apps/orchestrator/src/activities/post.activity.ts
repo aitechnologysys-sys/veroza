@@ -25,6 +25,7 @@ import {
 } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
+import { isWebhooksEnabled } from '@gitroom/helpers/utils/feature.flags';
 import {
   setHeartbeatDetails,
   withHeartbeat,
@@ -514,6 +515,12 @@ export class PostActivity {
 
   @ActivityMethod()
   async sendWebhooks(postId: string, orgId: string, integrationId: string) {
+    // Read here, not in the workflow, so a running workflow picks up a change
+    // without breaking its replay.
+    if (!isWebhooksEnabled()) {
+      return;
+    }
+
     // Webhooks are best-effort and run after the post already published, so a
     // failure here must not fail the workflow.
     try {

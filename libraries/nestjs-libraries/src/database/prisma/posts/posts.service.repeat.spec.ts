@@ -51,3 +51,35 @@ describe('PostsService.createPost repeat interval', () => {
     expect(await save()).toBe(7);
   });
 });
+
+describe('PostsService.generatePostsDraft', () => {
+  it('AI drafts are made for every channel except YouTube', async () => {
+    const integrationService = {
+      getIntegrationsList: jest.fn(async () => [
+        { id: 'yt', providerIdentifier: 'youtube', disabled: false },
+        { id: 'x', providerIdentifier: 'x', disabled: false },
+      ]),
+    };
+    const service = new PostsService(
+      {} as any,
+      {} as any,
+      integrationService as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any
+    );
+    const createPost = jest.spyOn(service, 'createPost').mockResolvedValue([]);
+
+    await service.generatePostsDraft('org1', {
+      week: 1,
+      year: 2099,
+      url: 'https://example.com',
+      posts: [{ list: [{ post: 'hello' }] }],
+    } as any);
+
+    const channels = createPost.mock.calls.map((call) => call[1].posts[0].integration.id);
+    expect(channels).toEqual(['x']);
+  });
+});

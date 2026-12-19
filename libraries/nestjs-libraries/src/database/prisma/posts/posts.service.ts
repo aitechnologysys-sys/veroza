@@ -1464,7 +1464,13 @@ export class PostsService {
   async generatePostsDraft(orgId: string, body: CreateGeneratedPostsDto) {
     const getAllIntegrations = (
       await this._integrationService.getIntegrationsList(orgId)
-    ).filter((f) => !f.disabled && f.providerIdentifier !== 'reddit');
+    ).filter(
+      // YouTube only gets what the user writes and uploads in the editor
+      (f) =>
+        !f.disabled &&
+        f.providerIdentifier !== 'reddit' &&
+        f.providerIdentifier !== 'youtube'
+    );
 
     // const posts = chunk(body.posts, getAllIntegrations.length);
     const allDates = dayjs()

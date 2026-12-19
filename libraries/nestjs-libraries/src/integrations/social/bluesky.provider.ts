@@ -91,25 +91,51 @@ function readVideoUploadAnswer(
     return job;
   }
 
-  // Outages and rate limits are transient: let the workflow retry them.
-  if (!body || httpStatus >= 500 || httpStatus === 429) {
-    throw new Error(`Bluesky video upload failed with HTTP ${httpStatus}`);
+  const reason = String(job.message || job.error || '').replace(/\.$/, '');
+
+  // Outages, timeouts and rate limits are transient: let the workflow retry
+  // them, keeping Bluesky's reason for the final error.
+  if (!body || httpStatus >= 500 || httpStatus === 408 || httpStatus === 429) {
+    throw new Error(
+      `Bluesky video upload failed with HTTP ${httpStatus}${
+        reason ? `: ${reason}` : ''
+      }`
+    );
   }
 
-  const reason =
-    job.error === 'unconfirmed_email'
-      ? 'confirm the email address on this Bluesky account, then try again'
-      : String(job.message || job.error || `HTTP ${httpStatus}`).replace(
-          /\.$/,
-          ''
-        );
+  // The caller adds whether a post or a reply was left unpublished.
   throw new BadBody(
     'bluesky',
     JSON.stringify(body),
     {} as any,
-    `Bluesky refused the video: ${reason}. This post was not published.`
+    httpStatus < 300
+      ? 'Bluesky accepted the video but returned no job.'
+      : `Bluesky refused the video: ${
+          job.error === 'unconfirmed_email'
+            ? 'confirm the email address on this Bluesky account, then try again'
+            : reason || `HTTP ${httpStatus}`
+        }.`
   );
 }
+
+// A failure before the create never leaves anything on Bluesky: re-raise the
+// verdict with what it means for this post, so the user knows what is live.
+function withOutcome(err: unknown, outcome: string): unknown {
+  if (!(err instanceof BadBody)) {
+    return err;
+  }
+  const [details] = (err.details || []) as { json?: string }[];
+  return new BadBody(
+    'bluesky',
+    details?.json || '{}',
+    {} as any,
+    `${err.message.replace(/\.?$/, '.')} ${outcome}`
+  );
+}
+
+const POST_NOT_PUBLISHED = 'This post was not published.';
+const REPLY_NOT_PUBLISHED =
+  'The reply was not published; the main post is live.';
 
 // Streams the video bytes to the Bluesky video service and returns the job
 // status - it does NOT wait for the processing. The blob only exists once the
@@ -518,8 +544,11 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
     let jobId = '';
     if (videoMedia.length > 0) {
       const agent = await this.getAgent(integration);
-      const jobStatus = await startVideoUpload(agent, videoMedia[0].path);
-      jobId = jobStatus.jobId;
+      try {
+        jobId = (await startVideoUpload(agent, videoMedia[0].path)).jobId;
+      } catch (err) {
+        throw withOutcome(err, POST_NOT_PUBLISHED);
+      }
     }
 
     return [
@@ -673,8 +702,11 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
     } catch (err) {
       // Explicit verdicts keep their meaning: a failed video job fails the
       // post, an invalid login goes through the refresh-token flow.
-      if (err instanceof BadBody || err instanceof RefreshToken) {
+      if (err instanceof RefreshToken) {
         throw err;
+      }
+      if (err instanceof BadBody) {
+        throw withOutcome(err, POST_NOT_PUBLISHED);
       }
 
       // Repeated preparation failures mean the integration is broken, not
@@ -833,7 +865,12 @@ export class BlueskyProvider extends SocialAbstract implements SocialProvider {
     const agent = await this.getAgent(integration);
     const [commentPost] = postDetails;
 
-    const { embed } = await this.uploadMediaForPost(agent, commentPost);
+    let embed: any;
+    try {
+      ({ embed } = await this.uploadMediaForPost(agent, commentPost));
+    } catch (err) {
+      throw withOutcome(err, REPLY_NOT_PUBLISHED);
+    }
 
     const rt = new RichText({
       text: commentPost.message,

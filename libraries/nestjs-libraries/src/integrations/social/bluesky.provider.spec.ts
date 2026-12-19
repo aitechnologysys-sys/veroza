@@ -321,12 +321,6 @@ describe('BlueskyProvider refused video uploads', () => {
       { error: 'invalid_video', jobId: '' },
       'invalid_video',
     ],
-    [
-      'a success answer without a job',
-      200,
-      { state: 'JOB_STATE_CREATED' },
-      'HTTP 200',
-    ],
   ])(
     "another refusal fails once with Bluesky's own message: %s",
     async (_, status, body, reason) => {
@@ -350,16 +344,18 @@ describe('BlueskyProvider refused video uploads', () => {
   );
 
   it.each([
-    ['a 503', 503, '<html>Service Unavailable</html>'],
+    ['a 503', 503, '<html>Service Unavailable</html>', ''],
     [
       'a 429',
       429,
       { error: 'RateLimitExceeded', message: 'Rate Limit Exceeded' },
+      ': Rate Limit Exceeded',
     ],
-    ['a non-JSON 200', 200, 'OK'],
+    ['a 408', 408, { error: 'RequestTimeout' }, ': RequestTimeout'],
+    ['a non-JSON 200', 200, 'OK', ''],
   ])(
-    'a 503, a 429 or a non-JSON answer stays a retryable error: %s',
-    async (_, status, body) => {
+    'a 503, a 408, a 429 or a non-JSON answer stays a retryable error: %s',
+    async (_, status, body, reason) => {
       answer(status, body);
 
       const err = await failure(
@@ -374,12 +370,58 @@ describe('BlueskyProvider refused video uploads', () => {
       expect(err).toBeInstanceOf(Error);
       expect(err).not.toBeInstanceOf(BadBody);
       expect(err.message).toBe(
-        `Bluesky video upload failed with HTTP ${status}`
+        `Bluesky video upload failed with HTTP ${status}${reason}`
       );
     }
   );
 
-  it('comment() with a refused video fails once', async () => {
+  it('a success answer without a job fails once and says so', async () => {
+    answer(200, { state: 'JOB_STATE_CREATED' });
+
+    const err = await failure(
+      new BlueskyProvider().postPending(
+        'post-1',
+        'token',
+        [videoPost()],
+        integration
+      )
+    );
+
+    expect(err).toBeInstanceOf(BadBody);
+    expect(err.message).toBe(
+      'Bluesky accepted the video but returned no job. This post was not published.'
+    );
+    expect(uploadCalls()).toHaveLength(1);
+  });
+
+  it('a run in flight at deploy (stored without a jobId) fails once at finalize and never posts', async () => {
+    answer(401, {
+      jobStatus: { did: '', error: 'unconfirmed_email', jobId: '', state: '' },
+    });
+
+    const err = await failure(
+      new BlueskyProvider().finalizePost(
+        'token',
+        {
+          jobId: '',
+          message: 'Hello',
+          media: [{ path: VIDEO_URL, alt: '' }],
+          attempting: true,
+          confirmed: true,
+        } as any,
+        integration
+      )
+    );
+
+    expect(err).toBeInstanceOf(BadBody);
+    expect(err.message).toBe(
+      'Bluesky refused the video: confirm the email address on this Bluesky account, then try again. This post was not published.'
+    );
+    expect(uploadCalls()).toHaveLength(1);
+    expect(agent.post).not.toHaveBeenCalled();
+  });
+
+  it('comment() with a refused video fails once and says the main post is live', async () => {
     answer(401, {
       jobStatus: { did: '', error: 'unconfirmed_email', jobId: '', state: '' },
     });
@@ -396,6 +438,9 @@ describe('BlueskyProvider refused video uploads', () => {
     );
 
     expect(err).toBeInstanceOf(BadBody);
+    expect(err.message).toBe(
+      'Bluesky refused the video: confirm the email address on this Bluesky account, then try again. The reply was not published; the main post is live.'
+    );
     expect(uploadCalls()).toHaveLength(1);
     expect(jobStatus).not.toHaveBeenCalled();
     expect(agent.post).not.toHaveBeenCalled();

@@ -1,9 +1,9 @@
 /**
  * Features that let something other than the user in the post editor read or
  * act on a connected channel. They are OFF unless their env var is the literal
- * "true", so Google can verify our YouTube access: no API, webhook, connector
- * or agent reaches YouTube, and every upload is the user's own action.
- * See docs/feature-flags-youtube-verification.md before turning one back on.
+ * "true". YouTube is never available to them, whatever the flag; the publish
+ * activity also refuses YouTube posts made outside the editor, and repeats
+ * while repeats are off. See docs/feature-flags-youtube-verification.md.
  */
 const isOn = (name: string) => process.env[name] === 'true';
 

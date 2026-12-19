@@ -59,7 +59,7 @@ export class UploadFactory {
   // transcriber, so it is only available on cloud storage as well
   static clippingEnabled() {
     return (
-      // clipping downloads YouTube videos; it stays off until its flag is set
+      // clipping downloads YouTube videos, against YouTube's terms: keep it off
       isClippingEnabled() &&
       process.env.STORAGE_PROVIDER === 'cloudflare' &&
       !!process.env.RUNPOD_API_KEY &&

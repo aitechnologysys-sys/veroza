@@ -14,10 +14,13 @@ unset.
 | `AI_AGENT_ENABLED` | `/copilot/agent`, `/copilot/list`, `/copilot/:thread/list` answer 404; no Agent menu entry; `/agents` redirects to `/launches`; no "AI copilots" plan line. The editor's AI writing help (`/copilot/chat`, `/copilot/credits`) stays | `copilot.controller.ts`, `top.menu.tsx`, `agents/layout.tsx`, `first.billing.component.tsx` |
 | `WEBHOOKS_ENABLED` | `/webhooks` routes unmounted, `sendWebhooks` sends nothing, no Webhooks tab | `feature.controllers.ts`, `post.activity.ts`, `settings.component.tsx` |
 | `REPEAT_POSTS_ENABLED` | New and edited posts get no repeat interval; a repeat chain stops at its next repeat (plugs still run); no virtual repeats on the calendar; the streak counts only real publishes; no Repeat control in the editor | `posts.service.ts`, `post.workflow.v1.1.2.ts` + `v1.0.5.ts` (`repeatPostsAllowed` behind `patched('repeat-posts-flag')`), `posts.repository.ts`, `organization.repository.ts`, `manage.modal.tsx`, `calendar.tsx` |
-| `CLIPPING_ENABLED` | `UploadFactory.clippingEnabled()` is false even with every RunPod key; `/clipping` and `/clipping-widget` unmounted; no clipping plan lines or usage row | `upload.factory.ts`, `feature.controllers.ts`, billing components |
+| `CLIPPING_ENABLED` | Stays off for good: clipping downloads YouTube videos, which YouTube's terms forbid. `UploadFactory.clippingEnabled()` is false even with every RunPod key; `/clipping` and `/clipping-widget` unmounted; no clipping plan lines or usage row | `upload.factory.ts`, `feature.controllers.ts`, billing components |
 
 Plugs (X, LinkedIn, Bluesky, Threads) and RSS Auto Post stay on: YouTube has no plug
-(`youtube.no-automation.spec.ts`) and RSS only creates drafts (`autopost.drafts.spec.ts`).
+(`youtube.no-automation.spec.ts`), RSS only creates drafts and never for YouTube
+(`autopost.drafts.spec.ts`), and the AI draft generator skips YouTube too.
+The editor's writing help neither reads YouTube channels nor selects one
+(`pick.platform.copilot.spec.tsx`).
 
 ## How "off" works
 
@@ -30,6 +33,16 @@ Plugs (X, LinkedIn, Bluesky, Threads) and RSS Auto Post stay on: YouTube has no 
 - **Workflows:** Temporal workflow code can't read env, so the post workflow asks the
   `repeatPostsAllowed` activity. The check sits behind `patched('repeat-posts-flag')`,
   so histories recorded before it replay unchanged. No new workflow version.
+- **Publish gate:** every workflow version publishes through `postSocialBody` in
+  `post.activity.ts`, which refuses, before the provider is called:
+  a YouTube post whose `creationMethod` is `API`, `CLI` or `MCP` (whatever the
+  flags), and a repeat (a post with `intervalInDays` that is no longer `QUEUE`)
+  while repeats are off. This covers posts queued before the deploy and repeat
+  chains on workflow versions that never ask `repeatPostsAllowed`. The post ends
+  in `ERROR` with the reason. It's a deny-list because an edit keeps the creation
+  method and RSS drafts (`AUTOPOST`) are scheduled by the user; a YouTube post an
+  API client made can only be published by creating it again in the editor.
+  `post.activity.publish-gate.spec.ts` pins it.
 - **Frontend:** the three server layouts pass `enabledFeatures()` into the variable
   context; components read `useFeatures()` (all off when nothing is passed).
 - Flags are read when the backend starts (module lists) or per call (guards,
@@ -48,11 +61,29 @@ workflows, but a running workflow that already recorded the `repeat-posts-flag`
 marker fails replay on the old code. Its remaining plugs then stall. Roll forward
 instead, or terminate those workflows by hand.
 
+## At deploy
+
+The publish gate refuses what is already queued, so nothing has to be cancelled.
+Before the deploy, count what it will refuse, to know who to tell:
+
+```sql
+SELECT p."creationMethod", (p."intervalInDays" IS NOT NULL) AS repeats, count(*)
+FROM "Post" p JOIN "Integration" i ON i.id = p."integrationId"
+WHERE p."deletedAt" IS NULL AND p."parentPostId" IS NULL
+  AND (p."intervalInDays" IS NOT NULL
+       OR (i."providerIdentifier" = 'youtube'
+           AND p."creationMethod" IN ('API', 'CLI', 'MCP') AND p.state = 'QUEUE'))
+GROUP BY 1, 2;
+```
+
+A YouTube upload already past `postSocialPending` when the orchestrator restarts
+finishes; there is no way to stop it half-uploaded.
+
 ## Turning a feature back on
 
-Not by flipping a flag alone: YouTube's rules still apply after approval. Each
-feature first needs a server-side "never YouTube" check, then its flag can go on for
-the other platforms.
+Not by flipping a flag alone: YouTube is never available to these features,
+approval or not. Each feature first needs a server-side "never YouTube" check,
+then its flag can go on for the other platforms. Clipping stays off.
 
 - **Repeat posts:** before setting `REPEAT_POSTS_ENABLED=true`, clear
   `intervalInDays` on the chains the gate stopped, or the calendar and streak show

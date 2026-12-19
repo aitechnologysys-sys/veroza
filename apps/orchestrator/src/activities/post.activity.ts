@@ -26,6 +26,10 @@ import {
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
 import {
+  isRepeatPostsEnabled,
+  isWebhooksEnabled,
+} from '@gitroom/helpers/utils/feature.flags';
+import {
   setHeartbeatDetails,
   withHeartbeat,
 } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
@@ -92,6 +96,44 @@ function reanchorInterval(post: any) {
     Math.ceil(late / interval) * interval;
 
   return { ...post, publishDate: new Date(next) };
+}
+
+// Every workflow version publishes through postSocialBody, so this is the one
+// check that also covers runs started before the feature flags existed.
+// YouTube: Google verifies our access on the promise that only the user in the
+// editor uploads. A deny-list, because an edit keeps the post's creation
+// method and RSS drafts (AUTOPOST) are scheduled by the user.
+const NOT_FROM_THE_EDITOR = ['API', 'CLI', 'MCP'];
+
+function refusePublishWithoutUser(integration: Integration, post: Post) {
+  const refuse = (message: string) =>
+    new BadBody(
+      integration.providerIdentifier,
+      JSON.stringify({}),
+      Buffer.from('{}'),
+      message
+    );
+
+  if (
+    integration.providerIdentifier === 'youtube' &&
+    NOT_FROM_THE_EDITOR.includes(post?.creationMethod)
+  ) {
+    throw refuse(
+      'Posts created through the API, CLI or AI agent are not published to YouTube. Create the post in the editor to publish it.'
+    );
+  }
+
+  // Only repeats run against a post that is no longer QUEUE. Workflows older
+  // than v1.0.5 / v1.1.2 start them without asking repeatPostsAllowed.
+  if (
+    !isRepeatPostsEnabled() &&
+    post?.intervalInDays &&
+    post.state !== State.QUEUE
+  ) {
+    throw refuse(
+      'Repeat posts are turned off, so this repeat was not published. Earlier copies stay live.'
+    );
+  }
 }
 
 @Injectable()
@@ -356,6 +398,8 @@ export class PostActivity {
     posts: Post[],
     allowPending: boolean
   ) {
+    refusePublishWithoutUser(integration, posts[0]);
+
     // Stage markers: whatever ran last is what a timed-out activity reports.
     // Providers that go through this.fetch overwrite these with the exact URL;
     // the ones on their own HTTP client (x, youtube, bluesky) are still
@@ -512,8 +556,21 @@ export class PostActivity {
     );
   }
 
+  // The workflow can't read env without breaking replay, so it asks here
+  // before each repeat.
+  @ActivityMethod()
+  async repeatPostsAllowed() {
+    return isRepeatPostsEnabled();
+  }
+
   @ActivityMethod()
   async sendWebhooks(postId: string, orgId: string, integrationId: string) {
+    // Read here, not in the workflow, so a running workflow picks up a change
+    // without breaking its replay.
+    if (!isWebhooksEnabled()) {
+      return;
+    }
+
     // Webhooks are best-effort and run after the post already published, so a
     // failure here must not fail the workflow.
     try {

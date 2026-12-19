@@ -11,6 +11,7 @@ import clsx from 'clsx';
 import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import UtmSaver from '@gitroom/helpers/utils/utm.saver';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
+import { enabledFeatures } from '@gitroom/helpers/utils/feature.flags';
 
 const geist = Geist({
   subsets: ['latin'],
@@ -64,6 +65,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           backendUrl={process.env.NEXT_PUBLIC_BACKEND_URL!}
           plontoKey={process.env.NEXT_PUBLIC_POLOTNO!}
           billingEnabled={isBillingEnabled()}
+          features={enabledFeatures()}
           discordUrl={process.env.NEXT_PUBLIC_DISCORD_SUPPORT!}
           frontEndUrl={process.env.FRONTEND_URL!}
           isGeneral={!!process.env.IS_GENERAL}

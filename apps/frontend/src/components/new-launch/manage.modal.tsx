@@ -31,6 +31,7 @@ import { RepeatComponent } from '@gitroom/frontend/components/launches/repeat.co
 import { TagsComponent } from '@gitroom/frontend/components/launches/tags.component';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
+import { useFeatures } from '@gitroom/react/helpers/variable.context';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
@@ -73,6 +74,7 @@ import {
 
 export const ManageModal: FC<AddEditModalProps> = (props) => {
   const t = useT();
+  const { repeatPosts } = useFeatures();
   const fetch = useFetch();
   const ref = useRef(null);
   const existingData = useExistingData();
@@ -473,7 +475,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           )
           .join(', ');
         const isRecurring =
-          !!repeater || !!existingData?.posts?.[0]?.intervalInDays;
+          repeatPosts &&
+          (!!repeater || !!existingData?.posts?.[0]?.intervalInDays);
 
         // it closes on a choice, so a save that then fails its checks shows
         // the channel to fix
@@ -1124,7 +1127,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               />
             )}
 
-            {!dummy && (
+            {!dummy && repeatPosts && (
               <RepeatComponent repeat={repeater} onChange={setRepeater} />
             )}
           </div>
@@ -1282,11 +1285,13 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               label={t('add_tag', 'Add Tag')}
               onClick={() => setMobileSheet('tags')}
             />
-            <BottomSheetRow
-              icon={<RepeatIcon size={24} />}
-              label={t('repeat_post', 'Repeat Post')}
-              onClick={() => setMobileSheet('repeat')}
-            />
+            {repeatPosts && (
+              <BottomSheetRow
+                icon={<RepeatIcon size={24} />}
+                label={t('repeat_post', 'Repeat Post')}
+                onClick={() => setMobileSheet('repeat')}
+              />
+            )}
             {existingData?.integration && (
               <div
                 onClick={deletePost}
@@ -1340,7 +1345,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           />
         </BottomSheet>
       )}
-      {mobileSheet === 'repeat' && (
+      {mobileSheet === 'repeat' && repeatPosts && (
         <BottomSheet
           title={t('repeat_post', 'Repeat Post')}
           onClose={() => setMobileSheet(null)}

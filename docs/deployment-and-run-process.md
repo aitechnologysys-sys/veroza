@@ -24,6 +24,7 @@ files say. §6 lists the older statements that are now wrong.
 | Request path | browser → host nginx :443 (`/etc/nginx/sites-available/postaryx-app.conf`) → `127.0.0.1:4007` → container nginx :5000 (`var/docker/nginx.conf`) → backend :3000 / frontend :4200 |
 | Config files on the VM | `.env.prod`: secrets, injected into the container via `env_file:`. `.env`: Compose `${...}` substitution only (`POSTARYX_DB_*`, `POSTARYX_REDIS_PASSWORD`, `POSTARYX_TEMPORAL_DB_PASSWORD`, `POSTARYX_PUBLIC_URL`, optional `POSTARYX_IMAGE[_TAG]`). Both gitignored, both `chmod 600` |
 | `environment:` in `docker-compose.yaml` | Overrides `.env.prod` for `DATABASE_URL`, `REDIS_URL`, `TEMPORAL_ADDRESS`, `*_URL`, `IS_GENERAL`, `DISABLE_REGISTRATION`, `STORAGE_PROVIDER`, `UPLOAD_DIRECTORY`. Setting those in `.env.prod` does nothing |
+| Feature flags | `PUBLIC_API_ENABLED`, `AI_AGENT_ENABLED`, `WEBHOOKS_ENABLED`, `REPEAT_POSTS_ENABLED`, `CLIPPING_ENABLED` stay **unset** in the production env file (off) until Google approves YouTube. Turning one on has steps first: `docs/feature-flags-youtube-verification.md` |
 | Schema changes | **Never automatic.** The container start (`pm2-run`) does not touch the schema. Production schema changes are the reviewed SQL files in `docs/migrations/`, applied by hand, **before** the code that needs them |
 
 ---

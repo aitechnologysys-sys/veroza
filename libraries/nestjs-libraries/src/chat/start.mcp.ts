@@ -9,6 +9,7 @@ import {
   selfHostedRelayEnabled,
 } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { runWithContext } from './async.storage';
+import { isPublicApiEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { createOAuthMiddleware } from './oauth-middleware';
 import { UPLOAD_WIDGET_URI, uploadWidgetHtml } from '@gitroom/nestjs-libraries/chat/ui/upload.widget';
 import { CLIPPING_WIDGET_URI, clippingWidgetHtml } from '@gitroom/nestjs-libraries/chat/ui/clipping.widget';
@@ -48,6 +49,11 @@ const oauthScopes = [
 ];
 
 export const startMcp = async (app: INestApplication) => {
+  // MCP gives outside agents the publishing tools; it follows the public API flag
+  if (!isPublicApiEnabled()) {
+    return;
+  }
+
   const mastraService = app.get(MastraService, { strict: false });
   const organizationService = app.get(OrganizationService, { strict: false });
   const oauthService = app.get(OAuthService, { strict: false });

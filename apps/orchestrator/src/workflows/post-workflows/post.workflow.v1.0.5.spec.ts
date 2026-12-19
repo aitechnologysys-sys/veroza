@@ -379,3 +379,89 @@ describe('postWorkflowV105 publishing result', () => {
     });
   });
 });
+
+// Repeat chains first published before 12 Nov 2026 still run on V105, so the
+// repeat-posts switch has to stop them here too.
+describe('postWorkflowV105 repeat posts', () => {
+  const startChild = jest.requireMock('@temporalio/workflow').startChild as jest.Mock;
+  const patchedExceptRepeat = (repeatPatched: boolean) => (id: string) =>
+    id === 'repeat-posts-flag' ? repeatPatched : true;
+
+  beforeEach(() => {
+    Object.values(mockActivities).forEach((fn) => fn.mockReset());
+    startChild.mockReset().mockResolvedValue(undefined);
+    mockPatched.mockReset().mockImplementation(patchedExceptRepeat(true));
+    mockSleep.mockReset().mockResolvedValue(undefined);
+    act('getPost').mockResolvedValue({ id: 'post-1', state: 'QUEUE' });
+    act('getPostsList').mockResolvedValue([
+      { id: 'post-1', organizationId: 'org-1', integration, settings: '{}', intervalInDays: 7 },
+    ]);
+    act('postSocial').mockResolvedValue([
+      { id: 'post-1', postId: VIDEO_ID, releaseURL: VIDEO_URL, status: 'success' },
+    ]);
+    for (const name of ['updatePost', 'inAppNotification', 'changeState', 'sendWebhooks', 'processInternalPlug']) {
+      act(name).mockResolvedValue(undefined);
+    }
+    act('internalPlugs').mockResolvedValue([{ type: 'internal-plug', delay: 60000, integration: 'int-1' }]);
+    act('globalPlugs').mockResolvedValue([]);
+  });
+
+  it('repeat is skipped while repeats are off, V105', async () => {
+    act('repeatPostsAllowed').mockResolvedValue(false);
+
+    await run();
+
+    expect(mockPatched).toHaveBeenCalledWith('repeat-posts-flag');
+    expect(startChild).not.toHaveBeenCalled();
+    expect(act('changeState')).not.toHaveBeenCalled();
+  });
+
+  it('plugs still run while repeats are off, V105', async () => {
+    act('repeatPostsAllowed').mockResolvedValue(false);
+
+    await run();
+
+    expect(act('processInternalPlug')).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'internal-plug', post: VIDEO_ID })
+    );
+  });
+
+  it('a plug due after the skipped repeat still runs, V105', async () => {
+    act('getPostsList').mockResolvedValue([
+      { id: 'post-1', organizationId: 'org-1', integration, settings: '{}', intervalInDays: 1 },
+    ]);
+    act('internalPlugs').mockResolvedValue([
+      { type: 'internal-plug', delay: 2 * 24 * 60 * 60 * 1000, integration: 'int-1' },
+    ]);
+    act('repeatPostsAllowed').mockResolvedValue(false);
+
+    await run();
+
+    const asked = act('repeatPostsAllowed').mock.invocationCallOrder[0];
+    const plugged = act('processInternalPlug').mock.invocationCallOrder[0];
+    expect(asked).toBeLessThan(plugged);
+    expect(startChild).not.toHaveBeenCalled();
+  });
+
+  it('repeat starts a publish-now copy while repeats are on, V105', async () => {
+    act('repeatPostsAllowed').mockResolvedValue(true);
+
+    await run();
+
+    expect(startChild).toHaveBeenCalledTimes(1);
+    expect(startChild.mock.calls[0][1]).toEqual(
+      expect.objectContaining({
+        args: [{ taskQueue: 'youtube', postId: 'post-1', organizationId: 'org-1', postNow: true }],
+      })
+    );
+  });
+
+  it('replay keeps the old path, V105', async () => {
+    mockPatched.mockImplementation(patchedExceptRepeat(false));
+
+    await run();
+
+    expect(act('repeatPostsAllowed')).not.toHaveBeenCalled();
+    expect(startChild).toHaveBeenCalledTimes(1);
+  });
+});

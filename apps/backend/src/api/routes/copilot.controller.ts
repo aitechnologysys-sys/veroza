@@ -22,6 +22,8 @@ import { Request, Response } from 'express';
 import { RequestContext } from '@mastra/core/di';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { RequireFeature } from '@gitroom/backend/services/auth/feature.guard';
+import { isAiAgentEnabled } from '@gitroom/helpers/utils/feature.flags';
 
 export type ChannelsContext = {
   integrations: string;
@@ -68,6 +70,7 @@ export class CopilotController {
   }
 
   @Post('/agent')
+  @RequireFeature(isAiAgentEnabled)
   @CheckPolicies([AuthorizationActions.Create, Sections.AI])
   async agent(
     @Req() req: Request,
@@ -126,6 +129,7 @@ export class CopilotController {
   }
 
   @Get('/:thread/list')
+  @RequireFeature(isAiAgentEnabled)
   @CheckPolicies([AuthorizationActions.Create, Sections.AI])
   async getMessagesList(
     @GetOrgFromRequest() organization: Organization,
@@ -145,6 +149,7 @@ export class CopilotController {
   }
 
   @Get('/list')
+  @RequireFeature(isAiAgentEnabled)
   @CheckPolicies([AuthorizationActions.Create, Sections.AI])
   async getList(@GetOrgFromRequest() organization: Organization) {
     const mastra = await this._mastraService.mastra();

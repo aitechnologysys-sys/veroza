@@ -16,6 +16,7 @@ import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import utc from 'dayjs/plugin/utc';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateTagDto } from '@gitroom/nestjs-libraries/dtos/posts/create.tag.dto';
+import { isRepeatPostsEnabled } from '@gitroom/helpers/utils/feature.flags';
 
 // Failed posts are stored with their integration attached, so the error log
 // would otherwise keep live OAuth tokens. Matches the key at any level of
@@ -171,6 +172,8 @@ export class PostsRepository {
     // Use the provided start and end dates directly
     const startDate = dayjs.utc(query.startDate).toDate();
     const endDate = dayjs.utc(query.endDate).toDate();
+    // a repeat that won't run again must not show as future occurrences
+    const repeats = isRepeatPostsEnabled();
 
     const list = await this._post.model.post.findMany({
       where: {
@@ -190,11 +193,15 @@ export class PostsRepository {
                   lte: endDate,
                 },
               },
-              {
-                intervalInDays: {
-                  not: null,
-                },
-              },
+              ...(repeats
+                ? [
+                    {
+                      intervalInDays: {
+                        not: null,
+                      },
+                    },
+                  ]
+                : []),
             ],
           },
         ],
@@ -249,7 +256,7 @@ export class PostsRepository {
 
     for (const row of list) {
       const post = { ...row, error: this.curatedError(row.error) };
-      if (!post.intervalInDays || post.intervalInDays < 1) {
+      if (!repeats || !post.intervalInDays || post.intervalInDays < 1) {
         result.push(post);
         continue;
       }

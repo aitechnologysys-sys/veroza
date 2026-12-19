@@ -9,6 +9,7 @@ import { extractBearerToken } from '@gitroom/nestjs-libraries/chat/oauth-types';
 import { createHash } from 'crypto';
 import { OAuthApp } from '@prisma/client';
 import type { SelfHostedInstance } from '@gitroom/nestjs-libraries/chat/mcp.relay.service';
+import { isPublicApiEnabled } from '@gitroom/helpers/utils/feature.flags';
 
 const openAiOAuthClientId = () =>
   process.env.OPENAI_OAUTH_CLIENT_ID?.trim();
@@ -37,7 +38,8 @@ const hubspotInstallRedirectUri = () =>
 // Settings > Integrations), undefined when the install can't be completed here
 export const hubspotInstallUrl = () => {
   const clientId = hubspotAppClientId();
-  if (!clientId || !hubspotAppClientSecret()) {
+  // the HubSpot app connects through the OAuth provider, off with the public API
+  if (!isPublicApiEnabled() || !clientId || !hubspotAppClientSecret()) {
     return undefined;
   }
 

@@ -5,6 +5,7 @@ import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
+import { isRepeatPostsEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 
 @Injectable()
@@ -599,6 +600,10 @@ export class OrganizationRepository {
       ...(org?.post || []).map((p) => p.publishDate.getTime()),
       ...(recurring?.post || []).map((p) => {
         const first = p.publishDate.getTime();
+        // with repeats off only the real first publish counts
+        if (!isRepeatPostsEnabled()) {
+          return first;
+        }
         const interval = p.intervalInDays * 24 * 60 * 60 * 1000;
         return first + Math.floor((lookahead - first) / interval) * interval;
       }),

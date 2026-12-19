@@ -37,6 +37,8 @@ import {
   AuthorizationActions,
   Sections,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { RequireFeature } from '@gitroom/backend/services/auth/feature.guard';
+import { isPublicApiEnabled } from '@gitroom/helpers/utils/feature.flags';
 
 @ApiTags('User')
 @Controller('/user')
@@ -110,10 +112,11 @@ export class UsersController {
       allowTrial: organization?.allowTrial,
       streakSince: organization?.streakSince || null,
       publicApi:
+        isPublicApiEnabled() &&
         // @ts-ignore
-        organization?.users[0]?.role === 'SUPERADMIN' ||
-        // @ts-ignore
-        organization?.users[0]?.role === 'ADMIN'
+        (organization?.users[0]?.role === 'SUPERADMIN' ||
+          // @ts-ignore
+          organization?.users[0]?.role === 'ADMIN')
           ? organization?.apiKey
           : '',
     };
@@ -240,6 +243,7 @@ export class UsersController {
   }
 
   @Post('/api-key/rotate')
+  @RequireFeature(isPublicApiEnabled)
   @CheckPolicies([AuthorizationActions.Create, Sections.ADMIN])
   async rotateApiKey(@GetOrgFromRequest() organization: Organization) {
     return this._orgService.updateApiKey(organization.id);

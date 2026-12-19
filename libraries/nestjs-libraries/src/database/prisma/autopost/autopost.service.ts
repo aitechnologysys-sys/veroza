@@ -326,9 +326,10 @@ export class AutopostService {
       return;
     }
 
-    const integrations = await this._integrationService.getIntegrationsList(
-      getPost.organizationId
-    );
+    // YouTube only gets what the user writes and uploads in the editor
+    const integrations = (
+      await this._integrationService.getIntegrationsList(getPost.organizationId)
+    ).filter((i) => i.providerIdentifier !== 'youtube');
 
     const parseIntegrations = JSON.parse(getPost.integrations || '[]') || [];
     const neededIntegrations = integrations.filter((i) =>

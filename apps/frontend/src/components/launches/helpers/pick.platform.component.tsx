@@ -134,10 +134,23 @@ export const PickPlatforms: FC<{
     },
     [onChange, props.singleSelect, selectedAccounts, setSelectedAccounts]
   );
+  // The writing assistant (/copilot/chat) sends what it reads to OpenAI, so
+  // it neither sees YouTube channels nor adds or removes one.
+  const copilotIntegrations = integrations.filter(
+    (p) => p.identifier !== 'youtube'
+  );
   const handler = async ({ integrationsId }: { integrationsId: string[] }) => {
+    const requested = [
+      ...selectedIntegrations
+        .filter((p) => p.identifier === 'youtube')
+        .map((p) => p.id),
+      ...integrationsId.filter((id) =>
+        copilotIntegrations.some((p) => p.id === id)
+      ),
+    ];
     const selected = selectedIntegrations.map((p) => p.id);
-    const notToRemove = selected.filter((p) => integrationsId.includes(p));
-    const toAdd = integrationsId.filter((p) => !selected.includes(p));
+    const notToRemove = selected.filter((p) => requested.includes(p));
+    const toAdd = requested.filter((p) => !selected.includes(p));
     const newIntegrations = [...notToRemove, ...toAdd]
       .map((id) => integrations.find((p) => p.id === id)!)
       .filter((p) => p);
@@ -152,7 +165,7 @@ export const PickPlatforms: FC<{
     description: isMain
       ? 'All available platforms channels'
       : 'Possible platforms channels to edit',
-    value: JSON.stringify(integrations),
+    value: JSON.stringify(copilotIntegrations),
   });
   useCopilotAction(
     {

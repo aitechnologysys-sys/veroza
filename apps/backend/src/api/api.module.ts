@@ -59,8 +59,10 @@ import { FarcasterProvider } from '@gitroom/backend/services/auth/providers/farc
 import { WalletProvider } from '@gitroom/backend/services/auth/providers/wallet.provider';
 import { OauthProvider } from '@gitroom/backend/services/auth/providers/oauth.provider';
 import { StripeController } from '@gitroom/backend/api/routes/stripe.controller';
+import { withoutDisabledFeatures } from '@gitroom/backend/api/feature.controllers';
 
-const authenticatedController = [
+const clippingWidget = withoutDisabledFeatures([ClippingWidgetController]);
+const authenticatedController = withoutDisabledFeatures([
   UsersController,
   AnalyticsController,
   IntegrationsController,
@@ -81,10 +83,10 @@ const authenticatedController = [
   OAuthAuthorizedController,
   AnnouncementsController,
   AdminController,
-];
+]);
 @Module({
   imports: [UploadModule],
-  controllers: process.env.MCP_ONLY
+  controllers: withoutDisabledFeatures(process.env.MCP_ONLY
     ? [
         RootController,
         OAuthController,
@@ -108,7 +110,7 @@ const authenticatedController = [
         MediaWidgetController,
         ClippingWidgetController,
         ...authenticatedController,
-      ],
+      ]),
   providers: [
     AuthService,
     StripeService,
@@ -142,8 +144,10 @@ export class ApiModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer.apply(AuthMiddleware).forRoutes(...authenticatedController);
     consumer.apply(UploadWidgetAuthMiddleware).forRoutes(MediaWidgetController);
-    consumer
-      .apply(ClippingWidgetAuthMiddleware)
-      .forRoutes(ClippingWidgetController);
+    // Middleware binds by route path even when the controller isn't mounted, so
+    // a switched-off widget must not get its ticket check (it would answer 401).
+    if (clippingWidget.length) {
+      consumer.apply(ClippingWidgetAuthMiddleware).forRoutes(...clippingWidget);
+    }
   }
 }

@@ -52,6 +52,7 @@ import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abst
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { stripLinks } from '@gitroom/helpers/utils/strip.links';
+import { isRepeatPostsEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { getMetadataStorage, validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
@@ -1207,7 +1208,8 @@ export class PostsService {
         post,
         body.tags,
         creationMethod,
-        body.inter,
+        // a post saved while repeats are off never gets a repeat interval
+        isRepeatPostsEnabled() ? body.inter : undefined,
         keepGroup,
         batchId
       );
@@ -1462,7 +1464,13 @@ export class PostsService {
   async generatePostsDraft(orgId: string, body: CreateGeneratedPostsDto) {
     const getAllIntegrations = (
       await this._integrationService.getIntegrationsList(orgId)
-    ).filter((f) => !f.disabled && f.providerIdentifier !== 'reddit');
+    ).filter(
+      // YouTube only gets what the user writes and uploads in the editor
+      (f) =>
+        !f.disabled &&
+        f.providerIdentifier !== 'reddit' &&
+        f.providerIdentifier !== 'youtube'
+    );
 
     // const posts = chunk(body.posts, getAllIntegrations.length);
     const allDates = dayjs()

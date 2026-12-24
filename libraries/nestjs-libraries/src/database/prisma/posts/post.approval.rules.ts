@@ -1,0 +1,137 @@
+import { createHash } from 'crypto';
+import { BadRequestException } from '@nestjs/common';
+import { PostApprovalStatus, State } from '@prisma/client';
+import {
+  postContentPlainText,
+  sanitizePostContent,
+} from '@gitroom/helpers/utils/sanitize.post.content';
+
+export type SaveType = 'draft' | 'schedule' | 'now' | 'update';
+
+export interface PostPart {
+  content?: string;
+  image?: { id?: string; path?: string }[];
+}
+
+export interface SavePlan {
+  saveAs: SaveType;
+  // The content is new to the client: raise the version and ask with this status
+  ask?: 'WAITING' | 'NOT_ASKED';
+  // The content is the same, only the status moves
+  status?: PostApprovalStatus;
+  turnOff?: boolean;
+}
+
+export const PICK_A_NEW_TIME =
+  'The time of this post already passed. Pick a new time to schedule it.';
+
+// The settings a reader of the published post sees next to its text. The client
+// page shows them too, so nobody approves a title they never saw.
+const SHOWN_SETTINGS = ['title', 'subtitle', 'article_title', 'url'];
+
+export const shownSettings = (
+  settings: Record<string, any> | undefined
+): string[] => {
+  const communities = Array.isArray(settings?.subreddit)
+    ? settings.subreddit.map((s: any) => s?.value)
+    : [];
+  return [settings, ...communities]
+    .flatMap((source) => SHOWN_SETTINGS.map((key) => source?.[key]))
+    .filter((value): value is string => typeof value === 'string' && !!value);
+};
+
+const readable = (content: string) => {
+  const html = sanitizePostContent(content || '');
+  // Paragraphs would run together in the plain text
+  const text = postContentPlainText(
+    html.replace(/<\/p>|<br\s*\/?>/g, (end) => `\n${end}`)
+  ).trim();
+  const links = [...html.matchAll(/(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
+  return { text, links };
+};
+
+// What the client approves. Leaves out what changes without a real edit: the
+// markup around the text, refreshed media paths, tags, dates, other settings.
+export const contentFingerprint = (
+  parts: PostPart[],
+  settings: Record<string, any> | undefined
+) =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        parts.map((part) => ({
+          ...readable(part.content || ''),
+          media: (part.image || []).map((media) => media.id || media.path),
+        })),
+        shownSettings(settings),
+      ])
+    )
+    .digest('hex');
+
+const isOutOrDue = (post: { state: State; publishDate: Date }, now: Date) =>
+  post.state === 'PUBLISHED' ||
+  (post.state === 'QUEUE' && post.publishDate <= now);
+
+// Decides how a save goes through when a client's yes may be needed.
+export const planSave = ({
+  type,
+  needsApproval,
+  approval,
+  current,
+  fingerprint,
+  date,
+  now,
+}: {
+  type: SaveType;
+  // undefined: an old browser tab or another caller, keep what is there
+  needsApproval?: boolean;
+  approval?: { status: PostApprovalStatus; fingerprint: string } | null;
+  current?: { state: State; publishDate: Date } | null;
+  fingerprint: string;
+  date: Date;
+  now: Date;
+}): SavePlan => {
+  const active = approval && approval.status !== 'OFF' ? approval : null;
+
+  // Taking a live post back to draft would let it go out a second time
+  if (type === 'update' && current && isOutOrDue(current, now)) {
+    return { saveAs: type };
+  }
+
+  if (!(needsApproval ?? !!active)) {
+    return { saveAs: type, ...(active ? { turnOff: true } : {}) };
+  }
+
+  if (type === 'now') {
+    throw new BadRequestException(
+      'This post needs client approval, so it cannot be posted right away. Schedule it instead.'
+    );
+  }
+
+  if (
+    !active ||
+    active.status === 'SAVING' ||
+    active.fingerprint !== fingerprint
+  ) {
+    const alreadyAsked = !!active && active.status !== 'NOT_ASKED';
+    return {
+      saveAs: 'draft',
+      ask: type === 'schedule' || alreadyAsked ? 'WAITING' : 'NOT_ASKED',
+    };
+  }
+
+  const approved = active.status === 'APPROVED' || active.status === 'MISSED';
+  if (type === 'schedule') {
+    if (!approved) {
+      return { saveAs: 'draft', status: 'WAITING' };
+    }
+    if (date <= now) {
+      throw new BadRequestException(PICK_A_NEW_TIME);
+    }
+    return { saveAs: 'schedule', status: 'APPROVED' };
+  }
+
+  // The post is a draft already. Leaving its state alone keeps an approval that
+  // arrives during this save.
+  return { saveAs: approved ? type : 'update' };
+};

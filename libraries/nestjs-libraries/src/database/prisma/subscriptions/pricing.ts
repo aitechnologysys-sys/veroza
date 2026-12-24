@@ -5,6 +5,7 @@ export interface PricingInnerInterface {
   channel?: number;
   posts_per_month: number;
   team_members: boolean;
+  client_approvals: boolean;
   community_features: boolean;
   featured_by_gitroom: boolean;
   ai: boolean;
@@ -29,6 +30,7 @@ export const pricing: PricingInterface = {
     image_generation_count: 0,
     posts_per_month: 0,
     team_members: false,
+    client_approvals: false,
     community_features: false,
     featured_by_gitroom: false,
     ai: false,
@@ -48,6 +50,7 @@ export const pricing: PricingInterface = {
     posts_per_month: 1000000,
     image_generation_count: 20,
     team_members: false,
+    client_approvals: false,
     ai: true,
     community_features: false,
     featured_by_gitroom: false,
@@ -68,6 +71,7 @@ export const pricing: PricingInterface = {
     image_generation_count: 100,
     community_features: true,
     team_members: true,
+    client_approvals: true,
     featured_by_gitroom: true,
     ai: true,
     import_from_channels: true,
@@ -87,6 +91,7 @@ export const pricing: PricingInterface = {
     image_generation_count: 300,
     community_features: true,
     team_members: true,
+    client_approvals: true,
     featured_by_gitroom: true,
     ai: true,
     import_from_channels: true,
@@ -106,6 +111,7 @@ export const pricing: PricingInterface = {
     image_generation_count: 500,
     community_features: true,
     team_members: true,
+    client_approvals: true,
     featured_by_gitroom: true,
     ai: true,
     import_from_channels: true,

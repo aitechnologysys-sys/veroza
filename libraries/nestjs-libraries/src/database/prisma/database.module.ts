@@ -11,6 +11,7 @@ import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/in
 import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { PostsRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.repository';
+import { PostApprovalRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.repository';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { MediaService } from '@gitroom/nestjs-libraries/database/prisma/media/media.service';
 import { MediaRepository } from '@gitroom/nestjs-libraries/database/prisma/media/media.repository';
@@ -89,6 +90,7 @@ import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/foundin
     IntegrationRepository,
     PostsService,
     PostsRepository,
+    PostApprovalRepository,
     StripeService,
     // Postaryx: Polar is registered as a web payment provider next to Stripe;
     // PaymentProviderManager picks the web default from BILLING_PROVIDER.

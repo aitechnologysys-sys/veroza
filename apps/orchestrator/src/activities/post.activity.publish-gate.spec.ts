@@ -111,6 +111,18 @@ describe('PostActivity publish gate', () => {
     expect(provider.postPending).toHaveBeenCalledTimes(1);
   });
 
+  it('a post that went back to draft is never sent, in the current and the older workflows', async () => {
+    const { provider, publish, activity, integration } = build('x');
+
+    await expect(publish({ state: 'DRAFT' })).rejects.toThrow('went back to draft');
+    await expect(
+      activity.postSocial(integration, [{ id: 'p1', content: '', settings: '{}', image: '[]', state: 'DRAFT' } as any])
+    ).rejects.toBeInstanceOf(BadBody);
+
+    expect(provider.postPending).not.toHaveBeenCalled();
+    expect(provider.post).not.toHaveBeenCalled();
+  });
+
   it('a repeat publishes as today while repeats are on', async () => {
     process.env.REPEAT_POSTS_ENABLED = 'true';
     const { provider, publish } = build('x');

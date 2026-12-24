@@ -29,6 +29,8 @@ const setup = (state: State) => {
     {} as any,
     {} as any,
     temporal as any,
+    {} as any,
+    { beforeSchedule: async () => false, beforeMove: async () => false } as any,
     {} as any
   );
   return { service, repository, start };

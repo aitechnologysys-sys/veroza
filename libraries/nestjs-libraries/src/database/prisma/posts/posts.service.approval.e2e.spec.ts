@@ -1,0 +1,223 @@
+/**
+ * Saving and approving posts through the real services and a real Postgres;
+ * only the publish runs are faked.
+ * Skipped unless DB_E2E_DATABASE_URL points at a throwaway database with the
+ * schema pushed (CI does this; locally see the test-local skill).
+ */
+import 'reflect-metadata';
+// Pulled in through the service's imports; its jsdom ships ESM Jest can't load.
+jest.mock('isomorphic-dompurify', () => ({
+  __esModule: true,
+  default: { sanitize: (html: string) => html, addHook: () => undefined },
+}));
+import { randomUUID } from 'crypto';
+import { PrismaClient } from '@prisma/client';
+import { PostApprovalRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.repository';
+import { PostApprovalService } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.service';
+import { PostsRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.repository';
+import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
+
+const DATABASE_URL = process.env.DB_E2E_DATABASE_URL;
+const describeDb = DATABASE_URL ? describe : describe.skip;
+
+const FUTURE = '2100-01-08T17:00:00';
+const TEAMMATE = { id: 'user1', name: 'Dana' };
+
+describeDb('Client approval, from save to schedule (real Postgres)', () => {
+  let prisma: PrismaClient;
+  let posts: PostsService;
+  const start = jest.fn(async (..._args: any[]) => undefined);
+
+  beforeAll(() => {
+    prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
+    const wrap = { model: prisma } as any;
+    posts = new PostsService(
+      new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap),
+      { getSocialIntegration: () => undefined } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { client: { getRawClient: () => ({ workflow: { list: () => [], start } }) } } as any,
+      {} as any,
+      new PostApprovalService(new PostApprovalRepository(wrap, wrap, wrap), {
+        getSubscription: async () => ({ subscriptionTier: 'TEAM' }),
+      } as any),
+      {} as any
+    );
+    jest.spyOn(posts, 'validatePosts').mockResolvedValue([
+      { valid: true, errors: true, tooLong: false, emptyContent: false },
+    ] as any);
+  });
+  beforeEach(() => start.mockClear());
+  afterAll(() => prisma.$disconnect());
+
+  const createChannels = async (count = 1) => {
+    const { id: orgId } = await prisma.organization.create({
+      data: { name: `e2e-org-${randomUUID()}` },
+    });
+    const channels = await Promise.all(
+      Array.from({ length: count }, () =>
+        prisma.integration.create({
+          data: {
+            internalId: randomUUID(),
+            organizationId: orgId,
+            name: 'Bakery',
+            providerIdentifier: 'bluesky',
+            type: 'social',
+            token: 'token',
+          },
+        })
+      )
+    );
+    return { orgId, channels: channels.map((channel) => channel.id) };
+  };
+
+  const save = (
+    orgId: string,
+    type: string,
+    items: { channel: string; parts: { id?: string; content: string }[]; group?: string }[],
+    needsApproval?: boolean
+  ) =>
+    posts.createPost(
+      orgId,
+      {
+        type,
+        date: FUTURE,
+        shortLink: false,
+        tags: [],
+        needsApproval,
+        posts: items.map(({ channel, parts, group }) => ({
+          integration: { id: channel },
+          group,
+          settings: { __type: 'bluesky' },
+          value: parts.map((part) => ({ image: [], ...part })),
+        })),
+      } as any,
+      'WEB'
+    );
+
+  const read = async (postId: string) => {
+    const post = await prisma.post.findUnique({
+      where: { id: postId },
+      include: { approval: true },
+    });
+    return {
+      state: post!.state,
+      status: post!.approval?.status,
+      version: post!.approval?.version,
+      group: post!.group,
+    };
+  };
+
+  it('waits, gets approved once, and starts exactly one publish run', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+    await expect(read(postId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING', version: 1 });
+    expect(start).not.toHaveBeenCalled();
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 4 }, () => posts.approveAsTeam(orgId, TEAMMATE, postId, 1))
+    );
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    await expect(read(postId)).resolves.toMatchObject({ state: 'QUEUE', status: 'APPROVED' });
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("editing one channel keeps the other channel's approval", async () => {
+    const { orgId, channels } = await createChannels(2);
+    const saved = await save(
+      orgId,
+      'schedule',
+      channels.map((channel) => ({ channel, parts: [{ content: 'Hello' }] })),
+      true
+    );
+    for (const { postId } of saved) {
+      await posts.approveAsTeam(orgId, TEAMMATE, postId, 1);
+    }
+    const [first, second] = saved.map((s) => s.postId);
+
+    await save(orgId, 'schedule', [
+      { channel: channels[0], parts: [{ id: first, content: 'Edited' }], group: (await read(first)).group },
+      { channel: channels[1], parts: [{ id: second, content: 'Hello' }], group: (await read(second)).group },
+    ]);
+
+    await expect(read(first)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING', version: 2 });
+    await expect(read(second)).resolves.toMatchObject({ state: 'QUEUE', status: 'APPROVED', version: 1 });
+  });
+
+  it('an edit to a later part of an approved thread asks again', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'One' }, { content: 'Two' }] }],
+      true
+    );
+    const part = await prisma.post.findFirst({ where: { parentPostId: postId } });
+    // The link of a later part stands for the whole thread
+    await posts.approveAsTeam(orgId, TEAMMATE, part!.id, 1);
+    await expect(read(postId)).resolves.toMatchObject({ state: 'QUEUE' });
+
+    await save(orgId, 'schedule', [
+      {
+        channel: channels[0],
+        group: (await read(postId)).group,
+        parts: [{ id: postId, content: 'One' }, { id: part!.id, content: 'Three' }],
+      },
+    ]);
+
+    await expect(read(postId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING' });
+  });
+
+  it('a post that gets a new id still needs its approval', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+    const { group } = await read(postId);
+
+    const [{ postId: newId }] = await save(orgId, 'schedule', [
+      { channel: channels[0], parts: [{ content: 'Written by AI' }], group },
+    ]);
+
+    expect(newId).not.toBe(postId);
+    await expect(read(newId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING', version: 2 });
+    await expect(read(postId)).resolves.toMatchObject({ status: undefined });
+  });
+
+  it('posts without the switch are scheduled as before', async () => {
+    const { orgId, channels } = await createChannels();
+
+    const [{ postId }] = await save(orgId, 'schedule', [
+      { channel: channels[0], parts: [{ content: 'Hello' }] },
+    ]);
+
+    await expect(read(postId)).resolves.toMatchObject({ state: 'QUEUE', status: undefined });
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('another organization cannot approve', async () => {
+    const { orgId, channels } = await createChannels();
+    const other = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+
+    await expect(posts.approveAsTeam(other.orgId, TEAMMATE, postId, 1)).rejects.toThrow('not found');
+
+    await expect(read(postId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING' });
+  });
+});

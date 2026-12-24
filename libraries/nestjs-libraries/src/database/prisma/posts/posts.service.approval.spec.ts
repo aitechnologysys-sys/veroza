@@ -1,0 +1,307 @@
+import 'reflect-metadata';
+// Pulled in through the service's imports; its jsdom ships ESM Jest can't load.
+jest.mock('isomorphic-dompurify', () => ({
+  __esModule: true,
+  default: { sanitize: (html: string) => html, addHook: () => undefined },
+}));
+import { State } from '@prisma/client';
+import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
+
+const FUTURE = '2100-01-08T17:00:00';
+
+const setup = (state: State = 'DRAFT') => {
+  const post = {
+    id: 'post1',
+    state,
+    organizationId: 'org1',
+    publishDate: new Date(FUTURE + 'Z'),
+    integration: { providerIdentifier: 'bluesky', name: 'Bakery' },
+  };
+  const repository = {
+    getPost: jest.fn(async (id: string): Promise<any> =>
+      id === 'part2' ? { id, parentPostId: 'post1' } : { id, parentPostId: null }
+    ),
+    getPostById: jest.fn(async (): Promise<any> => post),
+    createOrUpdatePost: jest.fn(async (type: string, ..._args: any[]) => ({
+      posts: [{ id: 'post1', content: '', state: type === 'draft' ? 'DRAFT' : 'QUEUE' }],
+    })),
+    getAnchoredCommentsForPosts: jest.fn(async (): Promise<any[]> => []),
+    changeState: jest.fn(),
+    changeDate: jest.fn(async (..._args: any[]) => ({})),
+  };
+  const approvals = {
+    prepareSave: jest.fn(async (..._args: any[]): Promise<any> => ({ saveAs: 'draft', ask: 'WAITING' })),
+    finishSave: jest.fn(),
+    beforeSchedule: jest.fn(async () => false),
+    beforeMove: jest.fn(async () => false),
+    decide: jest.fn(async (..._args: any[]) => ({ id: 'post1', organizationId: 'org1', late: false })),
+    getStatus: jest.fn(async (id: string) => ({ id })),
+  };
+  const start = jest.fn(async (..._args: any[]) => undefined);
+  const terminate = jest.fn(async () => undefined);
+  const getHandle = jest.fn((_id: string) => ({ terminate }));
+  const notify = jest.fn(async (..._args: any[]) => undefined);
+  const service = new PostsService(
+    repository as any,
+    { getSocialIntegration: () => undefined } as any,
+    { getIntegrationById: async () => null } as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    { client: { getRawClient: () => ({ workflow: { list: () => [], start, getHandle } }) } } as any,
+    {} as any,
+    approvals as any,
+    { inAppNotification: notify } as any
+  );
+  jest.spyOn(service, 'detachStaleAnchors').mockResolvedValue(undefined as any);
+  const save = async (type: string, extra: Record<string, any> = {}) => {
+    const result = await service.createPost(
+      'org1',
+      {
+        type,
+        date: FUTURE,
+        shortLink: false,
+        tags: [],
+        posts: [
+          {
+            integration: { id: 'channel1' },
+            settings: { __type: 'bluesky' },
+            value: [{ id: 'post1', content: 'Hello', image: [] }],
+          },
+        ],
+        ...extra,
+      } as any,
+      'WEB'
+    );
+    // Publish runs start in the background
+    await new Promise(setImmediate);
+    return result;
+  };
+  return { service, repository, approvals, start, getHandle, terminate, notify, save };
+};
+
+describe('PostsService with client approval', () => {
+  describe('saving', () => {
+    it('a held post is saved as a draft and starts no publish run', async () => {
+      const { save, repository, approvals, start, terminate } = setup();
+
+      const [result] = await save('schedule', { needsApproval: true });
+
+      expect(approvals.prepareSave.mock.calls[0][2]).toMatchObject({
+        type: 'schedule',
+        needsApproval: true,
+      });
+      expect(repository.createOrUpdatePost.mock.calls[0][0]).toBe('draft');
+      expect(terminate).toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ postId: 'post1', waitingForClient: true });
+    });
+
+    it('the content is written between closing the old version and asking again', async () => {
+      const { save, repository, approvals } = setup();
+
+      await save('schedule');
+
+      const [prepare] = approvals.prepareSave.mock.invocationCallOrder;
+      const [write] = repository.createOrUpdatePost.mock.invocationCallOrder;
+      const [finish] = approvals.finishSave.mock.invocationCallOrder;
+      expect([prepare, write, finish]).toEqual([prepare, write, finish].sort((a, b) => a - b));
+    });
+
+    it('a save without the switch leaves the choice to what is stored', async () => {
+      const { save, approvals } = setup();
+
+      await save('schedule');
+
+      expect(approvals.prepareSave.mock.calls[0][2].needsApproval).toBeUndefined();
+    });
+
+    it('an approved post is scheduled as usual', async () => {
+      const { save, approvals, start } = setup();
+      approvals.prepareSave.mockResolvedValue({ saveAs: 'schedule', status: 'APPROVED' });
+
+      const [result] = await save('schedule');
+
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(result).not.toHaveProperty('waitingForClient');
+    });
+
+    it('saves nothing when the approval rules refuse', async () => {
+      const { save, approvals, repository } = setup();
+      approvals.prepareSave.mockRejectedValue(new Error('needs client approval'));
+
+      await expect(save('now')).rejects.toThrow('needs client approval');
+      expect(repository.createOrUpdatePost).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [{}, true],
+      [{ valid: false }, false],
+      [{ errors: 'Too many images' }, false],
+      [{ tooLong: true }, false],
+      [{ emptyContent: true }, false],
+    ])('asks the client only for content the channel accepts (%j)', async (problem, expected) => {
+      const { service, save, approvals } = setup();
+      jest.spyOn(service, 'validatePosts').mockResolvedValue([
+        { valid: true, errors: true, tooLong: false, emptyContent: false, ...problem },
+      ] as any);
+      await save('draft');
+
+      const isPublishable = approvals.prepareSave.mock.calls[0][4];
+
+      await expect(isPublishable()).resolves.toBe(expected);
+    });
+  });
+
+  describe('scheduling without a save', () => {
+    it("a held post can't be scheduled through the status route", async () => {
+      const { service, approvals, repository, start } = setup();
+      approvals.beforeSchedule.mockRejectedValue(new Error('waiting for client approval'));
+
+      await expect(service.changePostStatus('org1', 'post1', 'schedule')).rejects.toThrow('waiting');
+
+      expect(repository.changeState).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it('going back to draft is always allowed', async () => {
+      const { service, approvals, repository } = setup('QUEUE');
+
+      await service.changePostStatus('org1', 'post1', 'draft');
+
+      expect(approvals.beforeSchedule).not.toHaveBeenCalled();
+      expect(repository.changeState).toHaveBeenCalledWith('post1', 'DRAFT');
+    });
+
+    it('a post approved too late is scheduled when it moves to a new time', async () => {
+      const { service, approvals, repository, start } = setup('DRAFT');
+      approvals.beforeMove.mockResolvedValue(true);
+
+      await service.changeDate('org1', 'post1', FUTURE);
+
+      expect(repository.changeDate.mock.calls[0][3]).toBe(false);
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it('changing only the date of a live post skips the approval rules', async () => {
+      const { service, approvals } = setup('PUBLISHED');
+
+      await service.changeDate('org1', 'post1', FUTURE, 'update');
+
+      expect(approvals.beforeMove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deciding', () => {
+    const realFetch = global.fetch;
+    const secret = process.env.RECAPTCHA_SECRET_KEY;
+    const captcha = (success: boolean) => {
+      process.env.RECAPTCHA_SECRET_KEY = 'secret';
+      global.fetch = jest.fn(async () => ({ json: async () => ({ success }) })) as any;
+    };
+    afterEach(() => {
+      global.fetch = realFetch;
+      if (secret === undefined) delete process.env.RECAPTCHA_SECRET_KEY;
+      else process.env.RECAPTCHA_SECRET_KEY = secret;
+    });
+    const body = (extra: Record<string, any> = {}) =>
+      ({ decision: 'approve', version: 1, name: ' Maria ', recaptchaToken: 'token', ...extra } as any);
+
+    it('approving starts the publish run and tells the team in the digest', async () => {
+      captcha(true);
+      const { service, approvals, start, notify } = setup();
+
+      await expect(service.decideAsClient('post1', body(), 'ip')).resolves.toEqual({ late: false });
+
+      expect(approvals.decide).toHaveBeenCalledWith('post1', 1, 'approve', { name: 'Maria', note: undefined });
+      expect(start).toHaveBeenCalledTimes(1);
+      const [orgId, , , sendEmail, digest, type] = notify.mock.calls[0];
+      expect([orgId, sendEmail, digest, type]).toEqual(['org1', true, true, 'success']);
+    });
+
+    it('a late approval starts nothing and asks the team for a new time', async () => {
+      captcha(true);
+      const { service, approvals, start, notify } = setup();
+      approvals.decide.mockResolvedValue({ id: 'post1', organizationId: 'org1', late: true });
+
+      await service.decideAsClient('post1', body(), 'ip');
+
+      expect(start).not.toHaveBeenCalled();
+      expect(notify.mock.calls[0][2]).toContain('Pick a new time');
+    });
+
+    it('asking for changes stops the publish run', async () => {
+      captcha(true);
+      const { service, start, getHandle, terminate } = setup('QUEUE');
+
+      await service.decideAsClient('post1', body({ decision: 'changes', note: 'Wrong price' }), 'ip');
+
+      expect(getHandle).toHaveBeenCalledWith('post_post1');
+      expect(terminate).toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it('team messages never contain what the client typed', async () => {
+      captcha(true);
+      const { service, notify } = setup();
+
+      await service.decideAsClient(
+        'post1',
+        body({ decision: 'changes', name: '<b>Eve</b>', note: '<a href="x">click</a>' }),
+        'ip'
+      );
+
+      expect(JSON.stringify(notify.mock.calls)).not.toMatch(/Eve|click/);
+    });
+
+    it('nothing is saved when the captcha fails or is not set up', async () => {
+      const { service, approvals } = setup();
+      captcha(false);
+      await expect(service.decideAsClient('post1', body(), 'ip')).rejects.toThrow('Captcha');
+      delete process.env.RECAPTCHA_SECRET_KEY;
+      await expect(service.decideAsClient('post1', body(), 'ip')).rejects.toThrow(
+        'Approving by link is not available'
+      );
+
+      expect(approvals.decide).not.toHaveBeenCalled();
+    });
+
+    it('a link to a later part of a thread decides on the whole thread', async () => {
+      captcha(true);
+      const { service, approvals } = setup();
+
+      await service.decideAsClient('part2', body(), 'ip');
+
+      expect(approvals.decide.mock.calls[0][0]).toBe('post1');
+    });
+
+    it('a teammate approves under their own name, without a message to the team', async () => {
+      const { service, approvals, notify, start } = setup();
+
+      await service.approveAsTeam('org1', { id: 'user1', name: 'Dana', lastName: 'Lee' }, 'post1', 1);
+
+      expect(approvals.decide).toHaveBeenCalledWith('post1', 1, 'approve', {
+        userId: 'user1',
+        name: 'Dana Lee',
+      });
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('another organization can neither see nor approve through the team routes', async () => {
+      const { service, repository, approvals } = setup();
+      repository.getPostById.mockResolvedValue(null);
+
+      await expect(service.approveAsTeam('org2', { id: 'user2' }, 'post1', 1)).rejects.toThrow('not found');
+      await expect(service.getApproval('post1', 'org2')).rejects.toThrow('not found');
+
+      expect(approvals.decide).not.toHaveBeenCalled();
+    });
+
+    it('the status of a thread part is the status of the thread', async () => {
+      const { service } = setup();
+
+      await expect(service.getApproval('part2')).resolves.toEqual({ id: 'post1' });
+    });
+  });
+});

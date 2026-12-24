@@ -58,6 +58,10 @@ import { plainToInstance } from 'class-transformer';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 import { postContentPlainText } from '@gitroom/helpers/utils/sanitize.post.content';
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
+import { PostApprovalService } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.service';
+import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
+import { ApprovalDecision } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.repository';
+import { ClientDecisionDto } from '@gitroom/nestjs-libraries/dtos/posts/post.approval.dto';
 import { countLength } from '@gitroom/helpers/utils/count.length';
 import { resolveUploadDirectory } from '@gitroom/helpers/utils/resolve.upload.directory';
 
@@ -77,7 +81,9 @@ export class PostsService {
     private _shortLinkService: ShortLinkService,
     private _openaiService: OpenaiService,
     private _temporalService: TemporalService,
-    private _refreshIntegrationService: RefreshIntegrationService
+    private _refreshIntegrationService: RefreshIntegrationService,
+    private _postApprovalService: PostApprovalService,
+    private _notificationService: NotificationService
   ) {}
 
   searchForMissingThreeHoursPosts() {
@@ -944,6 +950,14 @@ export class PostsService {
     orgId: string,
     state: State
   ) {
+    // The search below can miss a run that started a moment ago
+    try {
+      await this._temporalService.client
+        .getRawClient()
+        ?.workflow.getHandle(`post_${postId}`)
+        .terminate();
+    } catch (err) {}
+
     try {
       const workflows = this._temporalService.client
         .getRawClient()
@@ -1169,15 +1183,14 @@ export class PostsService {
     const postList = [];
     const batchId = uuidv4();
     for (const post of body.posts) {
+      const current = post.value?.[0]?.id
+        ? await this._postRepository.getPostById(post.value[0].id, orgId)
+        : null;
       if (
         (body.type === 'schedule' || body.type === 'now') &&
-        !body.republish &&
-        post.value?.[0]?.id
+        !body.republish
       ) {
-        this.guardAgainstRepublish(
-          await this._postRepository.getPostById(post.value[0].id, orgId),
-          'createPost'
-        );
+        this.guardAgainstRepublish(current, 'createPost');
       }
       const provider = this._integrationManager.getSocialIntegration(
         (post.settings as any)?.__type
@@ -1199,12 +1212,26 @@ export class PostsService {
         content: removeLinks ? stripLinks(updateContent[i]) : updateContent[i],
       }));
 
-      const { posts } = await this._postRepository.createOrUpdatePost(
-        body.type,
-        orgId,
+      const date =
         body.type === 'now'
           ? dayjs().format('YYYY-MM-DDTHH:mm:00')
-          : post.date || body.date,
+          : post.date || body.date;
+      const save = await this._postApprovalService.prepareSave(
+        orgId,
+        post,
+        {
+          type: body.type,
+          needsApproval: body.needsApproval,
+          date: dayjs(date).toDate(),
+        },
+        current,
+        () => this.isPublishable(orgId, post)
+      );
+
+      const { posts } = await this._postRepository.createOrUpdatePost(
+        save.saveAs,
+        orgId,
+        date,
         post,
         body.tags,
         creationMethod,
@@ -1217,29 +1244,140 @@ export class PostsService {
       if (!posts?.length) {
         return [] as any[];
       }
+      await this._postApprovalService.finishSave(orgId, posts[0].id, save);
 
       const existingIds = (post.value || []).map((p) => p.id).filter(Boolean);
       await this.detachStaleAnchors(
         posts.filter((p) => existingIds.includes(p.id))
       );
 
-      if (body.type !== 'update') {
-        this.startWorkflow(
+      if (save.saveAs !== 'update') {
+        const run = this.startWorkflow(
           post.settings.__type.split('-')[0].toLowerCase(),
           posts[0].id,
           orgId,
           posts[0].state
         ).catch((err) => {});
+        // Stopping the old run must not hit the one a quick approval starts
+        if (save.ask) {
+          await run;
+        }
       }
 
       Sentry.metrics.count('post_created', 1);
       postList.push({
         postId: posts[0].id,
         integration: post.integration.id,
+        ...(save.ask === 'WAITING' || save.status === 'WAITING'
+          ? { waitingForClient: true }
+          : {}),
       });
     }
 
     return postList;
+  }
+
+  private async isPublishable(orgId: string, post: CreatePostDto['posts'][0]) {
+    const [check] = await this.validatePosts(orgId, [post]);
+    return (
+      check.valid &&
+      check.errors === true &&
+      !check.tooLong &&
+      !check.emptyContent
+    );
+  }
+
+  // A thread is approved as a whole, whichever of its parts the link opens.
+  async getRootPostId(id: string): Promise<string> {
+    const post = await this._postRepository.getPost(id);
+    return post?.parentPostId ? this.getRootPostId(post.parentPostId) : id;
+  }
+
+  async getApproval(id: string, orgId?: string) {
+    const rootId = await this.getRootPostId(id);
+    if (orgId && !(await this._postRepository.getPostById(rootId, orgId))) {
+      throw new NotFoundException('Post not found');
+    }
+    return this._postApprovalService.getStatus(rootId);
+  }
+
+  async decideAsClient(previewId: string, body: ClientDecisionDto, ip: string) {
+    await this.verifyRecaptcha(
+      body.recaptchaToken,
+      ip,
+      'Approving by link is not available right now. Tell the person who sent you the link.'
+    );
+    const { orgId, name, link, late } = await this.decide(
+      previewId,
+      body.version,
+      body.decision,
+      { name: body.name.trim(), note: body.note?.trim() || undefined }
+    );
+
+    // Leaves out what the client typed: email bodies are raw HTML
+    const outcome =
+      body.decision === 'changes'
+        ? `Your client asked for changes to the post on ${name}. It will not go out until they approve it.`
+        : late
+        ? `Your client approved the post on ${name}, but its time had already passed. Pick a new time to publish it.`
+        : `Your client approved the post on ${name}. It goes out at its scheduled time.`;
+    await this._notificationService.inAppNotification(
+      orgId,
+      body.decision === 'changes'
+        ? 'Your client asked for changes'
+        : 'Your client approved a post',
+      `${outcome} See it here: ${link}`,
+      true,
+      true,
+      body.decision === 'approve' && !late ? 'success' : 'info'
+    );
+    return { late };
+  }
+
+  // For a client who said yes somewhere else.
+  async approveAsTeam(
+    orgId: string,
+    user: { id: string; name?: string; lastName?: string },
+    id: string,
+    version: number
+  ) {
+    const rootId = await this.getRootPostId(id);
+    if (!(await this._postRepository.getPostById(rootId, orgId))) {
+      throw new NotFoundException('Post not found');
+    }
+    const { late } = await this.decide(rootId, version, 'approve', {
+      userId: user.id,
+      name: [user.name, user.lastName].filter(Boolean).join(' ') || undefined,
+    });
+    return { late };
+  }
+
+  private async decide(
+    previewId: string,
+    version: number,
+    decision: ApprovalDecision,
+    by: { userId?: string; name?: string; note?: string }
+  ) {
+    const rootId = await this.getRootPostId(previewId);
+    const { organizationId: orgId, late } =
+      await this._postApprovalService.decide(rootId, version, decision, by);
+    const { integration } = await this._postRepository.getPostById(
+      rootId,
+      orgId
+    );
+
+    await this.startWorkflow(
+      integration.providerIdentifier.split('-')[0].toLowerCase(),
+      rootId,
+      orgId,
+      decision === 'approve' && !late ? 'QUEUE' : 'DRAFT'
+    );
+    return {
+      orgId,
+      late,
+      name: integration.name,
+      link: `${process.env.FRONTEND_URL}/p/${rootId}?share=true`,
+    };
   }
 
   // Update ONLY the provider settings of a not-yet-published post (scheduled or
@@ -1407,6 +1545,13 @@ export class PostsService {
       throw new BadRequestException('Post not found');
     }
 
+    if (status === 'schedule') {
+      await this._postApprovalService.beforeSchedule(
+        id,
+        getPostById.publishDate
+      );
+    }
+
     const state: State = status === 'draft' ? 'DRAFT' : 'QUEUE';
     await this._postRepository.changeState(id, state);
 
@@ -1435,13 +1580,18 @@ export class PostsService {
       this.guardAgainstRepublish(getPostById, 'changeDate');
     }
 
+    const backOnSchedule =
+      action === 'schedule' &&
+      (await this._postApprovalService.beforeMove(id, dayjs(date).toDate()));
+    const isDraft = getPostById.state === 'DRAFT' && !backOnSchedule;
+
     // schedule: Set status to QUEUE and change date (reschedule the post)
     // update: Just change the date without changing the status
     const newDate = await this._postRepository.changeDate(
       orgId,
       id,
       date,
-      getPostById.state === 'DRAFT',
+      isDraft,
       action
     );
 
@@ -1453,7 +1603,7 @@ export class PostsService {
             .toLowerCase(),
           getPostById.id,
           orgId,
-          getPostById.state === 'DRAFT' ? 'DRAFT' : 'QUEUE'
+          isDraft ? 'DRAFT' : 'QUEUE'
         );
       } catch (err) {}
     }
@@ -1726,12 +1876,16 @@ export class PostsService {
     );
   }
 
-  private async verifyRecaptcha(token: string | undefined, ip: string) {
+  private async verifyRecaptcha(
+    token: string | undefined,
+    ip: string,
+    unavailable = 'Sign in to comment on this post'
+  ) {
     // Postaryx: fail closed. Upstream skips the check when the key is unset,
     // which lets anyone with a preview link post unlimited comments under any
     // name. Without reCAPTCHA configured, only signed-in members can comment.
     if (!process.env.RECAPTCHA_SECRET_KEY) {
-      throw new BadRequestException('Sign in to comment on this post');
+      throw new BadRequestException(unavailable);
     }
 
     if (!token) {

@@ -60,6 +60,7 @@ import { postContentPlainText } from '@gitroom/helpers/utils/sanitize.post.conte
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { PostApprovalService } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.service';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
+import { shownSettings } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.rules';
 import { ApprovalDecision } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.repository';
 import { ClientDecisionDto } from '@gitroom/nestjs-libraries/dtos/posts/post.approval.dto';
 import { countLength } from '@gitroom/helpers/utils/count.length';
@@ -1298,7 +1299,40 @@ export class PostsService {
     if (orgId && !(await this._postRepository.getPostById(rootId, orgId))) {
       throw new NotFoundException('Post not found');
     }
-    return this._postApprovalService.getStatus(rootId);
+    const post = await this._postRepository.getPost(rootId);
+    const approval = post && (await this._postApprovalService.getStatus(rootId));
+    return approval
+      ? { ...approval, state: post.state, publishDate: post.publishDate }
+      : null;
+  }
+
+  // What anyone with the link may see. A fixed list, so that a new column on
+  // the post never becomes public by itself.
+  async getPublicPreview(id: string) {
+    const posts = await this.getPostsRecursively(
+      await this.getRootPostId(id),
+      true
+    );
+    return posts.map((post) => ({
+      id: post.id,
+      content: post.content,
+      image: post.image,
+      publishDate: post.publishDate,
+      creationMethod: post.creationMethod,
+      organizationId: post.organizationId,
+      shownSettings: shownSettings(JSON.parse(post.settings || '{}')),
+      ...(post.integration
+        ? {
+            integration: {
+              id: post.integration.id,
+              name: post.integration.name,
+              picture: post.integration.picture,
+              providerIdentifier: post.integration.providerIdentifier,
+              profile: post.integration.profile,
+            },
+          }
+        : {}),
+    }));
   }
 
   async decideAsClient(previewId: string, body: ClientDecisionDto, ip: string) {

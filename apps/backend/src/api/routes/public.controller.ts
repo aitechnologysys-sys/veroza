@@ -30,6 +30,7 @@ import { promisify } from 'util';
 import { OnlyURL } from '@gitroom/nestjs-libraries/dtos/webhooks/webhooks.dto';
 import { isSafePublicHttpsUrl } from '@gitroom/nestjs-libraries/dtos/webhooks/webhook.url.validator';
 import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
+import { ClientDecisionDto } from '@gitroom/nestjs-libraries/dtos/posts/post.approval.dto';
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 
 const pump = promisify(pipeline);
@@ -69,24 +70,24 @@ export class PublicController {
 
   @Get(`/posts/:id`)
   async getPreview(@Param('id') id: string) {
-    // the group and the batch only link the posts in the dashboard, they stay
-    // out of the public preview
-    return (await this._postsService.getPostsRecursively(id, true)).map(
-      ({ childrenPost, group, batchId, ...p }) => ({
-        ...p,
-        ...(p.integration
-          ? {
-              integration: {
-                id: p.integration.id,
-                name: p.integration.name,
-                picture: p.integration.picture,
-                providerIdentifier: p.integration.providerIdentifier,
-                profile: p.integration.profile,
-              },
-            }
-          : {}),
-      })
-    );
+    return this._postsService.getPublicPreview(id);
+  }
+
+  @Get('/posts/:id/approval')
+  async getApproval(@Param('id') id: string) {
+    return { approval: await this._postsService.getApproval(id) };
+  }
+
+  // A client may go through a month of posts in one sitting
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 120, ttl: 3600000 } })
+  @Post('/posts/:id/approval')
+  async decideApproval(
+    @Param('id') id: string,
+    @Body() body: ClientDecisionDto,
+    @RealIP() ip: string
+  ) {
+    return this._postsService.decideAsClient(id, body, ip);
   }
 
   @Get(`/posts/:id/comments`)

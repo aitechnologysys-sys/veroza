@@ -301,7 +301,58 @@ describe('PostsService with client approval', () => {
     it('the status of a thread part is the status of the thread', async () => {
       const { service } = setup();
 
-      await expect(service.getApproval('part2')).resolves.toEqual({ id: 'post1' });
+      await expect(service.getApproval('part2')).resolves.toMatchObject({ id: 'post1' });
     });
+
+    it('a deleted post has no approval to show', async () => {
+      const { service, repository } = setup();
+      repository.getPost.mockResolvedValue(null);
+
+      await expect(service.getApproval('post1')).resolves.toBeNull();
+    });
+  });
+
+  it('the public preview returns exactly these fields, for the whole thread', async () => {
+    const { service, repository } = setup();
+    const row = (id: string, parentPostId: string | null, childrenPost: any[]) => ({
+      id,
+      parentPostId,
+      childrenPost,
+      content: 'Hello',
+      image: '[]',
+      publishDate: new Date(FUTURE),
+      creationMethod: 'WEB',
+      organizationId: 'org1',
+      settings: JSON.stringify({ title: 'Bread', privateNote: 'secret' }),
+      error: 'internal failure',
+      group: 'group1',
+      batchId: 'batch1',
+      integration: { id: 'channel1', name: 'Bakery', picture: '/p.png', providerIdentifier: 'bluesky', profile: 'bakery', token: 'secret' },
+    });
+    repository.getPost.mockImplementation(async (id: string) =>
+      id === 'part2' ? row('part2', 'post1', []) : row('post1', null, [{ id: 'part2' }])
+    );
+
+    const preview = await service.getPublicPreview('part2');
+
+    expect(preview.map((post) => post.id)).toEqual(['post1', 'part2']);
+    expect(Object.keys(preview[0]).sort()).toEqual([
+      'content',
+      'creationMethod',
+      'id',
+      'image',
+      'integration',
+      'organizationId',
+      'publishDate',
+      'shownSettings',
+    ]);
+    expect(Object.keys(preview[0].integration!).sort()).toEqual([
+      'id',
+      'name',
+      'picture',
+      'profile',
+      'providerIdentifier',
+    ]);
+    expect(preview[0].shownSettings).toEqual(['Bread']);
   });
 });

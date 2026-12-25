@@ -1,0 +1,496 @@
+'use client';
+
+import {
+  FC,
+  FormEvent,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
+import { useRouter } from 'next/navigation';
+import clsx from 'clsx';
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
+import { Button } from '@gitroom/react/form/button';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { useVariables } from '@gitroom/react/helpers/variable.context';
+import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
+import {
+  Approval,
+  ApprovalHistory,
+} from '@gitroom/frontend/components/approvals/approval.history';
+import {
+  loadRecaptchaToken,
+  REVIEWER_NAME_KEY,
+} from '@gitroom/frontend/components/preview/comments.components';
+import { RenderPreviewDateClient } from '@gitroom/frontend/components/preview/render.preview.date.client';
+
+dayjs.extend(utc);
+
+type Decision = 'approve' | 'changes';
+
+const FIELD =
+  'w-full rounded-[8px] border border-newTableBorder bg-newBgColorInner px-[14px] text-[16px] text-newTextColor outline-none focus-visible:border-btnPrimary focus-visible:ring-1 focus-visible:ring-btnPrimary';
+
+const Row: FC<{ label: string; children: ReactNode }> = ({
+  label,
+  children,
+}) => (
+  <div className="flex gap-[12px] border-t border-newBorder py-[10px] text-[15px] leading-[21px]">
+    <dt className="w-[92px] shrink-0 text-textItemBlur">{label}</dt>
+    <dd className="min-w-0 flex-1 break-words font-[500]">{children}</dd>
+  </div>
+);
+
+const CropMarks = () => (
+  <div aria-hidden="true" className="text-textItemBlur">
+    {[
+      'top-[8px] start-[8px] border-t border-s',
+      'top-[8px] end-[8px] border-t border-e',
+      'bottom-[8px] start-[8px] border-b border-s',
+      'bottom-[8px] end-[8px] border-b border-e',
+    ].map((corner) => (
+      <span
+        key={corner}
+        className={clsx('absolute h-[14px] w-[14px] border-current', corner)}
+      />
+    ))}
+  </div>
+);
+
+const Stamp: FC<{ name?: string | null; date: string }> = ({ name, date }) => {
+  const t = useT();
+  return (
+    <div className="ms-auto w-fit max-w-full -rotate-[5deg] rounded-[10px] border-[3px] border-okText bg-newBgColorInner px-[18px] py-[10px] text-okText motion-safe:animate-fadeIn">
+      <div className="font-serif text-[30px] font-[600] leading-[34px]">
+        {t('approval_stamp', 'Approved')}
+      </div>
+      <div className="break-words text-[14px] font-[500]">
+        {!!name && `${name}, `}
+        <RenderPreviewDateClient date={date} />
+      </div>
+    </div>
+  );
+};
+
+const DecisionForm: FC<{
+  previewId: string;
+  version: number;
+  only?: Decision;
+  onDecided: () => void;
+  onOutdated: () => void;
+  onBack?: () => void;
+  refreshing: boolean;
+}> = ({
+  previewId,
+  version,
+  only,
+  onDecided,
+  onOutdated,
+  onBack,
+  refreshing,
+}) => {
+  const t = useT();
+  const fetch = useFetch();
+  const { recaptchaSiteKey } = useVariables();
+  const [name, setName] = useState('');
+  const [note, setNote] = useState('');
+  const [asking, setAsking] = useState(only === 'changes');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const nameRef = useRef<HTMLInputElement>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+
+  // Not in the initial value: the server has no localStorage
+  useEffect(() => {
+    setName(localStorage.getItem(REVIEWER_NAME_KEY) || '');
+  }, []);
+
+  useEffect(() => {
+    if (asking) {
+      noteRef.current?.focus();
+    }
+  }, [asking]);
+
+  const decide = useCallback(
+    async (decision: Decision) => {
+      setError('');
+      if (decision === 'changes' && !note.trim()) {
+        setError(t('approval_note_missing', 'Write what should change first.'));
+        noteRef.current?.focus();
+        return;
+      }
+      if (!name.trim()) {
+        setError(t('approval_name_missing', 'Add your name first.'));
+        nameRef.current?.focus();
+        return;
+      }
+
+      const failed = t(
+        'approval_failed',
+        'Your answer did not go through and nothing changed. Check your connection and try again.'
+      );
+      try {
+        const recaptchaToken = recaptchaSiteKey
+          ? await loadRecaptchaToken(recaptchaSiteKey)
+          : undefined;
+        // The visitor closed the puzzle, or clicked again
+        if (recaptchaSiteKey && !recaptchaToken) {
+          return;
+        }
+
+        setSending(true);
+        const response = await fetch(`/public/posts/${previewId}/approval`, {
+          method: 'POST',
+          body: JSON.stringify({
+            decision,
+            version,
+            name: name.trim(),
+            ...(decision === 'changes' ? { note: note.trim() } : {}),
+            ...(recaptchaToken ? { recaptchaToken } : {}),
+          }),
+        });
+        if (response.status === 409) {
+          onOutdated();
+          return;
+        }
+        if (!response.ok) {
+          const { message } = await response.json().catch(() => ({}));
+          setError(typeof message === 'string' ? message : failed);
+          return;
+        }
+        localStorage.setItem(REVIEWER_NAME_KEY, name.trim());
+        onDecided();
+      } catch {
+        setError(failed);
+      } finally {
+        setSending(false);
+      }
+    },
+    [name, note, previewId, version, recaptchaSiteKey, onDecided, onOutdated]
+  );
+
+  const busy = sending || refreshing;
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-[14px]"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        decide(asking ? 'changes' : 'approve');
+      }}
+    >
+      {asking && (
+        <label className="flex flex-col gap-[6px] text-[14px] font-[500]">
+          {t('approval_what_to_change', 'What should change?')}
+          <textarea
+            ref={noteRef}
+            value={note}
+            maxLength={2000}
+            rows={3}
+            onChange={(e) => setNote(e.target.value)}
+            className={clsx(FIELD, 'resize-y py-[10px] leading-[22px]')}
+          />
+        </label>
+      )}
+      <label className="flex flex-col gap-[6px] text-[14px] font-[500]">
+        {t('preview_comment_your_name', 'Your name')}
+        <input
+          ref={nameRef}
+          value={name}
+          maxLength={80}
+          autoComplete="name"
+          onChange={(e) => setName(e.target.value)}
+          className={clsx(FIELD, 'h-[44px]')}
+        />
+      </label>
+      {!!error && (
+        <p role="alert" className="text-[14px] leading-[20px] text-warnText">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-[10px]">
+        {asking ? (
+          <>
+            <Button
+              secondary
+              className="flex-1"
+              disabled={busy}
+              onClick={() => {
+                setError('');
+                if (onBack) {
+                  onBack();
+                } else {
+                  setAsking(false);
+                }
+              }}
+            >
+              {t('back', 'Back')}
+            </Button>
+            <Button type="submit" className="flex-1" loading={busy}>
+              {t('approval_send_changes', 'Send')}
+            </Button>
+          </>
+        ) : (
+          <>
+            {!only && (
+              <Button
+                secondary
+                className="flex-1"
+                disabled={busy}
+                onClick={() => {
+                  setError('');
+                  setAsking(true);
+                }}
+              >
+                {t('approval_ask_changes', 'Ask for changes')}
+              </Button>
+            )}
+            <Button type="submit" className="flex-1" loading={busy}>
+              {t('approval_approve', 'Approve')}
+            </Button>
+          </>
+        )}
+      </div>
+    </form>
+  );
+};
+
+const Message: FC<{ title: string; children: ReactNode }> = ({
+  title,
+  children,
+}) => (
+  <div aria-live="polite" className="flex flex-col gap-[6px]">
+    <h2 className="text-[18px] font-[600] leading-[24px]">{title}</h2>
+    <p className="text-[15px] leading-[22px] text-textItemBlur">{children}</p>
+  </div>
+);
+
+const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
+  previewId,
+  approval,
+}) => {
+  const t = useT();
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const [changingMind, setChangingMind] = useState(false);
+  const [outdated, setOutdated] = useState(false);
+  const { status, version, state } = approval;
+  const passed = !dayjs.utc(approval.publishDate).isAfter(dayjs());
+
+  // The page renders the post and its version together, so what the client
+  // approves is always what they are looking at.
+  const refresh = useCallback(() => {
+    startRefresh(() => router.refresh());
+  }, []);
+
+  useEffect(() => {
+    setChangingMind(false);
+    setOutdated(false);
+  }, [status, version, state]);
+
+  const form = (only?: Decision) => (
+    <DecisionForm
+      previewId={previewId}
+      version={version}
+      only={only}
+      refreshing={refreshing}
+      onDecided={refresh}
+      onOutdated={() => setOutdated(true)}
+      onBack={only ? () => setChangingMind(false) : undefined}
+    />
+  );
+
+  if (outdated || status === 'SAVING') {
+    return (
+      <>
+        <Message
+          title={t('approval_outdated', 'This post just changed')}
+        >
+          {t(
+            'approval_outdated_hint',
+            'You were looking at an older version, so your answer was not saved. Check the new one first.'
+          )}
+        </Message>
+        <Button
+          loading={refreshing}
+          onClick={() => {
+            setOutdated(false);
+            refresh();
+          }}
+        >
+          {t('approval_show_new', 'Show the new version')}
+        </Button>
+      </>
+    );
+  }
+
+  if (state === 'PUBLISHED') {
+    return (
+      <Message title={t('approval_live', 'This post is live')}>
+        {t('approval_live_hint', 'It already went out, so there is nothing left to do here.')}
+      </Message>
+    );
+  }
+
+  if (status === 'WAITING') {
+    return (
+      <>
+        {passed && (
+          <p className="text-[14px] leading-[20px] text-warnText">
+            {t(
+              'approval_waiting_late',
+              'Its time has passed. If you approve it now, it still needs a new time before it goes out.'
+            )}
+          </p>
+        )}
+        {form()}
+      </>
+    );
+  }
+
+  if (status === 'CHANGES') {
+    return changingMind ? (
+      form('approve')
+    ) : (
+      <>
+        <Message title={t('approval_on_hold', 'You asked for changes')}>
+          {t(
+            'approval_on_hold_hint',
+            'The post is on hold. You will get a new version to look at.'
+          )}
+        </Message>
+        <Button secondary onClick={() => setChangingMind(true)}>
+          {t('approval_approve_after_all', 'Approve this version after all')}
+        </Button>
+      </>
+    );
+  }
+
+  const late = status === 'MISSED';
+  // Once its time has come it may already be on its way out
+  const canStillChange = state === 'DRAFT' || (state === 'QUEUE' && !passed);
+  return changingMind ? (
+    form('changes')
+  ) : (
+    <>
+      <Message
+        title={
+          late
+            ? t('approval_late', 'Approved, but its time has passed')
+            : t('approval_thanks', 'Approved. Thank you!')
+        }
+      >
+        {late
+          ? t(
+              'approval_late_hint',
+              'It will not go out by itself. The person who sent it to you will pick a new time.'
+            )
+          : state === 'QUEUE' && !passed
+          ? t(
+              'approval_thanks_hint',
+              'It goes out at the time shown here. You can close this page.'
+            )
+          : t('approval_thanks_close', 'You can close this page.')}
+      </Message>
+      {canStillChange && (
+        <Button secondary onClick={() => setChangingMind(true)}>
+          {t('approval_changes_instead', 'Ask for changes instead')}
+        </Button>
+      )}
+    </>
+  );
+};
+
+export const ProofSheet: FC<{
+  previewId: string;
+  approval: Approval;
+  channel: { name: string; profile?: string | null };
+  // Titles and links the network shows outside the text of the post
+  extras: string[];
+  comments: ReactNode;
+  children: ReactNode;
+}> = ({ previewId, approval, channel, extras, comments, children }) => {
+  const t = useT();
+  const { version, status, history } = approval;
+  const approved = status === 'APPROVED' || status === 'MISSED';
+  const stamp = [...history]
+    .reverse()
+    .find((event) => event.type === 'APPROVED' && event.version === version);
+  const answering = status === 'WAITING' && approval.state !== 'PUBLISHED';
+
+  return (
+    <div className="flex flex-col gap-[8px] lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_auto_1fr]">
+      <section className="relative flex flex-col gap-[16px] border border-newBorder bg-newBgColorInner p-[26px] lg:row-span-3 lg:p-[44px]">
+        <CropMarks />
+        <header className="flex flex-col gap-[4px]">
+          <h1 className="font-serif text-[28px] font-[500] leading-[34px] lg:text-[36px] lg:leading-[42px]">
+            {t('approval_version', 'Version {{version}}', { version })}
+          </h1>
+          {answering && (
+            <p className="text-[15px] leading-[22px] text-textItemBlur">
+              {version > 1
+                ? t(
+                    'approval_newer_version',
+                    'This replaces the version you may have seen before. It waits for your yes.'
+                  )
+                : t(
+                    'approval_first_version',
+                    'Happy for this to go out? It waits for your yes.'
+                  )}
+            </p>
+          )}
+        </header>
+        {!!extras.length && (
+          <dl>
+            {extras.map((extra) => (
+              <Row
+                key={extra}
+                label={t('approval_title_or_link', 'Title or link')}
+              >
+                {extra}
+              </Row>
+            ))}
+          </dl>
+        )}
+        <div className="flex flex-col gap-[8px]">{children}</div>
+        {approved && stamp && (
+          <Stamp name={stamp.name} date={stamp.createdAt} />
+        )}
+        <dl>
+          <Row label={t('approval_goes_out', 'Goes out')}>
+            <RenderPreviewDateClient date={approval.publishDate} />
+          </Row>
+          <Row label={t('approval_channel', 'Channel')}>
+            {channel.name}
+            {!!channel.profile && ` (@${channel.profile})`}
+          </Row>
+        </dl>
+      </section>
+
+      {/* On phones the buttons stay in reach while the client reads the post */}
+      <section
+        className={clsx(
+          'flex flex-col gap-[14px] border border-newBorder bg-newBgColorInner p-[16px] lg:static lg:p-[20px]',
+          answering && 'sticky bottom-0 z-[10]'
+        )}
+      >
+        <DecisionPanel previewId={previewId} approval={approval} />
+      </section>
+
+      <section className="border border-newBorder bg-newBgColorInner p-[16px] lg:p-[20px]">
+        <h2 className="pb-[8px] text-[16px] font-[600]">
+          {t('approval_history', 'What happened')}
+        </h2>
+        <ApprovalHistory history={history} />
+      </section>
+
+      <section className="h-fit border border-newBorder bg-newBgColorInner p-[16px] lg:col-start-2 lg:p-[20px]">
+        {comments}
+      </section>
+    </div>
+  );
+};

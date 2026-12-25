@@ -26,13 +26,15 @@ const TEAMMATE = { id: 'user1', name: 'Dana' };
 describeDb('Client approval, from save to schedule (real Postgres)', () => {
   let prisma: PrismaClient;
   let posts: PostsService;
+  let repository: PostsRepository;
   const start = jest.fn(async (..._args: any[]) => undefined);
 
   beforeAll(() => {
     prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
     const wrap = { model: prisma } as any;
+    repository = new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap);
     posts = new PostsService(
-      new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap),
+      repository,
       { getSocialIntegration: () => undefined } as any,
       {} as any,
       {} as any,
@@ -219,5 +221,48 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     await expect(posts.approveAsTeam(other.orgId, TEAMMATE, postId, 1)).rejects.toThrow('not found');
 
     await expect(read(postId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING' });
+  });
+
+  it('an approval that arrives while the unchanged post is saved again counts', async () => {
+    const { orgId, channels } = await createChannels();
+    const item = { channel: channels[0], parts: [{ content: 'Hello' }] };
+    const [{ postId }] = await save(orgId, 'schedule', [item], true);
+    const { group } = await read(postId);
+    const write = repository.createOrUpdatePost.bind(repository);
+    jest.spyOn(repository, 'createOrUpdatePost').mockImplementationOnce(async (...args) => {
+      await posts.approveAsTeam(orgId, TEAMMATE, postId, 1);
+      return write(...args);
+    });
+
+    await save(orgId, 'schedule', [
+      { channel: channels[0], parts: [{ id: postId, content: 'Hello' }], group },
+    ]);
+
+    await expect(read(postId)).resolves.toMatchObject({ state: 'QUEUE', status: 'APPROVED' });
+  });
+
+  it('a past post that waits for someone stays in the list, other past drafts do not', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId: waiting }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Waiting' }] }],
+      true
+    );
+    const [{ postId: plain }] = await save(orgId, 'draft', [
+      { channel: channels[0], parts: [{ content: 'Plain' }] },
+    ]);
+    await prisma.post.updateMany({
+      where: { id: { in: [waiting, plain] } },
+      data: { publishDate: new Date('2020-01-01T10:00:00Z') },
+    });
+
+    for (const state of ['all', 'draft'] as const) {
+      const list = await repository.getPostsList(orgId, { state } as any);
+
+      expect(list.posts.map((post) => [post.id, post.approval?.status])).toEqual([[waiting, 'WAITING']]);
+      expect(list.total).toBe(1);
+    }
+    expect((await repository.getPostsList(orgId, { state: 'scheduled' } as any)).posts).toEqual([]);
   });
 });

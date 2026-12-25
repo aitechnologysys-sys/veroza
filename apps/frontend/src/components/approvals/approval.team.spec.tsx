@@ -1,0 +1,236 @@
+/**
+ * @jest-environment @happy-dom/jest-environment
+ */
+// What the team sees: the switch, the message for the client and the record.
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SWRConfig } from 'swr';
+
+const mockT = (_key: string, fallback: string, values: Record<string, any> = {}) =>
+  fallback.replace(/{{(\w+)}}/g, (_match, name) => String(values[name]));
+const mockShow = jest.fn();
+const mockFetch = jest.fn();
+const mockCopy = jest.fn();
+let mockTier: { client_approvals: boolean } | undefined;
+
+jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({ useT: () => mockT }));
+jest.mock('@gitroom/react/toaster/toaster', () => ({ useToaster: () => ({ show: mockShow }) }));
+jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({ useFetch: () => mockFetch }));
+jest.mock('@gitroom/frontend/components/layout/user.context', () => ({ useUser: () => ({ tier: mockTier }) }));
+jest.mock('copy-to-clipboard', () => ({ __esModule: true, default: (text: string) => mockCopy(text) }));
+
+import { ApprovalSwitch } from '@gitroom/frontend/components/approvals/approval.switch';
+import { ApprovalSend } from '@gitroom/frontend/components/approvals/approval.send';
+import { ApprovalRecord } from '@gitroom/frontend/components/approvals/approval.record';
+
+const answer = (body: any, status = 200) => ({ ok: status < 400, status, json: async () => body });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockTier = { client_approvals: true };
+});
+
+describe('ApprovalSwitch', () => {
+  it('turns on and off', () => {
+    const onChange = jest.fn();
+    const { rerender } = render(<ApprovalSwitch value={false} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('switch'));
+    rerender(<ApprovalSwitch value={true} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('switch'));
+
+    expect(onChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('is locked on a plan without approvals and says which plans have it', () => {
+    mockTier = { client_approvals: false };
+    const onChange = jest.fn();
+    render(<ApprovalSwitch row={true} value={false} onChange={onChange} />);
+
+    fireEvent.click(screen.getByRole('switch'));
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(mockShow.mock.calls[0][0]).toContain('Team, Pro and Ultimate');
+  });
+
+  it('can still be switched off after a downgrade', () => {
+    mockTier = { client_approvals: false };
+    const onChange = jest.fn();
+    render(<ApprovalSwitch value={true} onChange={onChange} />);
+
+    fireEvent.click(screen.getByRole('switch'));
+
+    expect(onChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('ApprovalSend', () => {
+  it('one post: copies a ready message, or only the link', () => {
+    render(<ApprovalSend posts={[{ postId: 'post1', channel: 'Crumb & Co' }]} />);
+
+    fireEvent.click(screen.getByText('Copy message'));
+    fireEvent.click(screen.getByText('Copy link only'));
+
+    const link = `${window.location.origin}/p/post1`;
+    expect(mockCopy.mock.calls[0][0]).toContain('Crumb & Co');
+    expect(mockCopy.mock.calls[0][0]).toContain(link);
+    expect(mockCopy.mock.calls[1][0]).toBe(link);
+  });
+
+  it('several channels: one message with a link for each', () => {
+    render(
+      <ApprovalSend
+        posts={[
+          { postId: 'post1', channel: 'Bakery on X' },
+          { postId: 'post2', channel: 'Bakery on YouTube' },
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByText('Copy message'));
+
+    expect(mockCopy.mock.calls[0][0]).toMatch(/Bakery on X: .*\/p\/post1\nBakery on YouTube: .*\/p\/post2$/);
+    expect(screen.queryByText('Copy link only')).toBeNull();
+  });
+});
+
+describe('ApprovalRecord', () => {
+  const approval = (extra: Record<string, any> = {}) => ({
+    status: 'WAITING',
+    version: 2,
+    state: 'DRAFT',
+    publishDate: '2100-01-08T17:00:00.000Z',
+    history: [
+      { type: 'ASKED', version: 1, byTeam: false, createdAt: '2027-01-02T10:00:00.000Z' },
+      {
+        type: 'CHANGES',
+        version: 1,
+        byTeam: false,
+        name: '<b>Maria</b>',
+        note: 'We open at 8',
+        createdAt: '2027-01-02T12:00:00.000Z',
+      },
+      { type: 'ASKED', version: 2, byTeam: false, createdAt: '2027-01-03T10:00:00.000Z' },
+    ],
+    ...extra,
+  });
+  const open = (onChange = jest.fn()) => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+        <ApprovalRecord postId="post1" onChange={onChange} />
+      </SWRConfig>
+    );
+    return onChange;
+  };
+
+  it('shows what happened, newest first, with client text as plain text', async () => {
+    mockFetch.mockResolvedValue(answer({ approval: approval() }));
+    open();
+    expect(screen.getByRole('status')).toBeTruthy();
+
+    const events = (await screen.findAllByRole('listitem')).map((item) => item.textContent);
+
+    expect(events[0]).toContain('Version 2 was made');
+    expect(events[1]).toContain('<b>Maria</b> asked for changes');
+    expect(events[1]).toContain('We open at 8');
+  });
+
+  it('names every other kind of event', async () => {
+    const event = (type: string, extra = {}) => ({
+      type,
+      version: 1,
+      byTeam: false,
+      createdAt: '2027-01-02T10:00:00.000Z',
+      ...extra,
+    });
+    mockFetch.mockResolvedValue(
+      answer({
+        approval: approval({
+          history: [
+            event('APPROVED', { name: 'Maria' }),
+            event('MOVED'),
+            event('OFF'),
+          ],
+        }),
+      })
+    );
+    open();
+
+    const text = (await screen.findAllByRole('listitem')).map((item) => item.textContent).join();
+
+    expect(text).toContain('Maria approved version 1');
+    expect(text).toContain('The post moved to another time');
+    expect(text).toContain('Client approval was switched off');
+  });
+
+  it('marks the version on screen as approved and refreshes the calendar', async () => {
+    mockFetch.mockImplementation(async (_url: string, options?: any) =>
+      options
+        ? answer({ late: false })
+        : answer({
+            approval: approval(
+              mockFetch.mock.calls.some(([, o]) => o)
+                ? {
+                    status: 'APPROVED',
+                    history: [
+                      { type: 'APPROVED', version: 2, byTeam: true, createdAt: '2027-01-03T10:00:00.000Z' },
+                    ],
+                  }
+                : {}
+            ),
+          })
+    );
+    const onChange = open();
+
+    fireEvent.click(await screen.findByText('Mark as approved'));
+
+    expect(await screen.findByText('Someone marked version 2 as approved')).toBeTruthy();
+    const [url, options] = mockFetch.mock.calls.find(([, o]) => o)!;
+    expect([url, options.method, options.body]).toEqual(['/posts/post1/approval', 'POST', '{"version":2}']);
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(screen.queryByText('Mark as approved')).toBeNull();
+  });
+
+  it.each([
+    [answer({ message: 'This post changed since you opened it.' }, 409), 'changed since'],
+    [answer({}, 500), 'Could not save this'],
+  ])('says why it could not be marked as approved', async (refusal, message) => {
+    mockFetch.mockImplementation(async (_url: string, options?: any) =>
+      options ? refusal : answer({ approval: approval() })
+    );
+    open();
+
+    fireEvent.click(await screen.findByText('Mark as approved'));
+
+    await waitFor(() => expect(mockShow.mock.calls[0]?.[0]).toContain(message));
+    expect(mockShow.mock.calls[0][1]).toBe('warning');
+  });
+
+  it.each([
+    [{}, 'once your client approves'],
+    [{ status: 'CHANGES' }, 'on hold'],
+    [{ publishDate: '2020-01-08T17:00:00.000Z' }, 'without an answer'],
+    [{ status: 'MISSED' }, 'Pick a new time'],
+  ])('says what to do next (%j)', async (extra, text) => {
+    mockFetch.mockResolvedValue(answer({ approval: approval(extra) }));
+    open();
+
+    expect(await screen.findByText(new RegExp(text))).toBeTruthy();
+  });
+
+  it('copies the client link', async () => {
+    mockFetch.mockResolvedValue(answer({ approval: approval() }));
+    open();
+
+    fireEvent.click(await screen.findByText('Copy the client link'));
+
+    expect(mockCopy).toHaveBeenCalledWith(`${window.location.origin}/p/post1`);
+  });
+
+  it('a failed load can be tried again', async () => {
+    mockFetch.mockResolvedValueOnce(answer({}, 500)).mockResolvedValue(answer({ approval: null }));
+    open();
+
+    fireEvent.click(await screen.findByText('Try again'));
+
+    expect(await screen.findByText(/does not need client approval/)).toBeTruthy();
+  });
+});

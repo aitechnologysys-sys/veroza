@@ -6,6 +6,7 @@ import {
   CreationMethod,
   Post,
   State,
+  PostApprovalStatus,
 } from '@prisma/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
@@ -225,6 +226,7 @@ export class PostsRepository {
         group: true,
         creationMethod: true,
         settings: true,
+        approval: { select: { status: true } },
         tags: {
           where: {
             tag: {
@@ -322,7 +324,24 @@ export class PostsRepository {
       // all of them; everything else stays upcoming. Ordering handles the rest.
       ...(stateFilter === 'published'
         ? {}
-        : { publishDate: { gte: dayjs.utc().toDate() } }),
+        : {
+            OR: [
+              { publishDate: { gte: dayjs.utc().toDate() } },
+              // Still needs someone, although its time passed
+              {
+                state: State.DRAFT,
+                approval: {
+                  status: {
+                    in: [
+                      PostApprovalStatus.WAITING,
+                      PostApprovalStatus.CHANGES,
+                      PostApprovalStatus.MISSED,
+                    ],
+                  },
+                },
+              },
+            ],
+          }),
       deletedAt: null as Date | null,
       parentPostId: null as string | null,
       intervalInDays: null as number | null,
@@ -361,6 +380,7 @@ export class PostsRepository {
           intervalInDays: true,
           group: true,
           creationMethod: true,
+          approval: { select: { status: true } },
           tags: {
             where: {
               tag: {
@@ -425,6 +445,7 @@ export class PostsRepository {
       },
       include: {
         integration: true,
+        approval: { select: { status: true } },
         tags: {
           where: {
             tag: {
@@ -452,6 +473,9 @@ export class PostsRepository {
         integration: {
           deletedAt: null,
         },
+      },
+      include: {
+        approval: { select: { status: true } },
       },
       orderBy: {
         createdAt: 'asc',

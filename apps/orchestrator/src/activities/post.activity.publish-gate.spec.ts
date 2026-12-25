@@ -39,6 +39,7 @@ describe('PostActivity publish gate', () => {
     const postService = {
       updateTags: jest.fn(async (_org: string, posts: any[]) => posts),
       updateMedia: jest.fn(async () => []),
+      waitsForClient: jest.fn(async () => false),
     };
     const integrationManager = { getSocialIntegration: jest.fn(() => provider) };
     const activity = new PostActivity(
@@ -56,7 +57,7 @@ describe('PostActivity publish gate', () => {
       activity.postSocialPending(integration, [
         { id: 'p1', content: 'hello', settings: '{}', image: '[]', state: 'QUEUE', ...post } as any,
       ]);
-    return { provider, publish, activity, integration };
+    return { provider, publish, activity, integration, postService };
   };
 
   it.each(['API', 'CLI', 'MCP'])('a YouTube post created through %s is refused before any upload', async (creationMethod) => {
@@ -119,6 +120,20 @@ describe('PostActivity publish gate', () => {
       activity.postSocial(integration, [{ id: 'p1', content: '', settings: '{}', image: '[]', state: 'DRAFT' } as any])
     ).rejects.toBeInstanceOf(BadBody);
 
+    expect(provider.postPending).not.toHaveBeenCalled();
+    expect(provider.post).not.toHaveBeenCalled();
+  });
+
+  it('a post the client did not approve is never sent, even when it is on the schedule', async () => {
+    const { provider, publish, activity, integration, postService } = build('x');
+    postService.waitsForClient.mockResolvedValue(true);
+
+    await expect(publish({ state: 'QUEUE' })).rejects.toThrow('waiting for client approval');
+    await expect(
+      activity.postSocial(integration, [{ id: 'p1', content: '', settings: '{}', image: '[]', state: 'QUEUE' } as any])
+    ).rejects.toBeInstanceOf(BadBody);
+
+    expect(postService.waitsForClient).toHaveBeenCalledWith('p1');
     expect(provider.postPending).not.toHaveBeenCalled();
     expect(provider.post).not.toHaveBeenCalled();
   });

@@ -33,6 +33,7 @@ const setup = (state: State = 'DRAFT') => {
     prepareSave: jest.fn(async (..._args: any[]): Promise<any> => ({ saveAs: 'draft', ask: 'WAITING' })),
     finishSave: jest.fn(async () => true),
     beforeSchedule: jest.fn(async () => false),
+    isHeld: jest.fn(async () => false),
     beforeMove: jest.fn(async (): Promise<'DRAFT' | 'QUEUE' | null> => null),
     decide: jest.fn(async (..._args: any[]) => ({ id: 'post1', organizationId: 'org1', late: false })),
     getStatus: jest.fn(async (id: string) => ({ id })),
@@ -201,6 +202,19 @@ describe('PostsService with client approval', () => {
       await service.changeDate('org1', 'post1', FUTURE);
 
       expect(repository.changeDate.mock.calls[0][3]).toBe(true);
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it('an approval taken back while the post is being moved or scheduled wins', async () => {
+      const { service, repository, approvals, start } = setup('QUEUE');
+      approvals.isHeld.mockResolvedValue(true);
+
+      await service.changeDate('org1', 'post1', FUTURE);
+      const { state } = await service.changePostStatus('org1', 'post1', 'schedule');
+
+      expect(state).toBe('DRAFT');
+      expect(repository.changeState.mock.calls.at(-1)).toEqual(['post1', 'DRAFT']);
+      expect(repository.changeState.mock.calls.filter(([, to]) => to === 'DRAFT')).toHaveLength(2);
       expect(start).not.toHaveBeenCalled();
     });
 

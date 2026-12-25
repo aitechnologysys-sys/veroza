@@ -1577,6 +1577,19 @@ export class PostsService {
     return this._postRepository.changeState(id, state, err, body);
   }
 
+  waitsForClient(postId: string) {
+    return this._postApprovalService.isHeld(postId);
+  }
+
+  // The client can take back their approval while the post is being scheduled
+  private async backToDraftIfHeld(id: string) {
+    const held = await this.waitsForClient(id);
+    if (held) {
+      await this._postRepository.changeState(id, 'DRAFT');
+    }
+    return held;
+  }
+
   async changePostStatus(
     orgId: string,
     id: string,
@@ -1594,8 +1607,11 @@ export class PostsService {
       );
     }
 
-    const state: State = status === 'draft' ? 'DRAFT' : 'QUEUE';
+    let state: State = status === 'draft' ? 'DRAFT' : 'QUEUE';
     await this._postRepository.changeState(id, state);
+    if (state === 'QUEUE' && (await this.backToDraftIfHeld(id))) {
+      state = 'DRAFT';
+    }
 
     try {
       await this.startWorkflow(
@@ -1629,7 +1645,7 @@ export class PostsService {
       action === 'schedule'
         ? await this._postApprovalService.beforeMove(id, dayjs(date).toDate())
         : null;
-    const isDraft = (approvalState || getPostById.state) === 'DRAFT';
+    let isDraft = (approvalState || getPostById.state) === 'DRAFT';
 
     // schedule: Set status to QUEUE and change date (reschedule the post)
     // update: Just change the date without changing the status
@@ -1640,6 +1656,9 @@ export class PostsService {
       isDraft,
       action
     );
+    if (action === 'schedule' && !isDraft) {
+      isDraft = await this.backToDraftIfHeld(id);
+    }
 
     if (action === 'schedule') {
       try {

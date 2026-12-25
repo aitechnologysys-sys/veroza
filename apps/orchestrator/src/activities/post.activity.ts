@@ -407,6 +407,15 @@ export class PostActivity {
     allowPending: boolean
   ) {
     refusePublishWithoutUser(integration, posts[0]);
+    // Read again: the promise to the client holds however the post got here
+    if (await this._postService.waitsForClient(posts[0].id)) {
+      throw new BadBody(
+        integration.providerIdentifier,
+        JSON.stringify({}),
+        Buffer.from('{}'),
+        'This post is waiting for client approval, so it was not published.'
+      );
+    }
 
     // Stage markers: whatever ran last is what a timed-out activity reports.
     // Providers that go through this.fetch overwrite these with the exact URL;

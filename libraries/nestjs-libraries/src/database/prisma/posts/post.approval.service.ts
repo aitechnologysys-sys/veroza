@@ -159,10 +159,24 @@ export class PostApprovalService {
       throw new BadRequestException(PICK_A_NEW_TIME);
     }
     if (approval.status === 'MISSED') {
-      await this._repository.setStatus(approval.id, 'APPROVED');
+      const written = await this._repository.setStatus(
+        approval.id,
+        'APPROVED',
+        'MISSED'
+      );
+      if (!written) {
+        throw new ConflictException(
+          'Your client just answered again. Reload the page to see where it stands.'
+        );
+      }
       return true;
     }
     return false;
+  }
+
+  async isHeld(postId: string) {
+    const approval = await this._repository.getByPost(postId);
+    return !!approval && HELD.includes(approval.status);
   }
 
   // Returns the state the move has to leave the post in, or null to keep the

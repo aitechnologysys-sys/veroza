@@ -254,8 +254,28 @@ describe('PostApprovalService', () => {
       const { service, repository } = setup('MISSED');
 
       await expect(service.beforeMove('post1', FUTURE)).resolves.toBe('QUEUE');
-      expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'APPROVED');
+      expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'APPROVED', 'MISSED');
     });
+  });
+
+  it('a late approval the client just took back is not scheduled', async () => {
+    const { service, repository } = setup('MISSED');
+    repository.setStatus.mockResolvedValue(false);
+
+    await expect(service.beforeSchedule('post1', FUTURE)).rejects.toThrow('just answered again');
+    expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'APPROVED', 'MISSED');
+  });
+
+  it.each([
+    ['NOT_ASKED', true],
+    ['SAVING', true],
+    ['WAITING', true],
+    ['CHANGES', true],
+    ['APPROVED', false],
+    ['OFF', false],
+    [undefined, false],
+  ] as [PostApprovalStatus | undefined, boolean][])('with status %s, held is %s', async (status, held) => {
+    expect(await setup(status).service.isHeld('post1')).toBe(held);
   });
 
   it('a decision that lost the race is refused', async () => {

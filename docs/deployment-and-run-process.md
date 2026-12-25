@@ -478,6 +478,11 @@ docker compose -p postaryx-prod logs --since 15m postaryx 2>&1 | grep -iE 'error
 missing. Re-check C4. `Missing environment variable: X` is printed by the email
 provider at boot, so check that `EMAIL_PROVIDER` and its keys are set.
 
+The same logs must say `Email service provider: resend`. If they say `no provider`,
+no email goes out and new accounts skip email verification. Resend only sends when
+`FRONTEND_URL` is exactly `https://app.postaryx.com` (`email.service.ts`), so that a
+local or staging copy with the real key can't email anyone.
+
 **D2. From your laptop.**
 
 ```bash

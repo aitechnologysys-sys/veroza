@@ -156,7 +156,11 @@ export const planSave = ({
     return { saveAs: 'schedule', status: 'APPROVED' };
   }
 
+  if (approved) {
+    return { saveAs: type };
+  }
   // The post is a draft already. Leaving its state alone keeps an approval that
-  // arrives during this save.
-  return { saveAs: approved ? type : 'update' };
+  // arrives during this save. A row that is still to be created has no state to
+  // leave alone, and would start out scheduled.
+  return { saveAs: current ? 'update' : 'draft' };
 };

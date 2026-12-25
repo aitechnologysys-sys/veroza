@@ -30,7 +30,7 @@ const setup = (state: State) => {
     {} as any,
     temporal as any,
     {} as any,
-    { beforeSchedule: async () => false, beforeMove: async () => false } as any,
+    { beforeSchedule: async () => false, beforeMove: async () => false, isHeld: async () => false } as any,
     {} as any
   );
   return { service, repository, start };

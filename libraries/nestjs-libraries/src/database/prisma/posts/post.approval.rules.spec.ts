@@ -155,9 +155,19 @@ describe('planSave', () => {
   });
 
   it('saving a waiting post next to another channel leaves its state alone', () => {
-    expect(plan({ type: 'draft', status: 'WAITING' })).toEqual({
-      saveAs: 'update',
-    });
+    expect(
+      plan({
+        type: 'draft',
+        status: 'WAITING',
+        current: { state: 'DRAFT', publishDate: LATER },
+      })
+    ).toEqual({ saveAs: 'update' });
+  });
+
+  it('a waiting post that gets a new id is created as a draft, never as scheduled', () => {
+    for (const type of ['draft', 'schedule', 'update'] as const) {
+      expect(plan({ type, status: 'WAITING', current: null }).saveAs).toBe('draft');
+    }
   });
 
   it('sending an unchanged post again puts it back to waiting', () => {

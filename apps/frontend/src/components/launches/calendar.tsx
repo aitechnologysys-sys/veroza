@@ -1446,12 +1446,17 @@ const CalendarItem: FC<{
         <div
           className={clsx(
             'w-full flex-1 flex flex-col min-h-[40px]',
+            approvalLabel && 'min-w-0',
             display === 'month' && 'mobile:hidden'
           )}
         >
           <div className="text-start">
             {approvalLabel ? (
-              <ApprovalLabel post={post} onClick={openApproval} />
+              <ApprovalLabel
+                post={post}
+                compact={display === 'week' || display === 'month'}
+                onClick={openApproval}
+              />
             ) : state === 'DRAFT' ? (
               t('draft', 'Draft') + ': '
             ) : (
@@ -1459,7 +1464,13 @@ const CalendarItem: FC<{
             )}
           </div>
             <div className="w-full relative">
-              <div className="absolute top-0 start-0 w-full text-ellipsis break-words line-clamp-1 text-start">
+              <div
+                className={clsx(
+                  'w-full text-ellipsis break-words line-clamp-1 text-start',
+                  // in the flow under a label, which can take two lines
+                  !approvalLabel && 'absolute top-0 start-0'
+                )}
+              >
                 {stripHtmlValidation('none', post.content, false, true, false) ||
                   t('no_content', 'no content')}
               </div>

@@ -79,8 +79,10 @@ const LOOKS: Record<Label, { icon: ReactNode; color: string }> = {
 
 export const ApprovalLabel: FC<{
   post: PostWithApproval;
+  // For the narrow cards of the week and month: no icon, so the text fits
+  compact?: boolean;
   onClick?: () => void;
-}> = ({ post, onClick }) => {
+}> = ({ post, compact, onClick }) => {
   const t = useT();
   const label = getApprovalLabel(post);
   if (!label) {
@@ -108,7 +110,7 @@ export const ApprovalLabel: FC<{
         LOOKS[label].color
       )}
     >
-      {LOOKS[label].icon}
+      {!compact && LOOKS[label].icon}
       <span className="min-w-0 break-words">{text}</span>
     </button>
   );

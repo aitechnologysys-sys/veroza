@@ -43,8 +43,8 @@ export const ApprovalSwitch: FC<{
           ? 'min-h-[44px] w-full text-[15px]'
           : 'h-[44px] rounded-[8px] border px-[14px] text-[14px]',
         !row &&
-          (value ? 'border-btnPrimary bg-accentSoft' : 'border-newTableBorder'),
-        locked && 'text-textItemBlur'
+          (value ? 'border-btnPrimary bg-accentSoft' : 'border-newBorder'),
+        locked && 'text-newTextColor/70'
       )}
     >
       {locked ? (

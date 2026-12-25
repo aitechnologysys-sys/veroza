@@ -21,7 +21,12 @@ export const ApprovalSend: FC<{
       ? t(
           'approval_message',
           'Hi! Here is the next post for {{channel}}. Tap Approve if you are happy with it, or tell me what to change: {{link}}',
-          { channel: posts[0].channel, link: previewLink(posts[0].postId) }
+          {
+            channel: posts[0].channel,
+            link: previewLink(posts[0].postId),
+            // Plain text for a chat: escaping would break the link
+            interpolation: { escapeValue: false },
+          }
         )
       : [
           t(
@@ -38,7 +43,7 @@ export const ApprovalSend: FC<{
 
   return (
     <div className="flex w-full max-w-[520px] flex-col gap-[20px]">
-      <p className="text-[15px] leading-[22px] text-textItemBlur">
+      <p className="text-[15px] leading-[22px] text-newTextColor/70">
         {t(
           'approval_send_hint',
           'It waits on your calendar until they approve. Anyone with the link can answer, so send it only to your client.'

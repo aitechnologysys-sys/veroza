@@ -33,20 +33,20 @@ dayjs.extend(utc);
 type Decision = 'approve' | 'changes';
 
 const FIELD =
-  'w-full rounded-[8px] border border-newTableBorder bg-newBgColorInner px-[14px] text-[16px] text-newTextColor outline-none focus-visible:border-btnPrimary focus-visible:ring-1 focus-visible:ring-btnPrimary';
+  'w-full rounded-[8px] border border-newBorder bg-newBgColorInner px-[14px] text-[16px] text-newTextColor outline-none focus-visible:border-btnPrimary focus-visible:ring-1 focus-visible:ring-btnPrimary';
 
 const Row: FC<{ label: string; children: ReactNode }> = ({
   label,
   children,
 }) => (
   <div className="flex gap-[12px] border-t border-newBorder py-[10px] text-[15px] leading-[21px]">
-    <dt className="w-[92px] shrink-0 text-textItemBlur">{label}</dt>
+    <dt className="w-[92px] shrink-0 text-newTextColor/70">{label}</dt>
     <dd className="min-w-0 flex-1 break-words font-[500]">{children}</dd>
   </div>
 );
 
 const CropMarks = () => (
-  <div aria-hidden="true" className="text-textItemBlur">
+  <div aria-hidden="true" className="text-newTextColor/70">
     {[
       'top-[8px] start-[8px] border-t border-s',
       'top-[8px] end-[8px] border-t border-e',
@@ -68,8 +68,8 @@ const Stamp: FC<{ name?: string | null; date: string }> = ({ name, date }) => {
       <div className="font-serif text-[30px] font-[600] leading-[34px]">
         {t('approval_stamp', 'Approved')}
       </div>
-      <div className="break-words text-[14px] font-[500]">
-        {!!name && `${name}, `}
+      <div className="break-words text-[14px] font-[500] leading-[20px]">
+        {!!name && <div>{name}</div>}
         <RenderPreviewDateClient date={date} />
       </div>
     </div>
@@ -265,7 +265,7 @@ const Message: FC<{ title: string; children: ReactNode }> = ({
 }) => (
   <div aria-live="polite" className="flex flex-col gap-[6px]">
     <h2 className="text-[18px] font-[600] leading-[24px]">{title}</h2>
-    <p className="text-[15px] leading-[22px] text-textItemBlur">{children}</p>
+    <p className="text-[15px] leading-[22px] text-newTextColor/70">{children}</p>
   </div>
 );
 
@@ -308,11 +308,11 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
     return (
       <>
         <Message
-          title={t('approval_outdated', 'This post just changed')}
+          title={t('approval_outdated', 'Your answer was not saved')}
         >
           {t(
             'approval_outdated_hint',
-            'You were looking at an older version, so your answer was not saved. Check the new one first.'
+            'The post was changed, or someone else answered, while you had it open. See where it stands now.'
           )}
         </Message>
         <Button
@@ -322,7 +322,7 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
             refresh();
           }}
         >
-          {t('approval_show_new', 'Show the new version')}
+          {t('approval_show_new', 'Show the latest')}
         </Button>
       </>
     );
@@ -431,7 +431,7 @@ export const ProofSheet: FC<{
             {t('approval_version', 'Version {{version}}', { version })}
           </h1>
           {answering && (
-            <p className="text-[15px] leading-[22px] text-textItemBlur">
+            <p className="text-[15px] leading-[22px] text-newTextColor/70">
               {version > 1
                 ? t(
                     'approval_newer_version',

@@ -4,8 +4,13 @@
 // The page a client opens from the link, in each state the post can be in.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+// Escapes values like i18next does unless told not to
 const mockT = (_key: string, fallback: string, values: Record<string, any> = {}) =>
-  fallback.replace(/{{(\w+)}}/g, (_match, name) => String(values[name]));
+  fallback.replace(/{{(\w+)}}/g, (_match, name) =>
+    values.interpolation?.escapeValue === false
+      ? String(values[name])
+      : String(values[name]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\//g, '&#x2F;')
+  );
 const mockFetch = jest.fn();
 const mockRefresh = jest.fn();
 const mockToken = jest.fn(async (): Promise<string | null> => 'token');
@@ -163,7 +168,7 @@ describe('ProofSheet', () => {
     type('Your name', 'Maria');
 
     press('Approve');
-    fireEvent.click(await screen.findByRole('button', { name: 'Show the new version' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the latest' }));
 
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
@@ -220,7 +225,7 @@ describe('ProofSheet', () => {
   it('while it is being edited it can only be reloaded', () => {
     render(sheet({ status: 'SAVING' }));
 
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Show the new version']);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Show the latest']);
   });
 
   it('a new version starts with a fresh form', () => {

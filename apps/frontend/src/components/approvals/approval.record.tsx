@@ -128,7 +128,7 @@ export const ApprovalRecord: FC<{ postId: string; onChange: () => void }> = ({
   return (
     <div className="flex w-full max-w-[520px] flex-col gap-[20px]">
       {!!explanation && (
-        <p className="text-[15px] leading-[22px] text-textItemBlur">
+        <p className="text-[15px] leading-[22px] text-newTextColor/70">
           {explanation}
         </p>
       )}
@@ -152,7 +152,7 @@ export const ApprovalRecord: FC<{ postId: string; onChange: () => void }> = ({
         )}
       </div>
       {canApprove && (
-        <p className="text-[14px] leading-[20px] text-textItemBlur">
+        <p className="text-[14px] leading-[20px] text-newTextColor/70">
           {t(
             'approval_mark_hint',
             'Use “Mark as approved” when they said yes somewhere else. The history will show your name.'

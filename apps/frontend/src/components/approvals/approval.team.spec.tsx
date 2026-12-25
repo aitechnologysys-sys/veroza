@@ -5,8 +5,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
+// Escapes values like i18next does unless told not to
 const mockT = (_key: string, fallback: string, values: Record<string, any> = {}) =>
-  fallback.replace(/{{(\w+)}}/g, (_match, name) => String(values[name]));
+  fallback.replace(/{{(\w+)}}/g, (_match, name) =>
+    values.interpolation?.escapeValue === false
+      ? String(values[name])
+      : String(values[name]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\//g, '&#x2F;')
+  );
 const mockShow = jest.fn();
 const mockFetch = jest.fn();
 const mockCopy = jest.fn();

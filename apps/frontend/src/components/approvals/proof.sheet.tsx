@@ -33,29 +33,32 @@ dayjs.extend(utc);
 type Decision = 'approve' | 'changes';
 
 const FIELD =
-  'w-full rounded-[8px] border border-newBorder bg-newBgColorInner px-[14px] text-[16px] text-newTextColor outline-none focus-visible:border-btnPrimary focus-visible:ring-1 focus-visible:ring-btnPrimary';
+  'w-full rounded-[8px] border border-newTextColor/15 bg-newBgColorInner px-[14px] text-[16px] text-newTextColor outline-none focus-visible:border-btnPrimary focus-visible:ring-1 focus-visible:ring-btnPrimary';
 
 const Row: FC<{ label: string; children: ReactNode }> = ({
   label,
   children,
 }) => (
-  <div className="flex gap-[12px] border-t border-newBorder py-[10px] text-[15px] leading-[21px]">
+  <div className="flex gap-[12px] border-t border-newTextColor/15 py-[10px] text-[15px] leading-[21px]">
     <dt className="w-[92px] shrink-0 text-newTextColor/70">{label}</dt>
     <dd className="min-w-0 flex-1 break-words font-[500]">{children}</dd>
   </div>
 );
 
+const PANEL =
+  'rounded-[12px] border border-newTextColor/15 bg-newBgColorInner p-[20px]';
+
 const CropMarks = () => (
   <div aria-hidden="true" className="text-newTextColor/70">
     {[
-      'top-[8px] start-[8px] border-t border-s',
-      'top-[8px] end-[8px] border-t border-e',
-      'bottom-[8px] start-[8px] border-b border-s',
-      'bottom-[8px] end-[8px] border-b border-e',
+      'top-[6px] start-[6px] border-t border-s',
+      'top-[6px] end-[6px] border-t border-e',
+      'bottom-[6px] start-[6px] border-b border-s',
+      'bottom-[6px] end-[6px] border-b border-e',
     ].map((corner) => (
       <span
         key={corner}
-        className={clsx('absolute h-[14px] w-[14px] border-current', corner)}
+        className={clsx('absolute h-[10px] w-[10px] border-current lg:h-[14px] lg:w-[14px]', corner)}
       />
     ))}
   </div>
@@ -64,13 +67,14 @@ const CropMarks = () => (
 const Stamp: FC<{ name?: string | null; date: string }> = ({ name, date }) => {
   const t = useT();
   return (
-    <div className="ms-auto w-fit max-w-full -rotate-[5deg] rounded-[10px] border-[3px] border-okText bg-newBgColorInner px-[18px] py-[10px] text-okText motion-safe:animate-fadeIn">
+    // Over the edge of the post, but only over its padding
+    <div className="relative z-[5] -mt-[32px] me-[8px] ms-auto w-fit max-w-full -rotate-[5deg] rounded-[10px] border-[3px] border-okText bg-newBgColorInner px-[18px] py-[10px] text-okText motion-safe:animate-fadeIn">
       <div className="font-serif text-[30px] font-[600] leading-[34px]">
         {t('approval_stamp', 'Approved')}
       </div>
       <div className="break-words text-[14px] font-[500] leading-[20px]">
         {!!name && <div>{name}</div>}
-        <RenderPreviewDateClient date={date} />
+        <RenderPreviewDateClient date={date} format="D MMM YYYY, h:mm A" />
       </div>
     </div>
   );
@@ -124,7 +128,7 @@ const DecisionForm: FC<{
         return;
       }
       if (!name.trim()) {
-        setError(t('approval_name_missing', 'Add your name first.'));
+        setError(t('approval_name_missing', 'Add your name so they know who answered.'));
         nameRef.current?.focus();
         return;
       }
@@ -190,9 +194,9 @@ const DecisionForm: FC<{
             ref={noteRef}
             value={note}
             maxLength={2000}
-            rows={3}
+            rows={4}
             onChange={(e) => setNote(e.target.value)}
-            className={clsx(FIELD, 'resize-y py-[10px] leading-[22px]')}
+            className={clsx(FIELD, 'resize-none py-[10px] leading-[22px]')}
           />
         </label>
       )}
@@ -231,7 +235,7 @@ const DecisionForm: FC<{
               {t('back', 'Back')}
             </Button>
             <Button type="submit" className="flex-1" loading={busy}>
-              {t('approval_send_changes', 'Send')}
+              {t('approval_send_changes', 'Send changes')}
             </Button>
           </>
         ) : (
@@ -304,7 +308,23 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
     />
   );
 
-  if (outdated || status === 'SAVING') {
+  // Nothing to answer: it is being saved, or its publishing went wrong before
+  // the client was asked again
+  const held = status === 'WAITING' || status === 'CHANGES';
+  if (!outdated && (status === 'SAVING' || (held && state === 'ERROR'))) {
+    return (
+      <>
+        <Message title={t('approval_busy', 'This post is being changed')}>
+          {t('approval_busy_hint', 'Look again in a moment to see the new version.')}
+        </Message>
+        <Button loading={refreshing} onClick={refresh}>
+          {t('approval_show_new', 'Show the latest')}
+        </Button>
+      </>
+    );
+  }
+
+  if (outdated) {
     return (
       <>
         <Message
@@ -397,9 +417,13 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
           : t('approval_thanks_close', 'You can close this page.')}
       </Message>
       {canStillChange && (
-        <Button secondary onClick={() => setChangingMind(true)}>
+        <button
+          type="button"
+          onClick={() => setChangingMind(true)}
+          className="min-h-[44px] self-start rounded-[8px] text-[14px] font-[600] text-newTextColor/70 underline underline-offset-4 hover:text-newTextColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-btnPrimary"
+        >
           {t('approval_changes_instead', 'Ask for changes instead')}
-        </Button>
+        </button>
       )}
     </>
   );
@@ -421,10 +445,13 @@ export const ProofSheet: FC<{
     .reverse()
     .find((event) => event.type === 'APPROVED' && event.version === version);
   const answering = status === 'WAITING' && approval.state !== 'PUBLISHED';
+  const lastNote = [...history]
+    .reverse()
+    .find((event) => event.type === 'CHANGES' && event.version < version)?.note;
 
   return (
-    <div className="flex flex-col gap-[8px] lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_auto_1fr]">
-      <section className="relative flex flex-col gap-[16px] border border-newBorder bg-newBgColorInner p-[26px] lg:row-span-3 lg:p-[44px]">
+    <div className="flex flex-col gap-[12px] lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_auto_1fr]">
+      <section className="relative flex flex-col gap-[16px] border border-newTextColor/15 bg-newBgColorInner p-[20px] lg:row-span-3 lg:p-[44px]">
         <CropMarks />
         <header className="flex flex-col gap-[4px]">
           <h1 className="font-serif text-[28px] font-[500] leading-[34px] lg:text-[36px] lg:leading-[42px]">
@@ -444,6 +471,14 @@ export const ProofSheet: FC<{
             </p>
           )}
         </header>
+        {answering && !!lastNote && (
+          <div className="border-s-2 border-newTextColor/30 ps-[12px] text-[15px] leading-[22px]">
+            <div className="text-newTextColor/70">
+              {t('approval_last_note', 'You asked for')}
+            </div>
+            <p className="whitespace-pre-wrap break-words">“{lastNote}”</p>
+          </div>
+        )}
         {!!extras.length && (
           <dl>
             {extras.map((extra) => (
@@ -462,7 +497,13 @@ export const ProofSheet: FC<{
         )}
         <dl>
           <Row label={t('approval_goes_out', 'Goes out')}>
-            <RenderPreviewDateClient date={approval.publishDate} />
+            <RenderPreviewDateClient
+              date={approval.publishDate}
+              format="ddd D MMM YYYY, h:mm A"
+            />
+            <div className="text-[13px] font-[400] text-newTextColor/70">
+              {t('approval_your_time', 'In your local time')}
+            </div>
           </Row>
           <Row label={t('approval_channel', 'Channel')}>
             {channel.name}
@@ -474,21 +515,22 @@ export const ProofSheet: FC<{
       {/* On phones the buttons stay in reach while the client reads the post */}
       <section
         className={clsx(
-          'flex flex-col gap-[14px] border border-newBorder bg-newBgColorInner p-[16px] lg:static lg:p-[20px]',
+          'flex flex-col gap-[14px] lg:static',
+          PANEL,
           answering && 'sticky bottom-0 z-[10]'
         )}
       >
         <DecisionPanel previewId={previewId} approval={approval} />
       </section>
 
-      <section className="border border-newBorder bg-newBgColorInner p-[16px] lg:p-[20px]">
+      <section className={PANEL}>
         <h2 className="pb-[8px] text-[16px] font-[600]">
           {t('approval_history', 'What happened')}
         </h2>
         <ApprovalHistory history={history} />
       </section>
 
-      <section className="h-fit border border-newBorder bg-newBgColorInner p-[16px] lg:col-start-2 lg:p-[20px]">
+      <section className={clsx(PANEL, 'h-fit lg:col-start-2')}>
         {comments}
       </section>
     </div>

@@ -120,7 +120,10 @@ describe('ApprovalRecord', () => {
   const open = (onChange = jest.fn()) => {
     render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-        <ApprovalRecord postId="post1" onChange={onChange} />
+        <ApprovalRecord
+          post={{ id: 'post1', state: 'DRAFT', publishDate: '2100-01-08T17:00:00.000Z', content: '<p>Fresh bread</p><p>From 8am</p>' }}
+          onChange={onChange}
+        />
       </SWRConfig>
     );
     return onChange;
@@ -136,6 +139,14 @@ describe('ApprovalRecord', () => {
     expect(events[0]).toContain('Version 2 was made');
     expect(events[1]).toContain('<b>Maria</b> asked for changes');
     expect(events[1]).toContain('We open at 8');
+  });
+
+  it('starts with where it stands and which post it is about', async () => {
+    mockFetch.mockResolvedValue(answer({ approval: approval({ status: 'CHANGES' }) }));
+    open();
+
+    expect(await screen.findByText('Changes')).toBeTruthy();
+    expect(screen.getByText(/^Fresh bread From 8am/)).toBeTruthy();
   });
 
   it('names every other kind of event', async () => {
@@ -214,6 +225,7 @@ describe('ApprovalRecord', () => {
     [{ status: 'CHANGES' }, 'on hold'],
     [{ publishDate: '2020-01-08T17:00:00.000Z' }, 'without an answer'],
     [{ status: 'MISSED' }, 'Pick a new time'],
+    [{ status: 'APPROVED' }, 'saved as a draft'],
   ])('says what to do next (%j)', async (extra, text) => {
     mockFetch.mockResolvedValue(answer({ approval: approval(extra) }));
     open();

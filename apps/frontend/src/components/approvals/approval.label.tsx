@@ -64,7 +64,7 @@ const warning = icon(
 const LOOKS: Record<Label, { icon: ReactNode; color: string }> = {
   waiting: { icon: clock, color: 'bg-warnSoft text-warnText' },
   'no-answer': { icon: warning, color: 'bg-warnSoft text-warnText' },
-  missed: { icon: warning, color: 'bg-warnSoft text-warnText' },
+  missed: { icon: warning, color: 'bg-accentSoft text-accentText' },
   changes: {
     icon: icon(
       <path d="M21 12a8 8 0 0 1-8 8H4l2.300-3A8 8 0 1 1 21 12z" />
@@ -89,29 +89,47 @@ export const ApprovalLabel: FC<{
     return null;
   }
 
-  const text = {
-    waiting: t('approval_label_waiting', 'Waiting for client'),
-    'no-answer': t('approval_label_no_answer', 'No answer in time'),
-    changes: t('approval_label_changes', 'Changes asked'),
-    approved: t('approval_label_approved', 'Approved'),
-    missed: t('approval_label_missed', 'Missed: pick a new time'),
+  const [text, meaning] = {
+    waiting: [
+      t('approval_label_waiting', 'Waiting'),
+      t('approval_tip_waiting', 'Waiting for your client to approve'),
+    ],
+    'no-answer': [
+      t('approval_label_no_answer', 'No answer'),
+      t('approval_tip_no_answer', 'Your client did not answer in time'),
+    ],
+    changes: [
+      t('approval_label_changes', 'Changes'),
+      t('approval_tip_changes', 'Your client asked for changes'),
+    ],
+    approved: [
+      t('approval_label_approved', 'Approved'),
+      t('approval_tip_approved', 'Your client approved this post'),
+    ],
+    missed: [
+      t('approval_label_missed', 'Missed'),
+      t('approval_tip_missed', 'Approved too late: pick a new time'),
+    ],
   }[label];
 
   return (
     <button
       type="button"
+      data-tooltip-id="tooltip"
+      data-tooltip-content={meaning}
       onClick={(e) => {
         // The card behind it opens the editor
         e.stopPropagation();
         onClick?.();
       }}
       className={clsx(
-        'max-w-full inline-flex items-center gap-[4px] rounded-[6px] px-[6px] py-[3px] text-[12px] leading-[14px] font-[600] text-start cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-btnPrimary',
+        'max-w-full inline-flex items-center gap-[4px] rounded-[6px] py-[3px] text-[12px] leading-[14px] font-[600] text-start cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-btnPrimary',
+        compact ? 'px-[4px]' : 'px-[6px]',
         LOOKS[label].color
       )}
     >
       {!compact && LOOKS[label].icon}
-      <span className="min-w-0 break-words">{text}</span>
+      <span className="truncate">{text}</span>
     </button>
   );
 };

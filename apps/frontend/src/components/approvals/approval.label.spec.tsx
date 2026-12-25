@@ -22,11 +22,11 @@ const post = (status?: string, state = 'DRAFT', publishDate = FUTURE): any => ({
 
 describe('ApprovalLabel', () => {
   it.each([
-    ['WAITING', 'DRAFT', FUTURE, 'Waiting for client'],
-    ['WAITING', 'DRAFT', PAST, 'No answer in time'],
-    ['CHANGES', 'DRAFT', FUTURE, 'Changes asked'],
+    ['WAITING', 'DRAFT', FUTURE, 'Waiting'],
+    ['WAITING', 'DRAFT', PAST, 'No answer'],
+    ['CHANGES', 'DRAFT', FUTURE, 'Changes'],
     ['APPROVED', 'QUEUE', FUTURE, 'Approved'],
-    ['MISSED', 'DRAFT', PAST, 'Missed: pick a new time'],
+    ['MISSED', 'DRAFT', PAST, 'Missed'],
   ])('%s in state %s at %s reads "%s"', (status, state, date, text) => {
     render(<ApprovalLabel post={post(status, state, date)} />);
 

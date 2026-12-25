@@ -24,6 +24,11 @@ export const ApprovalSwitch: FC<{
       type="button"
       role="switch"
       aria-checked={value}
+      data-tooltip-id="tooltip"
+      data-tooltip-content={t(
+        'approval_switch_tip',
+        'It will not go out until your client says yes'
+      )}
       onClick={() => {
         if (locked) {
           toaster.show(
@@ -42,8 +47,7 @@ export const ApprovalSwitch: FC<{
         row
           ? 'min-h-[44px] w-full text-[15px]'
           : 'h-[44px] rounded-[8px] border px-[14px] text-[14px]',
-        !row &&
-          (value ? 'border-btnPrimary bg-accentSoft' : 'border-newBorder'),
+        !row && 'border-newTextColor/15',
         locked && 'text-newTextColor/70'
       )}
     >

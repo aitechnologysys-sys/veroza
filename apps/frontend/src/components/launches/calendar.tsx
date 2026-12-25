@@ -264,7 +264,8 @@ const usePostActions = (onMutate?: () => void) => {
         title: t('approval_record_title', 'Client approval'),
         closeOnClickOutside: true,
         closeOnEscape: true,
-        children: <ApprovalRecord postId={post.id} onChange={mutate} />,
+        maxSize: 600,
+        children: <ApprovalRecord post={post} onChange={mutate} />,
       });
     },
     [modal, mutate, t]
@@ -1467,10 +1468,13 @@ const CalendarItem: FC<{
               <div
                 className={clsx(
                   'w-full text-ellipsis break-words line-clamp-1 text-start',
-                  // in the flow under a label, which can take two lines
                   !approvalLabel && 'absolute top-0 start-0'
                 )}
               >
+                {/* Approved, but nobody scheduled it */}
+                {approvalLabel === 'approved' &&
+                  state === 'DRAFT' &&
+                  t('draft', 'Draft') + ': '}
                 {stripHtmlValidation('none', post.content, false, true, false) ||
                   t('no_content', 'no content')}
               </div>

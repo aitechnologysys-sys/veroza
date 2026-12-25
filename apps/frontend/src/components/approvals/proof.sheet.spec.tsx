@@ -72,7 +72,7 @@ describe('ProofSheet', () => {
     expect(screen.getByText(/replaces the version/)).toBeTruthy();
   });
 
-  it('approves the version on screen, once per tap, and remembers the name', async () => {
+  it('approves the version on screen and remembers the name', async () => {
     render(sheet());
     type('Your name', ' Maria ');
 
@@ -91,7 +91,7 @@ describe('ProofSheet', () => {
 
     press('Ask for changes');
     type('What should change?', 'We open at 8');
-    press('Send');
+    press('Send changes');
 
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
     expect(sent()[0][1]).toMatchObject({ decision: 'changes', name: 'Maria', note: 'We open at 8' });
@@ -114,7 +114,7 @@ describe('ProofSheet', () => {
     press('Approve');
     expect(screen.getByRole('alert').textContent).toContain('Add your name');
     press('Ask for changes');
-    press('Send');
+    press('Send changes');
     expect(screen.getByRole('alert').textContent).toContain('Write what should change');
 
     expect(mockFetch).not.toHaveBeenCalled();
@@ -222,10 +222,23 @@ describe('ProofSheet', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('while it is being edited it can only be reloaded', () => {
-    render(sheet({ status: 'SAVING' }));
+  it.each([
+    [{ status: 'SAVING' }],
+    [{ status: 'WAITING', state: 'ERROR' }],
+  ])('while there is nothing to answer it can only be reloaded (%j)', (approval) => {
+    render(sheet(approval));
 
+    expect(screen.getByText('This post is being changed')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Show the latest']);
+  });
+
+  it('a new version shows what they asked for last time', () => {
+    const changes = { ...asked, type: 'CHANGES', name: 'Maria', note: 'We open at 8' };
+    const { rerender } = render(sheet({ version: 2, history: [asked, changes, { ...asked, version: 2 }] }));
+    expect(screen.getByText('You asked for')).toBeTruthy();
+
+    rerender(sheet({ status: 'CHANGES', history: [asked, changes] }));
+    expect(screen.queryByText('You asked for')).toBeNull();
   });
 
   it('a new version starts with a fresh form', () => {

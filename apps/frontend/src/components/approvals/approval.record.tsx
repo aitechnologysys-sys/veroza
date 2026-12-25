@@ -13,7 +13,13 @@ import {
   Approval,
   ApprovalHistory,
 } from '@gitroom/frontend/components/approvals/approval.history';
+import {
+  ApprovalLabel,
+  PostWithApproval,
+} from '@gitroom/frontend/components/approvals/approval.label';
 import { previewLink } from '@gitroom/frontend/components/approvals/approval.send';
+import { RenderPreviewDateClient } from '@gitroom/frontend/components/preview/render.preview.date.client';
+import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 
 dayjs.extend(utc);
 
@@ -29,10 +35,11 @@ const useApproval = (postId: string) => {
   return useSWR(`/posts/${postId}/approval`, load);
 };
 
-export const ApprovalRecord: FC<{ postId: string; onChange: () => void }> = ({
-  postId,
-  onChange,
-}) => {
+export const ApprovalRecord: FC<{
+  post: PostWithApproval & { content: string };
+  onChange: () => void;
+}> = ({ post, onChange }) => {
+  const postId = post.id;
   const t = useT();
   const fetch = useFetch();
   const toaster = useToaster();
@@ -121,12 +128,38 @@ export const ApprovalRecord: FC<{ postId: string; onChange: () => void }> = ({
       : canApprove
       ? t(
           'approval_record_waiting',
-          'It goes out at its time once your client approves it.'
+          'It goes out at this time once your client approves it.'
+        )
+      : approval.status === 'APPROVED' && approval.state === 'DRAFT'
+      ? t(
+          'approval_record_draft',
+          'Your client approved it, but it is saved as a draft. Schedule it and it goes out.'
         )
       : '';
 
   return (
-    <div className="flex w-full max-w-[520px] flex-col gap-[20px]">
+    <div className="flex w-full flex-col gap-[20px]">
+      <div className="flex flex-col items-start gap-[8px]">
+        <ApprovalLabel
+          post={{ ...post, ...approval, approval: { status: approval.status } }}
+        />
+        <p className="line-clamp-2 break-words text-[16px] font-[500] leading-[24px]">
+          {stripHtmlValidation(
+            'none',
+            // or the last word of a paragraph sticks to the next one
+            post.content.replace(/<\/p>/g, ' </p>'),
+            false,
+            true,
+            false
+          ) || t('no_content', 'no content')}
+        </p>
+        <p className="text-[14px] leading-[20px] text-newTextColor/70">
+          <RenderPreviewDateClient
+            date={approval.publishDate}
+            format="ddd D MMM YYYY, h:mm A"
+          />
+        </p>
+      </div>
       {!!explanation && (
         <p className="text-[15px] leading-[22px] text-newTextColor/70">
           {explanation}
@@ -135,6 +168,7 @@ export const ApprovalRecord: FC<{ postId: string; onChange: () => void }> = ({
       <ApprovalHistory history={approval.history} />
       <div className="flex flex-wrap gap-[10px]">
         <Button
+          secondary={!canApprove}
           onClick={() => {
             copy(previewLink(postId));
             toaster.show(

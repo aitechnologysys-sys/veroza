@@ -19,7 +19,7 @@ import {
   usePreviewComments,
 } from '@gitroom/frontend/components/preview/preview.comments.context';
 
-const REVIEWER_NAME_KEY = 'preview-reviewer-name';
+export const REVIEWER_NAME_KEY = 'preview-reviewer-name';
 
 // Invisible reCAPTCHA v2: one widget for the page. Google only shows a puzzle
 // when it considers the visitor risky; otherwise the token comes back at once.
@@ -31,7 +31,7 @@ let recaptchaWidget: {
   resolve?: (token: string | null) => void;
 } | null = null;
 
-const loadRecaptchaToken = async (siteKey: string) => {
+export const loadRecaptchaToken = async (siteKey: string) => {
   if (!(window as any).grecaptcha?.render) {
     await new Promise<void>((resolve, reject) => {
       (window as any).onPreviewRecaptchaLoad = () => resolve();

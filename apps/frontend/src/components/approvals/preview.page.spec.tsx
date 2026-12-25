@@ -95,8 +95,11 @@ describe('client preview page', () => {
     expect(await open(null, thread, 'true')).toContain('copy link');
   });
 
-  it('a link to a deleted post says so', async () => {
-    expect(await open(null, [])).toContain('Post not found');
+  it('a link that leads nowhere says what to do', async () => {
+    const html = await open(null, []);
+
+    expect(html).toContain('This link does not work');
+    expect(html).toContain('Ask the person who sent it to you');
   });
 
   it('says it is loading', () => {

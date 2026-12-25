@@ -5,6 +5,7 @@ import { Metadata } from 'next';
 import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.side';
 import SafeImage from '@gitroom/react/helpers/safe.image';
 import Link from 'next/link';
+import clsx from 'clsx';
 import { CommentsComponents } from '@gitroom/frontend/components/preview/comments.components';
 import { PreviewCommentsProvider } from '@gitroom/frontend/components/preview/preview.comments.context';
 import { PostContentClient } from '@gitroom/frontend/components/preview/post.content.client';
@@ -46,10 +47,36 @@ export default async function Auth(
   ).json();
   const post = await (await internalFetch(`/public/posts/${id}`)).json();
   const t = await getT();
+  const logo = (
+    <Link
+      href="/"
+      className="flex items-center gap-[10px] text-textColor"
+    >
+      <SafeImage
+        src={'/logos/01_Postaryx_Main_Logo_Dark.svg'}
+        width={170}
+        height={32}
+        alt="Postaryx"
+      />
+    </Link>
+  );
   if (!post.length) {
     return (
-      <div className="text-newTextColor fixed start-0 top-0 w-full h-full flex justify-center items-center text-[20px]">
-        {t('post_not_found', 'Post not found')}
+      <div className="mx-auto w-full max-w-[640px] p-[12px] flex flex-col gap-[12px] text-newTextColor">
+        <div className="flex bg-newBgColorInner rounded-[12px] min-h-[80px] px-[20px] py-[12px] items-center">
+          {logo}
+        </div>
+        <div className="flex flex-col gap-[8px] rounded-[12px] border border-newTextColor/15 bg-newBgColorInner p-[20px] lg:p-[32px]">
+          <h1 className="font-serif text-[28px] font-[500] leading-[34px]">
+            {t('approval_link_broken', 'This link does not work')}
+          </h1>
+          <p className="text-[15px] leading-[22px] text-newTextColor/70">
+            {t(
+              'approval_link_broken_hint',
+              'It may be old or incomplete. Ask the person who sent it to you for a new one.'
+            )}
+          </p>
+        </div>
       </div>
     );
   }
@@ -84,7 +111,7 @@ export default async function Auth(
             <h2 className="text-[14px] font-[600]">
               {post[0].integration.name}
             </h2>
-            <span className="text-[14px] text-textItemBlur">
+            <span className="text-[14px] text-newTextColor/70">
               @{post[0].integration.profile}
             </span>
             {index === 0 && (
@@ -128,18 +155,13 @@ export default async function Auth(
       organizationId={post[0].organizationId}
     >
       <div className="mx-auto w-full max-w-[1346px] p-[12px] flex flex-col gap-[12px] text-newTextColor">
-        <div className="flex bg-newBgColorInner rounded-[12px] min-h-[80px] px-[20px] py-[12px] items-center gap-[20px] flex-wrap">
-          <Link
-            href="/"
-            className="flex items-center gap-[10px] text-textColor"
-          >
-            <SafeImage
-              src={'/logos/01_Postaryx_Main_Logo_Dark.svg'}
-              width={170}
-              height={32}
-              alt="Postaryx"
-            />
-          </Link>
+        <div
+          className={clsx(
+            'flex bg-newBgColorInner rounded-[12px] lg:min-h-[80px] px-[20px] py-[12px] items-center gap-[20px] flex-wrap',
+            asksClient ? 'min-h-[56px]' : 'min-h-[80px]'
+          )}
+        >
+          {logo}
           <div className="flex-1" />
           <div className="flex items-center gap-[20px] text-[14px] text-textItemBlur">
             {!asksClient && (

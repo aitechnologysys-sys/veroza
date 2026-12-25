@@ -95,7 +95,7 @@ export const ApprovalHistory: FC<{ history: ApprovalEvent[] }> = ({
       {[...history].reverse().map((event) => (
         <li
           key={event.createdAt + event.type}
-          className="flex gap-[8px] border-t border-newTextColor/15 py-[10px] text-[14px] leading-[20px]"
+          className="flex gap-[8px] border-t border-newTextColor/15 py-[10px] text-[14px] leading-[20px] last:pb-0"
         >
           <time
             dateTime={event.createdAt}

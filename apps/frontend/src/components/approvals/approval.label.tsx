@@ -62,7 +62,7 @@ const warning = icon(
 );
 
 const LOOKS: Record<Label, { icon: ReactNode; color: string }> = {
-  waiting: { icon: clock, color: 'bg-warnSoft text-warnText' },
+  waiting: { icon: clock, color: 'bg-warnText text-newBgColorInner' },
   'no-answer': { icon: warning, color: 'bg-warnSoft text-warnText' },
   missed: { icon: warning, color: 'bg-accentSoft text-accentText' },
   changes: {
@@ -79,7 +79,7 @@ const LOOKS: Record<Label, { icon: ReactNode; color: string }> = {
 
 export const ApprovalLabel: FC<{
   post: PostWithApproval;
-  // For the narrow cards of the week and month: no icon, so the text fits
+  // For the narrow cards of the week and month: only "Waiting" has room for its icon
   compact?: boolean;
   onClick?: () => void;
 }> = ({ post, compact, onClick }) => {
@@ -131,7 +131,7 @@ export const ApprovalLabel: FC<{
           'ring-1 ring-inset ring-current'
       )}
     >
-      {!compact && LOOKS[label].icon}
+      {(!compact || label === 'waiting') && LOOKS[label].icon}
       <span className="truncate">{text}</span>
     </button>
   );

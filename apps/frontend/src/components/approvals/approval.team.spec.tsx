@@ -117,12 +117,13 @@ describe('ApprovalRecord', () => {
     ],
     ...extra,
   });
-  const open = (onChange = jest.fn()) => {
+  const open = (onChange = jest.fn(), onEdit = jest.fn()) => {
     render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
         <ApprovalRecord
           post={{ id: 'post1', state: 'DRAFT', publishDate: '2100-01-08T17:00:00.000Z', content: '<p>Fresh bread</p><p>From 8am</p>' }}
           onChange={onChange}
+          onEdit={onEdit}
         />
       </SWRConfig>
     );
@@ -224,13 +225,38 @@ describe('ApprovalRecord', () => {
     [{}, 'once your client approves'],
     [{ status: 'CHANGES' }, 'on hold'],
     [{ publishDate: '2020-01-08T17:00:00.000Z' }, 'without an answer'],
-    [{ status: 'MISSED' }, 'Pick a new time'],
+    [{ status: 'MISSED' }, 'said yes after'],
     [{ status: 'APPROVED' }, 'saved as a draft'],
   ])('says what to do next (%j)', async (extra, text) => {
     mockFetch.mockResolvedValue(answer({ approval: approval(extra) }));
     open();
 
     expect(await screen.findByText(new RegExp(text))).toBeTruthy();
+  });
+
+  it.each([
+    [{ status: 'CHANGES' }, 'Edit post'],
+    [{ status: 'APPROVED' }, 'Edit post'],
+    [{ status: 'MISSED' }, 'Pick a new time'],
+    [{ publishDate: '2020-01-08T17:00:00.000Z' }, 'Pick a new time'],
+  ])('when the team is next, the first button opens the editor (%j)', async (extra, name) => {
+    mockFetch.mockResolvedValue(answer({ approval: approval(extra) }));
+    const onEdit = jest.fn();
+    open(jest.fn(), onEdit);
+    await screen.findByText(name);
+
+    fireEvent.click(screen.getAllByRole('button').find((b) => b.textContent === name)!);
+
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('while the client is next, or it is on the schedule, there is nothing to edit', async () => {
+    mockFetch.mockResolvedValue(answer({ approval: approval({ status: 'APPROVED', state: 'QUEUE' }) }));
+    open();
+    await screen.findByText('Copy the client link');
+
+    expect(screen.queryByText('Edit post')).toBeNull();
+    expect(screen.queryByText('Pick a new time')).toBeNull();
   });
 
   it('copies the client link', async () => {

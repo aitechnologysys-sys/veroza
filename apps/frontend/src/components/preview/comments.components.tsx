@@ -532,7 +532,7 @@ export const CommentsComponents: FC<{
       </div>
       <CommentComposer quiet={asksClient} />
       {!isLoading && !threads.length && (
-        <div className="text-[13px] text-textItemBlur">
+        <div className="text-[13px] text-newTextColor/70">
           {t(
             'preview_no_comments_yet',
             'No comments yet. Select some text in the post to comment on it, or add a general comment.'

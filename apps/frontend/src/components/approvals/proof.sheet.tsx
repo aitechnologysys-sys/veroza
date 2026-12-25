@@ -59,7 +59,10 @@ const CropMarks = () => (
     ].map((corner) => (
       <span
         key={corner}
-        className={clsx('absolute h-[10px] w-[10px] border-current lg:h-[14px] lg:w-[14px]', corner)}
+        className={clsx(
+          'absolute h-[10px] w-[10px] border-current lg:h-[14px] lg:w-[14px]',
+          corner
+        )}
       />
     ))}
   </div>
@@ -140,7 +143,9 @@ const DecisionForm: FC<{
         return;
       }
       if (!name.trim()) {
-        setError(t('approval_name_missing', 'Add your name so they know who answered.'));
+        setError(
+          t('approval_name_missing', 'Add your name so they know who answered.')
+        );
         nameRef.current?.focus();
         return;
       }
@@ -193,7 +198,7 @@ const DecisionForm: FC<{
   return (
     <form
       noValidate
-      className="flex flex-col gap-[14px]"
+      className="flex flex-col gap-[12px]"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
         decide(asking ? 'changes' : 'approve');
@@ -212,15 +217,18 @@ const DecisionForm: FC<{
           />
         </label>
       )}
-      <label className="flex flex-col gap-[6px] text-[14px] font-[500]">
-        {t('preview_comment_your_name', 'Your name')}
+      {/* On one line on phones, to leave more of the post in view */}
+      <label className="flex items-center gap-[12px] text-[14px] font-[500] lg:flex-col lg:items-stretch lg:gap-[6px]">
+        <span className="shrink-0">
+          {t('preview_comment_your_name', 'Your name')}
+        </span>
         <input
           ref={nameRef}
           value={name}
           maxLength={80}
           autoComplete="name"
           onChange={(e) => setName(e.target.value)}
-          className={clsx(FIELD, 'h-[44px]')}
+          className={clsx(FIELD, 'h-[44px] min-w-0')}
         />
       </label>
       {!!error && (
@@ -281,7 +289,9 @@ const Message: FC<{ title: string; children: ReactNode }> = ({
 }) => (
   <div aria-live="polite" className="flex flex-col gap-[6px]">
     <h2 className="text-[18px] font-[600] leading-[24px]">{title}</h2>
-    <p className="text-[15px] leading-[22px] text-newTextColor/70">{children}</p>
+    <p className="text-[15px] leading-[22px] text-newTextColor/70">
+      {children}
+    </p>
   </div>
 );
 
@@ -327,7 +337,10 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
     return (
       <>
         <Message title={t('approval_busy', 'This post is being changed')}>
-          {t('approval_busy_hint', 'Look again in a moment to see the new version.')}
+          {t(
+            'approval_busy_hint',
+            'Look again in a moment to see the new version.'
+          )}
         </Message>
         <Button loading={refreshing} onClick={refresh}>
           {t('approval_show_new', 'Show the latest')}
@@ -339,9 +352,7 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
   if (outdated) {
     return (
       <>
-        <Message
-          title={t('approval_outdated', 'Your answer was not saved')}
-        >
+        <Message title={t('approval_outdated', 'Your answer was not saved')}>
           {t(
             'approval_outdated_hint',
             'The post was changed, or someone else answered, while you had it open. See where it stands now.'
@@ -363,7 +374,10 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
   if (state === 'PUBLISHED') {
     return (
       <Message title={t('approval_live', 'This post is live')}>
-        {t('approval_live_hint', 'It already went out, so there is nothing left to do here.')}
+        {t(
+          'approval_live_hint',
+          'It already went out, so there is nothing left to do here.'
+        )}
       </Message>
     );
   }
@@ -416,17 +430,24 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
             : t('approval_thanks', 'Approved. Thank you!')
         }
       >
-        {late
-          ? t(
-              'approval_late_hint',
-              'It will not go out by itself. The person who sent it to you will pick a new time.'
-            )
-          : state === 'QUEUE' && !passed
-          ? t(
-              'approval_thanks_hint',
-              'It goes out at the time shown here. You can close this page.'
-            )
-          : t('approval_thanks_close', 'You can close this page.')}
+        {late ? (
+          t(
+            'approval_late_hint',
+            'It will not go out by itself. The person who sent it to you will pick a new time.'
+          )
+        ) : state === 'QUEUE' && !passed ? (
+          <>
+            {t('approval_goes_out', 'Goes out')}{' '}
+            <RenderPreviewDateClient
+              date={approval.publishDate}
+              format="ddd D MMM, h:mm A"
+            />
+            {'. '}
+            {t('approval_thanks_close', 'You can close this page.')}
+          </>
+        ) : (
+          t('approval_thanks_close', 'You can close this page.')
+        )}
       </Message>
       {canStillChange && (
         <button
@@ -475,83 +496,81 @@ export const ProofSheet: FC<{
 
   return (
     <div className="flex flex-col gap-[12px] lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_auto_1fr]">
-      <section className="relative flex flex-col gap-[16px] border border-newTextColor/15 bg-newBgColorInner p-[20px] lg:row-span-3 lg:self-start lg:p-[44px] lg:pb-[48px]">
+      <section className="relative border border-newTextColor/15 bg-newBgColorInner p-[20px] lg:row-span-3 lg:self-start lg:p-[44px] lg:pb-[48px]">
         <CropMarks />
-        <header className="flex flex-col gap-[4px]">
-          {answering && (
-            <p className="text-[14px] font-[500] leading-[20px] text-newTextColor/70">
-              {t('approval_version', 'Version {{version}}', { version })}
-            </p>
+        <div className="mx-auto flex w-full max-w-[640px] flex-col gap-[16px]">
+          <header className="flex flex-col gap-[4px]">
+            {answering && (
+              <p className="text-[14px] font-[500] leading-[20px] text-newTextColor/70">
+                {t('approval_version', 'Version {{version}}', { version })}
+              </p>
+            )}
+            <h1 className="font-serif text-[28px] font-[500] leading-[34px] lg:text-[36px] lg:leading-[42px]">
+              {answering
+                ? t('approval_question', 'Can this go out?')
+                : t('approval_version', 'Version {{version}}', { version })}
+            </h1>
+            {answering && (
+              <p className="text-[15px] leading-[22px] text-newTextColor/70">
+                <RenderPreviewDateClient
+                  date={approval.publishDate}
+                  format="ddd D MMM, h:mm A"
+                />
+                {` · ${network}`}
+              </p>
+            )}
+          </header>
+          {answering && !!lastNote && (
+            <div className="border-s-2 border-newTextColor/30 ps-[12px] text-[15px] leading-[22px]">
+              <div className="text-newTextColor/70">
+                {t('approval_last_note', 'You asked for')}
+              </div>
+              <p className="whitespace-pre-wrap break-words">“{lastNote}”</p>
+            </div>
           )}
-          <h1 className="font-serif text-[28px] font-[500] leading-[34px] lg:text-[36px] lg:leading-[42px]">
-            {answering
-              ? t('approval_question', 'Can this go out?')
-              : t('approval_version', 'Version {{version}}', { version })}
-          </h1>
-          {answering && (
-            <p className="text-[15px] leading-[22px] text-newTextColor/70">
+          {!!extras.length && (
+            <dl>
+              {extras.map((extra) => (
+                <Row
+                  key={extra}
+                  label={t('approval_title_or_link', 'Title or link')}
+                >
+                  {extra}
+                </Row>
+              ))}
+            </dl>
+          )}
+          <div className="flex flex-col gap-[8px]">{children}</div>
+          {stamp && (
+            <Stamp onHold={onHold} name={stamp.name} date={stamp.createdAt} />
+          )}
+          <dl>
+            <Row label={timeLabel(approval)}>
               <RenderPreviewDateClient
                 date={approval.publishDate}
-                format="ddd D MMM, h:mm A"
+                format="ddd D MMM YYYY, h:mm A"
               />
-              {` · ${network}`}
-            </p>
-          )}
-        </header>
-        {answering && !!lastNote && (
-          <div className="border-s-2 border-newTextColor/30 ps-[12px] text-[15px] leading-[22px]">
-            <div className="text-newTextColor/70">
-              {t('approval_last_note', 'You asked for')}
-            </div>
-            <p className="whitespace-pre-wrap break-words">“{lastNote}”</p>
-          </div>
-        )}
-        {!!extras.length && (
-          <dl>
-            {extras.map((extra) => (
-              <Row
-                key={extra}
-                label={t('approval_title_or_link', 'Title or link')}
-              >
-                {extra}
-              </Row>
-            ))}
-          </dl>
-        )}
-        <div className="flex flex-col gap-[8px] lg:max-w-[640px]">
-          {children}
-        </div>
-        {stamp && (
-          <div className="flex lg:max-w-[640px]">
-            <Stamp onHold={onHold} name={stamp.name} date={stamp.createdAt} />
-          </div>
-        )}
-        <dl className="lg:max-w-[640px]">
-          <Row label={timeLabel(approval)}>
-            <RenderPreviewDateClient
-              date={approval.publishDate}
-              format="ddd D MMM YYYY, h:mm A"
-            />
-            <div className="text-[13px] font-[400] text-newTextColor/70">
-              {t('approval_your_time', 'In your local time')}
-            </div>
-          </Row>
-          <Row label={t('approval_channel', 'Channel')}>
-            <span className="inline-flex max-w-full items-center gap-[8px]">
-              {!!channel.providerIdentifier && (
-                <img
-                  alt=""
-                  className="h-[16px] w-[16px] shrink-0 rounded-[4px]"
-                  src={`/icons/platforms/${channel.providerIdentifier}.png`}
-                />
-              )}
-              <span className="min-w-0 break-words">
-                {network}
-                {!!channel.profile && ` (@${channel.profile})`}
+              <div className="text-[13px] font-[400] text-newTextColor/70">
+                {t('approval_your_time', 'In your local time')}
+              </div>
+            </Row>
+            <Row label={t('approval_channel', 'Channel')}>
+              <span className="inline-flex max-w-full items-center gap-[8px]">
+                {!!channel.providerIdentifier && (
+                  <img
+                    alt=""
+                    className="h-[16px] w-[16px] shrink-0 rounded-[4px]"
+                    src={`/icons/platforms/${channel.providerIdentifier}.png`}
+                  />
+                )}
+                <span className="min-w-0 break-words">
+                  {network}
+                  {!!channel.profile && ` (@${channel.profile})`}
+                </span>
               </span>
-            </span>
-          </Row>
-        </dl>
+            </Row>
+          </dl>
+        </div>
       </section>
 
       {/* On phones the buttons stay in reach while the client reads the post,
@@ -561,7 +580,7 @@ export const ProofSheet: FC<{
           'flex flex-col gap-[14px] lg:!static',
           PANEL,
           answering &&
-            'relative z-[30] [@media(min-height:520px)]:sticky [@media(min-height:520px)]:bottom-[8px]'
+            'relative z-[30] [@media(max-width:1024px)]:p-[14px] [@media(min-height:520px)]:sticky [@media(min-height:520px)]:bottom-[8px]'
         )}
       >
         <DecisionPanel previewId={previewId} approval={approval} />

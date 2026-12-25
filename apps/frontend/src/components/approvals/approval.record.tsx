@@ -39,7 +39,8 @@ const useApproval = (postId: string) => {
 export const ApprovalRecord: FC<{
   post: PostWithApproval & { content: string; integration?: { name: string } };
   onChange: () => void;
-}> = ({ post, onChange }) => {
+  onEdit: () => void;
+}> = ({ post, onChange, onEdit }) => {
   const postId = post.id;
   const t = useT();
   const fetch = useFetch();
@@ -111,33 +112,38 @@ export const ApprovalRecord: FC<{
   const passed = !dayjs.utc(approval.publishDate).isAfter(dayjs());
   const canApprove =
     approval.status === 'WAITING' || approval.status === 'CHANGES';
-  const explanation =
-    approval.status === 'MISSED'
-      ? t(
-          'approval_record_missed',
-          'Your client said yes after its time had passed. Pick a new time on the calendar and it goes out.'
-        )
-      : approval.status === 'CHANGES'
-      ? t(
-          'approval_record_changes',
-          'The post is on hold. Edit it and send your client the link again.'
-        )
-      : canApprove && passed
-      ? t(
-          'approval_record_no_answer',
-          'Its time passed without an answer, so it did not go out. Pick a new time on the calendar.'
-        )
-      : canApprove
-      ? t(
-          'approval_record_waiting',
-          'It goes out at this time once your client approves it.'
-        )
-      : approval.status === 'APPROVED' && approval.state === 'DRAFT'
-      ? t(
-          'approval_record_draft',
-          'Your client approved it, but it is saved as a draft. Schedule it and it goes out.'
-        )
-      : '';
+  const missed = approval.status === 'MISSED';
+  const editFirst = approval.status === 'CHANGES';
+  const timeFirst = missed || (approval.status === 'WAITING' && passed);
+  const scheduleFirst =
+    approval.status === 'APPROVED' && approval.state === 'DRAFT';
+  const teamIsNext = editFirst || timeFirst || scheduleFirst;
+  const explanation = missed
+    ? t(
+        'approval_record_missed',
+        'Your client said yes after its time had passed. Pick a new time on the calendar and it goes out.'
+      )
+    : editFirst
+    ? t(
+        'approval_record_changes',
+        'The post is on hold. Edit it and send your client the link again.'
+      )
+    : timeFirst
+    ? t(
+        'approval_record_no_answer',
+        'Its time passed without an answer, so it did not go out. Pick a new time on the calendar.'
+      )
+    : canApprove
+    ? t(
+        'approval_record_waiting',
+        'It goes out at this time once your client approves it.'
+      )
+    : scheduleFirst
+    ? t(
+        'approval_record_draft',
+        'Your client approved it, but it is saved as a draft. Schedule it and it goes out.'
+      )
+    : '';
 
   return (
     <div className="flex w-full flex-col gap-[20px]">
@@ -171,8 +177,15 @@ export const ApprovalRecord: FC<{
       )}
       <ApprovalHistory history={approval.history} />
       <div className="flex flex-wrap gap-[12px]">
+        {teamIsNext && (
+          <Button onClick={onEdit}>
+            {timeFirst
+              ? t('approval_new_time', 'Pick a new time')
+              : t('approval_edit_post', 'Edit post')}
+          </Button>
+        )}
         <Button
-          secondary={!canApprove}
+          secondary={teamIsNext || !canApprove}
           onClick={() => {
             copy(previewLink(postId));
             toaster.show(

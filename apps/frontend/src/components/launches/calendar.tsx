@@ -261,14 +261,24 @@ const usePostActions = (onMutate?: () => void) => {
   const openApproval = useCallback(
     (post: any) => () => {
       modal.openModal({
+        id: 'approval-record',
         title: t('approval_record_title', 'Client approval'),
         closeOnClickOutside: true,
         closeOnEscape: true,
         maxSize: 600,
-        children: <ApprovalRecord post={post} onChange={mutate} />,
+        children: (
+          <ApprovalRecord
+            post={post}
+            onChange={mutate}
+            onEdit={() => {
+              modal.closeById('approval-record');
+              editPost(post)();
+            }}
+          />
+        ),
       });
     },
-    [modal, mutate, t]
+    [modal, mutate, editPost, t]
   );
 
   const copyDebugJson = useCallback(

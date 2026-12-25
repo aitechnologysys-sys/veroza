@@ -1337,6 +1337,9 @@ export class PostsService {
               picture: post.integration.picture,
               providerIdentifier: post.integration.providerIdentifier,
               profile: post.integration.profile,
+              network: this._integrationManager.getSocialIntegration(
+                post.integration.providerIdentifier
+              )?.name,
             },
           }
         : {}),

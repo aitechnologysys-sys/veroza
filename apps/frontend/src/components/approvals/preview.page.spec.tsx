@@ -87,6 +87,7 @@ describe('client preview page', () => {
     expect(mockSheet).not.toHaveBeenCalled();
     expect(html).toContain('From 8am');
     expect(html).toContain('comments');
+    expect(html).toContain('Publication Date:');
   });
 
   it('offers to copy the link only to the person who shares it', async () => {

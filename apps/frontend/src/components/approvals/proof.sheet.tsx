@@ -21,6 +21,7 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import {
   Approval,
   ApprovalHistory,
+  useTimeLabel,
 } from '@gitroom/frontend/components/approvals/approval.history';
 import {
   loadRecaptchaToken,
@@ -64,13 +65,24 @@ const CropMarks = () => (
   </div>
 );
 
-const Stamp: FC<{ name?: string | null; date: string }> = ({ name, date }) => {
+const Stamp: FC<{ onHold?: boolean; name?: string | null; date: string }> = ({
+  onHold,
+  name,
+  date,
+}) => {
   const t = useT();
   return (
     // Over the edge of the post, but only over its padding
-    <div className="relative z-[5] -mt-[32px] me-[8px] ms-auto w-fit max-w-full -rotate-[5deg] rounded-[10px] border-[3px] border-okText bg-newBgColorInner px-[18px] py-[10px] text-okText motion-safe:animate-fadeIn">
+    <div
+      className={clsx(
+        'relative z-[5] -mt-[24px] me-[8px] ms-auto w-fit max-w-full -rotate-[5deg] rounded-[10px] border-[3px] border-current bg-newBgColorInner px-[18px] py-[10px] motion-safe:animate-fadeIn',
+        onHold ? 'text-warnText' : 'text-okText'
+      )}
+    >
       <div className="font-serif text-[30px] font-[600] leading-[34px]">
-        {t('approval_stamp', 'Approved')}
+        {onHold
+          ? t('approval_stamp_changes', 'Changes asked')
+          : t('approval_stamp', 'Approved')}
       </div>
       <div className="break-words text-[14px] font-[500] leading-[20px]">
         {!!name && <div>{name}</div>}
@@ -194,7 +206,7 @@ const DecisionForm: FC<{
             ref={noteRef}
             value={note}
             maxLength={2000}
-            rows={4}
+            rows={3}
             onChange={(e) => setNote(e.target.value)}
             className={clsx(FIELD, 'resize-none py-[10px] leading-[22px]')}
           />
@@ -216,7 +228,7 @@ const DecisionForm: FC<{
           {error}
         </p>
       )}
-      <div className="flex gap-[10px]">
+      <div className="flex gap-[12px]">
         {asking ? (
           <>
             <Button
@@ -420,7 +432,7 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
         <button
           type="button"
           onClick={() => setChangingMind(true)}
-          className="min-h-[44px] self-start rounded-[8px] text-[14px] font-[600] text-newTextColor/70 underline underline-offset-4 hover:text-newTextColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-btnPrimary"
+          className="-mb-[12px] min-h-[44px] self-start rounded-[8px] text-[14px] font-[600] text-newTextColor/70 underline underline-offset-4 hover:text-newTextColor focus-visible:outline focus-visible:outline-2 focus-visible:outline-btnPrimary"
         >
           {t('approval_changes_instead', 'Ask for changes instead')}
         </button>
@@ -432,7 +444,12 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
 export const ProofSheet: FC<{
   previewId: string;
   approval: Approval;
-  channel: { name: string; profile?: string | null };
+  channel: {
+    name: string;
+    profile?: string | null;
+    network?: string;
+    providerIdentifier?: string;
+  };
   // Titles and links the network shows outside the text of the post
   extras: string[];
   comments: ReactNode;
@@ -440,10 +457,17 @@ export const ProofSheet: FC<{
 }> = ({ previewId, approval, channel, extras, comments, children }) => {
   const t = useT();
   const { version, status, history } = approval;
-  const approved = status === 'APPROVED' || status === 'MISSED';
+  const timeLabel = useTimeLabel();
+  const network = channel.network || channel.name;
+  const onHold = status === 'CHANGES';
+  const stamped = onHold
+    ? 'CHANGES'
+    : status === 'APPROVED' || status === 'MISSED'
+    ? 'APPROVED'
+    : null;
   const stamp = [...history]
     .reverse()
-    .find((event) => event.type === 'APPROVED' && event.version === version);
+    .find((event) => event.type === stamped && event.version === version);
   const answering = status === 'WAITING' && approval.state !== 'PUBLISHED';
   const lastNote = [...history]
     .reverse()
@@ -451,23 +475,26 @@ export const ProofSheet: FC<{
 
   return (
     <div className="flex flex-col gap-[12px] lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_auto_1fr]">
-      <section className="relative flex flex-col gap-[16px] border border-newTextColor/15 bg-newBgColorInner p-[20px] lg:row-span-3 lg:p-[44px]">
+      <section className="relative flex flex-col gap-[16px] border border-newTextColor/15 bg-newBgColorInner p-[20px] lg:row-span-3 lg:self-start lg:p-[44px] lg:pb-[48px]">
         <CropMarks />
         <header className="flex flex-col gap-[4px]">
+          {answering && (
+            <p className="text-[14px] font-[500] leading-[20px] text-newTextColor/70">
+              {t('approval_version', 'Version {{version}}', { version })}
+            </p>
+          )}
           <h1 className="font-serif text-[28px] font-[500] leading-[34px] lg:text-[36px] lg:leading-[42px]">
-            {t('approval_version', 'Version {{version}}', { version })}
+            {answering
+              ? t('approval_question', 'Can this go out?')
+              : t('approval_version', 'Version {{version}}', { version })}
           </h1>
           {answering && (
             <p className="text-[15px] leading-[22px] text-newTextColor/70">
-              {version > 1
-                ? t(
-                    'approval_newer_version',
-                    'This replaces the version you may have seen before. It waits for your yes.'
-                  )
-                : t(
-                    'approval_first_version',
-                    'Happy for this to go out? It waits for your yes.'
-                  )}
+              <RenderPreviewDateClient
+                date={approval.publishDate}
+                format="ddd D MMM, h:mm A"
+              />
+              {` · ${network}`}
             </p>
           )}
         </header>
@@ -491,12 +518,16 @@ export const ProofSheet: FC<{
             ))}
           </dl>
         )}
-        <div className="flex flex-col gap-[8px]">{children}</div>
-        {approved && stamp && (
-          <Stamp name={stamp.name} date={stamp.createdAt} />
+        <div className="flex flex-col gap-[8px] lg:max-w-[640px]">
+          {children}
+        </div>
+        {stamp && (
+          <div className="flex lg:max-w-[640px]">
+            <Stamp onHold={onHold} name={stamp.name} date={stamp.createdAt} />
+          </div>
         )}
-        <dl>
-          <Row label={t('approval_goes_out', 'Goes out')}>
+        <dl className="lg:max-w-[640px]">
+          <Row label={timeLabel(approval)}>
             <RenderPreviewDateClient
               date={approval.publishDate}
               format="ddd D MMM YYYY, h:mm A"
@@ -506,25 +537,38 @@ export const ProofSheet: FC<{
             </div>
           </Row>
           <Row label={t('approval_channel', 'Channel')}>
-            {channel.name}
-            {!!channel.profile && ` (@${channel.profile})`}
+            <span className="inline-flex max-w-full items-center gap-[8px]">
+              {!!channel.providerIdentifier && (
+                <img
+                  alt=""
+                  className="h-[16px] w-[16px] shrink-0 rounded-[4px]"
+                  src={`/icons/platforms/${channel.providerIdentifier}.png`}
+                />
+              )}
+              <span className="min-w-0 break-words">
+                {network}
+                {!!channel.profile && ` (@${channel.profile})`}
+              </span>
+            </span>
           </Row>
         </dl>
       </section>
 
-      {/* On phones the buttons stay in reach while the client reads the post */}
+      {/* On phones the buttons stay in reach while the client reads the post,
+          unless the screen is too short to show the whole panel */}
       <section
         className={clsx(
-          'flex flex-col gap-[14px] lg:static',
+          'flex flex-col gap-[14px] lg:!static',
           PANEL,
-          answering && 'sticky bottom-0 z-[10]'
+          answering &&
+            'relative z-[30] [@media(min-height:520px)]:sticky [@media(min-height:520px)]:bottom-[8px]'
         )}
       >
         <DecisionPanel previewId={previewId} approval={approval} />
       </section>
 
       <section className={PANEL}>
-        <h2 className="pb-[8px] text-[16px] font-[600]">
+        <h2 className="pb-[8px] text-[18px] font-[600]">
           {t('approval_history', 'What happened')}
         </h2>
         <ApprovalHistory history={history} />

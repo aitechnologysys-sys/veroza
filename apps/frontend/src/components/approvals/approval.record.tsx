@@ -12,6 +12,7 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import {
   Approval,
   ApprovalHistory,
+  useTimeLabel,
 } from '@gitroom/frontend/components/approvals/approval.history';
 import {
   ApprovalLabel,
@@ -36,7 +37,7 @@ const useApproval = (postId: string) => {
 };
 
 export const ApprovalRecord: FC<{
-  post: PostWithApproval & { content: string };
+  post: PostWithApproval & { content: string; integration?: { name: string } };
   onChange: () => void;
 }> = ({ post, onChange }) => {
   const postId = post.id;
@@ -45,6 +46,7 @@ export const ApprovalRecord: FC<{
   const toaster = useToaster();
   const { data: approval, error, mutate } = useApproval(postId);
   const [saving, setSaving] = useState(false);
+  const timeLabel = useTimeLabel();
 
   const markApproved = useCallback(async () => {
     setSaving(true);
@@ -154,10 +156,12 @@ export const ApprovalRecord: FC<{
           ) || t('no_content', 'no content')}
         </p>
         <p className="text-[14px] leading-[20px] text-newTextColor/70">
+          {timeLabel(approval)}{' '}
           <RenderPreviewDateClient
             date={approval.publishDate}
             format="ddd D MMM YYYY, h:mm A"
           />
+          {!!post.integration?.name && ` · ${post.integration.name}`}
         </p>
       </div>
       {!!explanation && (
@@ -166,7 +170,7 @@ export const ApprovalRecord: FC<{
         </p>
       )}
       <ApprovalHistory history={approval.history} />
-      <div className="flex flex-wrap gap-[10px]">
+      <div className="flex flex-wrap gap-[12px]">
         <Button
           secondary={!canApprove}
           onClick={() => {

@@ -127,7 +127,7 @@ export default async function Auth(
       postIds={post.map((p: any) => p.id)}
       organizationId={post[0].organizationId}
     >
-      <div className="mx-auto w-full max-w-[1346px] p-[12px] flex flex-col gap-[8px] text-newTextColor">
+      <div className="mx-auto w-full max-w-[1346px] p-[12px] flex flex-col gap-[12px] text-newTextColor">
         <div className="flex bg-newBgColorInner rounded-[12px] min-h-[80px] px-[20px] py-[12px] items-center gap-[20px] flex-wrap">
           <Link
             href="/"
@@ -142,12 +142,14 @@ export default async function Auth(
           </Link>
           <div className="flex-1" />
           <div className="flex items-center gap-[20px] text-[14px] text-textItemBlur">
-            <div>
-              {t('publication_date', 'Publication Date:')}{' '}
-              <span className="text-newTextColor">
-                <RenderPreviewDateClient date={post[0].publishDate} />
-              </span>
-            </div>
+            {!asksClient && (
+              <div>
+                {t('publication_date', 'Publication Date:')}{' '}
+                <span className="text-newTextColor">
+                  <RenderPreviewDateClient date={post[0].publishDate} />
+                </span>
+              </div>
+            )}
             {!!searchParams?.share && (
               <>
                 <div className="w-[1px] h-[20px] bg-blockSeparator" />
@@ -163,7 +165,7 @@ export default async function Auth(
             approval={approval}
             channel={post[0].integration}
             extras={post[0].shownSettings}
-            comments={<CommentsComponents previewId={post[0].id} />}
+            comments={<CommentsComponents previewId={post[0].id} asksClient={true} />}
           >
             {posts}
           </ProofSheet>

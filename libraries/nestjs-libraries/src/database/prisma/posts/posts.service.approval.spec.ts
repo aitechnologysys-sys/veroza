@@ -394,6 +394,7 @@ describe('PostsService with client approval', () => {
     expect(Object.keys(preview[0].integration!).sort()).toEqual([
       'id',
       'name',
+      'network',
       'picture',
       'profile',
       'providerIdentifier',

@@ -1,9 +1,13 @@
 'use client';
 
 import { FC } from 'react';
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import { PostApprovalEventType, PostApprovalStatus, State } from '@prisma/client';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { RenderPreviewDateClient } from '@gitroom/frontend/components/preview/render.preview.date.client';
+
+dayjs.extend(utc);
 
 export interface ApprovalEvent {
   type: PostApprovalEventType;
@@ -21,6 +25,26 @@ export interface Approval {
   publishDate: string;
   history: ApprovalEvent[];
 }
+
+// A post on hold must not say that it goes out
+export const useTimeLabel = () => {
+  const t = useT();
+  return ({
+    status,
+    state,
+    publishDate,
+  }: Pick<Approval, 'status' | 'state' | 'publishDate'>) => {
+    if (state === 'PUBLISHED') {
+      return t('approval_went_out', 'Went out');
+    }
+    if (state !== 'QUEUE' && !dayjs.utc(publishDate).isAfter(dayjs())) {
+      return t('approval_was_due', 'Was due');
+    }
+    return state === 'QUEUE' || status === 'WAITING'
+      ? t('approval_goes_out', 'Goes out')
+      : t('approval_planned_for', 'Planned for');
+  };
+};
 
 const useEventText = () => {
   const t = useT();

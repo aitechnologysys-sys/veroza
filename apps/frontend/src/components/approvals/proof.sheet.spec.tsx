@@ -41,7 +41,7 @@ const sheet = (approval: Record<string, any> = {}) => (
   <ProofSheet
     previewId="post1"
     approval={{ status: 'WAITING', version: 1, state: 'DRAFT', publishDate: FUTURE, history: [asked], ...approval } as any}
-    channel={{ name: 'Crumb & Co', profile: 'crumbandco' }}
+    channel={{ name: 'Crumb & Co', profile: 'crumbandco', network: 'Bluesky', providerIdentifier: 'bluesky' }}
     extras={['Sourdough Saturday']}
     comments={<div>comments</div>}
   >
@@ -66,10 +66,9 @@ describe('ProofSheet', () => {
   it('shows the post with its title, channel and time', () => {
     render(sheet({ version: 2 }));
 
-    for (const text of ['Version 2', 'the post', 'Sourdough Saturday', 'Crumb & Co (@crumbandco)', FUTURE, 'comments']) {
+    for (const text of ['Version 2', 'the post', 'Sourdough Saturday', 'Can this go out?', 'Bluesky (@crumbandco)', 'Goes out', FUTURE, 'comments']) {
       expect(screen.getByText(text)).toBeTruthy();
     }
-    expect(screen.getByText(/replaces the version/)).toBeTruthy();
   });
 
   it('approves the version on screen and remembers the name', async () => {
@@ -201,6 +200,7 @@ describe('ProofSheet', () => {
     render(sheet({ status: 'MISSED', publishDate: PAST, history: [asked, approved] }));
 
     expect(screen.getByText('Approved, but its time has passed')).toBeTruthy();
+    expect(screen.getByText('Was due')).toBeTruthy();
   });
 
   it('after asking for changes they can still approve', async () => {
@@ -215,10 +215,20 @@ describe('ProofSheet', () => {
     await waitFor(() => expect(sent()[0][1]).toMatchObject({ decision: 'approve' }));
   });
 
+  it('on hold: stamped, and it no longer says that it goes out', () => {
+    const changes = { ...asked, type: 'CHANGES', name: 'Maria', note: 'We open at 8' };
+    render(sheet({ status: 'CHANGES', history: [asked, changes] }));
+
+    expect(screen.getByText('Changes asked')).toBeTruthy();
+    expect(screen.getByText('Planned for')).toBeTruthy();
+    expect(screen.queryByText('Goes out')).toBeNull();
+  });
+
   it('published: no buttons', () => {
     render(sheet({ status: 'APPROVED', state: 'PUBLISHED', history: [asked, approved] }));
 
     expect(screen.getByText('This post is live')).toBeTruthy();
+    expect(screen.getByText('Went out')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
 

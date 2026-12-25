@@ -27,7 +27,19 @@ export const PICK_A_NEW_TIME =
 
 // The settings a reader of the published post sees next to its text. The client
 // page shows them too, so nobody approves a title they never saw.
-const SHOWN_SETTINGS = ['title', 'subtitle', 'article_title', 'url'];
+const SHOWN_SETTINGS = [
+  'title',
+  'subtitle',
+  'article_title',
+  'subject',
+  'url',
+  'link',
+  'callToActionUrl',
+  'eventTitle',
+  'offerCouponCode',
+  'offerRedeemUrl',
+  'offerTerms',
+];
 
 export const shownSettings = (
   settings: Record<string, any> | undefined
@@ -95,6 +107,14 @@ export const planSave = ({
 
   // Taking a live post back to draft would let it go out a second time
   if (type === 'update' && current && isOutOrDue(current, now)) {
+    // Overdue but not out yet: it may still be picked up with the new text
+    if (
+      active &&
+      current.state === 'QUEUE' &&
+      active.fingerprint !== fingerprint
+    ) {
+      throw new BadRequestException(PICK_A_NEW_TIME);
+    }
     return { saveAs: type };
   }
 
@@ -123,7 +143,12 @@ export const planSave = ({
   const approved = active.status === 'APPROVED' || active.status === 'MISSED';
   if (type === 'schedule') {
     if (!approved) {
-      return { saveAs: 'draft', status: 'WAITING' };
+      // Writing the state of a post that is a draft already could undo an
+      // approval that arrives during this save
+      return {
+        saveAs: current?.state === 'DRAFT' ? 'update' : 'draft',
+        status: 'WAITING',
+      };
     }
     if (date <= now) {
       throw new BadRequestException(PICK_A_NEW_TIME);

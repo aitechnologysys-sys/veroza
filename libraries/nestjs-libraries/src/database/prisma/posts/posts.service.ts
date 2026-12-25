@@ -1245,7 +1245,15 @@ export class PostsService {
       if (!posts?.length) {
         return [] as any[];
       }
-      await this._postApprovalService.finishSave(orgId, posts[0].id, save);
+      const mayGoOut = await this._postApprovalService.finishSave(
+        orgId,
+        posts[0].id,
+        save
+      );
+      if (!mayGoOut) {
+        await this._postRepository.changeState(posts[0].id, 'DRAFT');
+        posts[0].state = 'DRAFT';
+      }
 
       const existingIds = (post.value || []).map((p) => p.id).filter(Boolean);
       await this.detachStaleAnchors(
@@ -1609,15 +1617,19 @@ export class PostsService {
     republish = false
   ) {
     const getPostById = await this._postRepository.getPostById(id, orgId);
+    if (!getPostById) {
+      throw new BadRequestException('Post not found');
+    }
 
     if (action === 'schedule' && !republish) {
       this.guardAgainstRepublish(getPostById, 'changeDate');
     }
 
-    const backOnSchedule =
-      action === 'schedule' &&
-      (await this._postApprovalService.beforeMove(id, dayjs(date).toDate()));
-    const isDraft = getPostById.state === 'DRAFT' && !backOnSchedule;
+    const approvalState =
+      action === 'schedule'
+        ? await this._postApprovalService.beforeMove(id, dayjs(date).toDate())
+        : null;
+    const isDraft = (approvalState || getPostById.state) === 'DRAFT';
 
     // schedule: Set status to QUEUE and change date (reschedule the post)
     // update: Just change the date without changing the status

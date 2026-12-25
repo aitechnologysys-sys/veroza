@@ -37,7 +37,12 @@ interface PostToSave {
 }
 
 export interface PreparedSave extends SavePlan {
-  approval?: { id: string; postId: string; version: number } | null;
+  approval?: {
+    id: string;
+    postId: string;
+    version: number;
+    status: PostApprovalStatus;
+  } | null;
   fingerprint: string;
   content: string;
   moved: boolean;
@@ -101,6 +106,8 @@ export class PostApprovalService {
     };
   }
 
+  // Returns false when the client took back their approval during the save, so
+  // the post must not stay on the schedule.
   async finishSave(orgId: string, postId: string, save: PreparedSave) {
     const { approval, ask, status, fingerprint, content } = save;
     if (ask) {
@@ -114,18 +121,18 @@ export class PostApprovalService {
             content
           )
         : this._repository.ask(orgId, postId, ask, fingerprint, content));
-      return;
+      return true;
     }
     if (!approval) {
-      return;
+      return true;
     }
 
     if (approval.postId !== postId) {
       await this._repository.moveToPost(approval.id, postId);
     }
-    if (status) {
-      await this._repository.setStatus(approval.id, status);
-    }
+    const written =
+      !status ||
+      (await this._repository.setStatus(approval.id, status, approval.status));
     if (save.turnOff) {
       await this._repository.setStatus(approval.id, 'OFF');
       await this._repository.addEvent(approval.id, 'OFF', approval.version);
@@ -133,6 +140,7 @@ export class PostApprovalService {
     if (save.moved) {
       await this._repository.addEvent(approval.id, 'MOVED', approval.version);
     }
+    return written || status !== 'APPROVED';
   }
 
   // For the ways to schedule a post that don't go through a save. Returns true
@@ -157,20 +165,22 @@ export class PostApprovalService {
     return false;
   }
 
-  // A held post can be moved around the calendar as the draft it is; everything
-  // else about moving follows beforeSchedule.
-  async beforeMove(postId: string, date: Date) {
+  // Returns the state the move has to leave the post in, or null to keep the
+  // usual one. A held post always moves as a draft, also after a failed publish.
+  async beforeMove(
+    postId: string,
+    date: Date
+  ): Promise<'DRAFT' | 'QUEUE' | null> {
     const approval = await this._repository.getByPost(postId);
-    if (
-      !approval ||
-      approval.status === 'OFF' ||
-      HELD.includes(approval.status)
-    ) {
-      return false;
+    if (!approval || approval.status === 'OFF') {
+      return null;
+    }
+    if (HELD.includes(approval.status)) {
+      return 'DRAFT';
     }
     const backOnSchedule = await this.beforeSchedule(postId, date);
     await this._repository.addEvent(approval.id, 'MOVED', approval.version);
-    return backOnSchedule;
+    return backOnSchedule ? 'QUEUE' : null;
   }
 
   async decide(

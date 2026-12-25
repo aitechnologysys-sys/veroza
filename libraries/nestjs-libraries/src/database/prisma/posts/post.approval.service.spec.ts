@@ -34,7 +34,7 @@ const setup = (
     startSaving: jest.fn(async () => ({ ...approval, version: 2 })),
     askAgain: jest.fn(),
     moveToPost: jest.fn(),
-    setStatus: jest.fn(),
+    setStatus: jest.fn(async (..._args: any[]) => true),
     addEvent: jest.fn(),
     decide: jest.fn(async (..._args: any[]): Promise<any> => ({ id: 'post1', late: false })),
   };
@@ -165,6 +165,26 @@ describe('PostApprovalService', () => {
     expect(repository.addEvent).toHaveBeenCalledWith('approval1', 'OFF', 1);
   });
 
+  it('a status only moves on from the one the save started with', async () => {
+    const { service, repository, save } = setup('CHANGES');
+    repository.setStatus.mockResolvedValue(false);
+
+    // The client approved in the meantime: that stands
+    await expect(
+      service.finishSave('org1', 'post1', await save('schedule'))
+    ).resolves.toBe(true);
+    expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'WAITING', 'CHANGES');
+  });
+
+  it('an approval taken back during the save keeps the post off the schedule', async () => {
+    const { service, repository, save } = setup('APPROVED');
+    repository.setStatus.mockResolvedValue(false);
+
+    await expect(
+      service.finishSave('org1', 'post1', await save('schedule'))
+    ).resolves.toBe(false);
+  });
+
   it('a post without approval writes nothing', async () => {
     const { service, repository, save } = setup();
 
@@ -209,20 +229,23 @@ describe('PostApprovalService', () => {
     it.each([undefined, 'OFF'] as const)('approval %s changes nothing', async (status) => {
       const { service } = setup(status);
       await expect(service.beforeSchedule('post1', PAST)).resolves.toBe(false);
-      await expect(service.beforeMove('post1', PAST)).resolves.toBe(false);
+      await expect(service.beforeMove('post1', PAST)).resolves.toBeNull();
     });
 
-    it('moving a waiting post is allowed and does not schedule it', async () => {
-      const { service, repository } = setup('WAITING');
+    it.each(['NOT_ASKED', 'SAVING', 'WAITING', 'CHANGES'] as const)(
+      'a post with status %s always moves as a draft',
+      async (status) => {
+        const { service, repository } = setup(status);
 
-      await expect(service.beforeMove('post1', FUTURE)).resolves.toBe(false);
-      expect(repository.addEvent).not.toHaveBeenCalled();
-    });
+        await expect(service.beforeMove('post1', FUTURE)).resolves.toBe('DRAFT');
+        expect(repository.addEvent).not.toHaveBeenCalled();
+      }
+    );
 
     it('moving an approved post keeps it approved and notes the move', async () => {
       const { service, repository } = setup('APPROVED');
 
-      await expect(service.beforeMove('post1', FUTURE)).resolves.toBe(false);
+      await expect(service.beforeMove('post1', FUTURE)).resolves.toBeNull();
       expect(repository.setStatus).not.toHaveBeenCalled();
       expect(repository.addEvent).toHaveBeenCalledWith('approval1', 'MOVED', 1);
     });
@@ -230,7 +253,7 @@ describe('PostApprovalService', () => {
     it('a post approved too late goes back on the schedule with a new time', async () => {
       const { service, repository } = setup('MISSED');
 
-      await expect(service.beforeMove('post1', FUTURE)).resolves.toBe(true);
+      await expect(service.beforeMove('post1', FUTURE)).resolves.toBe('QUEUE');
       expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'APPROVED');
     });
   });

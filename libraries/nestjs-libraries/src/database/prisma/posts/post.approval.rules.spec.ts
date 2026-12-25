@@ -60,6 +60,29 @@ describe('contentFingerprint', () => {
   });
 });
 
+describe('settings a reader sees', () => {
+  it.each([
+    'title',
+    'subtitle',
+    'article_title',
+    'subject',
+    'url',
+    'link',
+    'callToActionUrl',
+    'eventTitle',
+    'offerCouponCode',
+    'offerRedeemUrl',
+    'offerTerms',
+  ])('changing %s asks again and shows on the client page', (key) => {
+    const parts = [{ content: 'Hello' }];
+
+    expect(contentFingerprint(parts, { [key]: 'new' })).not.toBe(
+      contentFingerprint(parts, { [key]: 'old' })
+    );
+    expect(shownSettings({ [key]: 'new' })).toEqual(['new']);
+  });
+});
+
 describe('planSave', () => {
   const plan = (input: {
     type: 'draft' | 'schedule' | 'now' | 'update';
@@ -177,12 +200,32 @@ describe('planSave', () => {
     ).toEqual({ saveAs: 'schedule', turnOff: true });
   });
 
-  it.each([
-    ['published', { state: 'PUBLISHED' as State, publishDate: EARLIER }],
-    ['overdue', { state: 'QUEUE' as State, publishDate: EARLIER }],
-  ])('updating a %s post never changes its state', (_name, current) => {
-    expect(
+  it('sending an unchanged draft again leaves its state to an approval that arrives meanwhile', () => {
+    for (const status of ['NOT_ASKED', 'WAITING', 'CHANGES'] as const) {
+      expect(
+        plan({
+          type: 'schedule',
+          status,
+          current: { state: 'DRAFT', publishDate: LATER },
+        })
+      ).toEqual({ saveAs: 'update', status: 'WAITING' });
+    }
+  });
+
+  it('an overdue post that may still go out cannot get text nobody approved', () => {
+    const current = { state: 'QUEUE' as State, publishDate: EARLIER };
+
+    expect(() =>
       plan({ type: 'update', status: 'APPROVED', edited: true, current })
+    ).toThrow('Pick a new time');
+  });
+
+  it.each([
+    ['published', { state: 'PUBLISHED' as State, publishDate: EARLIER }, true],
+    ['overdue', { state: 'QUEUE' as State, publishDate: EARLIER }, false],
+  ])('updating a %s post never changes its state', (_name, current, edited) => {
+    expect(
+      plan({ type: 'update', status: 'APPROVED', edited, current })
     ).toEqual({ saveAs: 'update' });
     expect(plan({ type: 'update', needsApproval: true, current })).toEqual({
       saveAs: 'update',

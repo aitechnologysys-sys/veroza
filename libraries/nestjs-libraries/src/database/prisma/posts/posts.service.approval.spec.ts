@@ -31,9 +31,9 @@ const setup = (state: State = 'DRAFT') => {
   };
   const approvals = {
     prepareSave: jest.fn(async (..._args: any[]): Promise<any> => ({ saveAs: 'draft', ask: 'WAITING' })),
-    finishSave: jest.fn(),
+    finishSave: jest.fn(async () => true),
     beforeSchedule: jest.fn(async () => false),
-    beforeMove: jest.fn(async () => false),
+    beforeMove: jest.fn(async (): Promise<'DRAFT' | 'QUEUE' | null> => null),
     decide: jest.fn(async (..._args: any[]) => ({ id: 'post1', organizationId: 'org1', late: false })),
     getStatus: jest.fn(async (id: string) => ({ id })),
   };
@@ -126,6 +126,17 @@ describe('PostsService with client approval', () => {
       expect(result).not.toHaveProperty('waitingForClient');
     });
 
+    it('a post whose approval was taken back during the save goes back to draft', async () => {
+      const { save, approvals, repository, start } = setup();
+      approvals.prepareSave.mockResolvedValue({ saveAs: 'schedule', status: 'APPROVED' });
+      approvals.finishSave.mockResolvedValue(false);
+
+      await save('schedule');
+
+      expect(repository.changeState).toHaveBeenCalledWith('post1', 'DRAFT');
+      expect(start).not.toHaveBeenCalled();
+    });
+
     it('saves nothing when the approval rules refuse', async () => {
       const { save, approvals, repository } = setup();
       approvals.prepareSave.mockRejectedValue(new Error('needs client approval'));
@@ -175,12 +186,32 @@ describe('PostsService with client approval', () => {
 
     it('a post approved too late is scheduled when it moves to a new time', async () => {
       const { service, approvals, repository, start } = setup('DRAFT');
-      approvals.beforeMove.mockResolvedValue(true);
+      approvals.beforeMove.mockResolvedValue('QUEUE');
 
       await service.changeDate('org1', 'post1', FUTURE);
 
       expect(repository.changeDate.mock.calls[0][3]).toBe(false);
       expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it('a held post that failed to publish moves as a draft', async () => {
+      const { service, approvals, repository, start } = setup('ERROR');
+      approvals.beforeMove.mockResolvedValue('DRAFT');
+
+      await service.changeDate('org1', 'post1', FUTURE);
+
+      expect(repository.changeDate.mock.calls[0][3]).toBe(true);
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it('another organization cannot move the post or touch its approval', async () => {
+      const { service, approvals, repository } = setup();
+      repository.getPostById.mockResolvedValue(null);
+
+      await expect(service.changeDate('org2', 'post1', FUTURE)).rejects.toThrow('not found');
+
+      expect(approvals.beforeMove).not.toHaveBeenCalled();
+      expect(repository.changeDate).not.toHaveBeenCalled();
     });
 
     it('changing only the date of a live post skips the approval rules', async () => {

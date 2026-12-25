@@ -111,11 +111,18 @@ export class PostApprovalRepository {
     });
   }
 
-  setStatus(id: string, status: PostApprovalStatus) {
-    return this._approval.model.postApproval.update({
-      where: { id },
+  // With `from`, only when nobody decided in the meantime. Returns whether the
+  // status was written.
+  async setStatus(
+    id: string,
+    status: PostApprovalStatus,
+    from?: PostApprovalStatus
+  ) {
+    const { count } = await this._approval.model.postApproval.updateMany({
+      where: { id, ...(from ? { status: from } : {}) },
       data: { status },
     });
+    return !!count;
   }
 
   addEvent(

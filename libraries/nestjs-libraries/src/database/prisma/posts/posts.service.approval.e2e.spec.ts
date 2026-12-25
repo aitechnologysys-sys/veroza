@@ -197,6 +197,25 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     await expect(read(postId)).resolves.toMatchObject({ status: undefined });
   });
 
+  it('the same text under a new id, saved as a draft, is not put on the schedule', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+    const { group } = await read(postId);
+
+    const [{ postId: newId }] = await save(orgId, 'draft', [
+      { channel: channels[0], parts: [{ content: 'Hello' }], group },
+    ]);
+
+    await expect(read(newId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING', version: 1 });
+    await posts.approveAsTeam(orgId, TEAMMATE, newId, 1);
+    await expect(read(newId)).resolves.toMatchObject({ state: 'QUEUE', status: 'APPROVED' });
+  });
+
   it('posts without the switch are scheduled as before', async () => {
     const { orgId, channels } = await createChannels();
 

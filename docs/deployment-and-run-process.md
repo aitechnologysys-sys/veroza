@@ -624,12 +624,13 @@ Production schema changes live in `docs/migrations/` as reviewed SQL (generated 
 | 5 | `2026-12-01-founding-seats.sql` | 2026-12-01 | `FoundingSeat` table for the founding offer (PR #39) | **Yes** | **Applied** 2026-11-28 |
 | 6 | `2026-12-11-integration-refresh-needed-at.sql` | 2026-12-11 | `Integration.refreshNeededAt` + `metadataRefreshedAt` + `metadataWarnedAt` (nullable) and an index, for the YouTube data purge (`fix/youtube-data-deletion`). Apply before deploying that branch | **Yes** | Not yet |
 | 7 | `2026-12-11-post-release-refreshed-at.sql` | 2026-12-11 | `Post.releaseRefreshedAt` (nullable), backfilled for existing YouTube video IDs, for the YouTube data purge (`fix/youtube-data-deletion`). Apply before deploying that branch | **Yes** | Not yet |
+| 8 | `2026-12-25-post-approvals.sql` | 2026-12-25 | `PostApproval` and `PostApprovalEvent` tables + 2 enums for client approvals (`feat/client-approvals`). Apply before deploying that branch | **Yes** | Not yet |
 
 Dependencies: 3 needs 2, and 4 needs 2 and 3. File 1 is independent but goes first;
-5, 6 and 7 are independent of each other and go after 4.
+5, 6, 7 and 8 are independent of each other and go after 4.
 Every database that runs this code (production, staging, any other install) needs
-all seven, each applied once. C4 and C7 above were written for the Nov 2026 sync and
-cover files 1–4; for 5, 6 and 7 use the check query and apply command in
+all eight, each applied once. C4 and C7 above were written for the Nov 2026 sync and
+cover files 1–4; for 5 to 8 use the check query and apply command in
 [migrations/README.md](./migrations/README.md). The authoritative per-database ledger, with who and when,
 is in [migrations/README.md](./migrations/README.md#ledger). Update both after applying.
 

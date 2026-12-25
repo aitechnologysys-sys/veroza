@@ -65,6 +65,8 @@ import {
 import { useHasScroll } from '@gitroom/frontend/components/ui/is.scroll.hook';
 import { useShortlinkPreference } from '@gitroom/frontend/components/settings/shortlink-preference.component';
 import dayjs from 'dayjs';
+import { ApprovalSend } from '@gitroom/frontend/components/approvals/approval.send';
+import { ApprovalSwitch } from '@gitroom/frontend/components/approvals/approval.switch';
 import { Button } from '@gitroom/react/form/button';
 import { useClickOutside } from '@mantine/hooks';
 import {
@@ -153,6 +155,15 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
   // the channel in view, or the one that was opened
   const channel =
     existingPosts.find((p) => p.integration === current) || existingData;
+
+  // stays undefined until someone clicks it, so a save leaves the approval alone
+  const [approvalChoice, setApprovalChoice] = useState<boolean>();
+  const needsApproval =
+    approvalChoice ??
+    existingPosts.some((p) => {
+      const status = p.posts?.[0]?.approval?.status;
+      return !!status && status !== 'OFF';
+    });
 
   useEffect(() => {
     if (hide) {
@@ -726,6 +737,9 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         type,
         ...(republish ? { republish } : {}),
         ...(repeater ? { inter: repeater } : {}),
+        ...(approvalChoice === undefined
+          ? {}
+          : { needsApproval: approvalChoice }),
         tags,
         shortLink,
         date: date.utc().format('YYYY-MM-DDTHH:mm:ss'),
@@ -749,6 +763,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       }
 
       if (!dummy) {
+        const waiting: { postId: string; channel: string }[] = [];
         if (addEditSets) {
           addEditSets(data);
         } else {
@@ -789,6 +804,16 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               return;
             }
             saved = true;
+            for (const post of await response.json()) {
+              if (post.waitingForClient) {
+                waiting.push({
+                  postId: post.postId,
+                  channel:
+                    integrations.find((p) => p.id === post.integration)?.name ||
+                    '',
+                });
+              }
+            }
           }
         }
 
@@ -809,6 +834,12 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
         if (!addEditSets) {
           modal.closeAll();
         }
+        if (waiting.length && !customClose) {
+          modal.openModal({
+            title: t('approval_send_title', 'Now send it to your client'),
+            children: <ApprovalSend posts={waiting} />,
+          });
+        }
       }
     },
     [
@@ -823,6 +854,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       addEditSets,
       dummy,
       shortlinkPreferenceData,
+      approvalChoice,
     ]
   );
 
@@ -848,7 +880,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
           variant: 'primary',
           onClick: schedule('schedule'),
         },
-        ...(!dummy
+        ...(!dummy && !needsApproval
           ? [
               {
                 label: t('post_now', 'Post Now'),
@@ -1130,6 +1162,12 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
             {!dummy && repeatPosts && (
               <RepeatComponent repeat={repeater} onChange={setRepeater} />
             )}
+            {!dummy && !addEditSets && (
+              <ApprovalSwitch
+                value={needsApproval}
+                onChange={setApprovalChoice}
+              />
+            )}
           </div>
           <div className="pe-[20px] flex items-center justify-end gap-[8px]">
             {existingData?.integration && (
@@ -1197,7 +1235,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                       ? t('check_circles_above', 'Check the circles above')
                       : scheduleLabel}
                   </div>
-                  {!dummy && (
+                  {!dummy && !needsApproval && (
                     <div
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1215,7 +1253,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                   )}
                 </button>
 
-                {!dummy && (
+                {!dummy && !needsApproval && (
                   <button
                     onClick={schedule('now')}
                     disabled={
@@ -1290,6 +1328,13 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
                 icon={<RepeatIcon size={24} />}
                 label={t('repeat_post', 'Repeat Post')}
                 onClick={() => setMobileSheet('repeat')}
+              />
+            )}
+            {!addEditSets && (
+              <ApprovalSwitch
+                row={true}
+                value={needsApproval}
+                onChange={setApprovalChoice}
               />
             )}
             {existingData?.integration && (

@@ -405,6 +405,12 @@ export const useBillingFeatures = (tier: string) => {
         defaultValue: 'Unlimited team members',
       });
     }
+    if (currentPricing.client_approvals) {
+      list.push({
+        key: 'billing_client_approvals',
+        defaultValue: 'Client approvals',
+      });
+    }
     if (currentPricing?.ai) {
       list.push({
         key: 'billing_ai_auto_complete',

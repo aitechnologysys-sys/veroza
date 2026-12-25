@@ -582,5 +582,9 @@
     "approval_send_title": "ახლა გაუგზავნეთ კლიენტს",
     "approval_add_comment": "კომენტარის დამატება",
     "approval_comment_hint": "კომენტარი პოსტს არ აჩერებს. ამისთვის გამოიყენეთ „ცვლილებების მოთხოვნა“.",
-    "billing_client_approvals": "კლიენტის დამტკიცება"
+    "billing_client_approvals": "კლიენტის დამტკიცება",
+  "back": "უკან",
+  "try_again": "სცადეთ ხელახლა",
+  "no_content": "შინაარსი არ არის",
+  "preview_comment_your_name": "თქვენი სახელი"
 }

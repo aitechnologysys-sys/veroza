@@ -32,9 +32,10 @@ name, so it is a record, not proof of identity.
 
 - **Versions.** `contentFingerprint` covers the text, links, media and the settings a
   client can see (title, link and similar). A save that changes it makes a new version,
-  and the client has to look again. Tags and time are not part of it.
+  and the client has to look again. Tags, time, bold and other
+  formatting, and image descriptions are not part of it.
 - **Moving** an approved post keeps the approval and adds a line to the history.
-- **Changing their mind.** A client can ask for changes until the post is out.
+- **Changing their mind.** A client can ask for changes until the scheduled time.
 - **First answer wins.** `decide` only writes when the version and status are still the
   ones the client saw; everyone else gets a 409 and is shown the current post.
 - **Live posts** are never touched by an approval. Taking one back to draft could
@@ -82,5 +83,6 @@ address ever changes, change `PRODUCTION_URL` there too, or no email goes out.
 
 - One link per post. A link for all posts of a client comes later.
 - No message to the team when the time passes without an answer; the calendar shows it.
-- A new thumbnail on an approved video does not ask the client again.
+- Cover images (video thumbnail, article cover on X, main image on Dev.to, Hashnode and
+  WordPress) are not on the client page, and changing one does not ask the client again.
 - In a post for several channels, a refusal can come after earlier channels were saved.

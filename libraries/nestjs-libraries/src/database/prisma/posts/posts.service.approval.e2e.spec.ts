@@ -216,6 +216,41 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     await expect(read(newId)).resolves.toMatchObject({ state: 'QUEUE', status: 'APPROVED' });
   });
 
+  it('a live post that gets a new id is not published a second time', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+    await posts.approveAsTeam(orgId, TEAMMATE, postId, 1);
+    await prisma.post.update({ where: { id: postId }, data: { state: 'PUBLISHED' } });
+    const { group } = await read(postId);
+
+    const [{ postId: newId }] = await save(orgId, 'update', [
+      { channel: channels[0], parts: [{ content: 'Hello' }], group },
+    ]);
+
+    expect(newId).not.toBe(postId);
+    await expect(read(newId)).resolves.toMatchObject({ state: 'DRAFT' });
+  });
+
+  it('moving a waiting post keeps it waiting, at the new time', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+
+    const moved = await posts.changeDate(orgId, postId, '2100-02-01T10:00:00');
+
+    expect(moved.publishDate.toISOString()).toContain('2100-02-01');
+    await expect(read(postId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING', version: 1 });
+  });
+
   it('posts without the switch are scheduled as before', async () => {
     const { orgId, channels } = await createChannels();
 

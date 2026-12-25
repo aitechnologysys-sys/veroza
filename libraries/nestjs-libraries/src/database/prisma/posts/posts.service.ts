@@ -1649,6 +1649,8 @@ export class PostsService {
         ? await this._postApprovalService.beforeMove(id, dayjs(date).toDate())
         : null;
     let isDraft = (approvalState || getPostById.state) === 'DRAFT';
+    // Writing DRAFT again could undo an approval that arrives during the move
+    const onlyDate = approvalState === 'DRAFT' && getPostById.state === 'DRAFT';
 
     // schedule: Set status to QUEUE and change date (reschedule the post)
     // update: Just change the date without changing the status
@@ -1657,13 +1659,16 @@ export class PostsService {
       id,
       date,
       isDraft,
-      action
+      onlyDate ? 'update' : action
     );
-    if (action === 'schedule' && !isDraft) {
+    if (onlyDate) {
+      isDraft = newDate.state === 'DRAFT';
+    } else if (action === 'schedule' && !isDraft) {
       isDraft = await this.backToDraftIfHeld(id);
     }
 
-    if (action === 'schedule') {
+    // Approved during the move: its run was started for the old time
+    if (action === 'schedule' && !(onlyDate && isDraft)) {
       try {
         await this.startWorkflow(
           getPostById.integration.providerIdentifier

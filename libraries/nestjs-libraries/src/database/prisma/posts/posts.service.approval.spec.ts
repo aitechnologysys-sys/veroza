@@ -27,7 +27,7 @@ const setup = (state: State = 'DRAFT') => {
     })),
     getAnchoredCommentsForPosts: jest.fn(async (): Promise<any[]> => []),
     changeState: jest.fn(),
-    changeDate: jest.fn(async (..._args: any[]) => ({})),
+    changeDate: jest.fn(async (..._args: any[]): Promise<any> => ({ state })),
   };
   const approvals = {
     prepareSave: jest.fn(async (..._args: any[]): Promise<any> => ({ saveAs: 'draft', ask: 'WAITING' })),
@@ -203,6 +203,21 @@ describe('PostsService with client approval', () => {
 
       expect(repository.changeDate.mock.calls[0][3]).toBe(true);
       expect(start).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['DRAFT', 0],
+      ['QUEUE', 1],
+    ])('moving a waiting post never writes its state, so an approval meanwhile stays (now %s)', async (now, runs) => {
+      const { service, approvals, repository, start, terminate } = setup('DRAFT');
+      approvals.beforeMove.mockResolvedValue('DRAFT');
+      repository.changeDate.mockResolvedValue({ state: now });
+
+      await service.changeDate('org1', 'post1', FUTURE);
+
+      expect(repository.changeDate.mock.calls[0][4]).toBe('update');
+      expect(start).toHaveBeenCalledTimes(runs);
+      if (!runs) expect(terminate).not.toHaveBeenCalled();
     });
 
     it('an approval taken back while the post is being moved or scheduled wins', async () => {

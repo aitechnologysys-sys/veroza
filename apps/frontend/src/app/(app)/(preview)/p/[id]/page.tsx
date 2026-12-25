@@ -154,7 +154,12 @@ export default async function Auth(
       postIds={post.map((p: any) => p.id)}
       organizationId={post[0].organizationId}
     >
-      <div className="mx-auto w-full max-w-[1346px] p-[12px] flex flex-col gap-[12px] text-newTextColor">
+      <div
+        className={clsx(
+          'mx-auto w-full max-w-[1346px] p-[12px] flex flex-col text-newTextColor',
+          asksClient ? 'gap-[12px]' : 'gap-[8px]'
+        )}
+      >
         <div
           className={clsx(
             'flex bg-newBgColorInner rounded-[12px] lg:min-h-[80px] px-[20px] py-[12px] items-center gap-[20px] flex-wrap',

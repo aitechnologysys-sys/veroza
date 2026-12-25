@@ -149,9 +149,13 @@ describe('planSave', () => {
       saveAs: 'schedule',
       status: 'APPROVED',
     });
-    expect(plan({ type: 'update', status: 'APPROVED' })).toEqual({
-      saveAs: 'update',
-    });
+    expect(
+      plan({
+        type: 'update',
+        status: 'APPROVED',
+        current: { state: 'QUEUE', publishDate: LATER },
+      })
+    ).toEqual({ saveAs: 'update' });
   });
 
   it('saving a waiting post next to another channel leaves its state alone', () => {
@@ -167,6 +171,12 @@ describe('planSave', () => {
   it('a waiting post that gets a new id is created as a draft, never as scheduled', () => {
     for (const type of ['draft', 'schedule', 'update'] as const) {
       expect(plan({ type, status: 'WAITING', current: null }).saveAs).toBe('draft');
+    }
+  });
+
+  it('an approved post that gets a new id is not put on the schedule by an update', () => {
+    for (const status of ['APPROVED', 'MISSED'] as const) {
+      expect(plan({ type: 'update', status, current: null })).toEqual({ saveAs: 'draft' });
     }
   });
 

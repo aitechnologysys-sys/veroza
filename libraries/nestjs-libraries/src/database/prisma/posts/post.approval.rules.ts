@@ -35,7 +35,12 @@ const SHOWN_SETTINGS = [
   'url',
   'link',
   'callToActionUrl',
+  'carousel_name',
   'eventTitle',
+  'eventStartDate',
+  'eventStartTime',
+  'eventEndDate',
+  'eventEndTime',
   'offerCouponCode',
   'offerRedeemUrl',
   'offerTerms',
@@ -157,7 +162,9 @@ export const planSave = ({
   }
 
   if (approved) {
-    return { saveAs: type };
+    // A row that is still to be created would start out scheduled, and a post
+    // that is live already would go out again
+    return { saveAs: type === 'update' && !current ? 'draft' : type };
   }
   // The post is a draft already. Leaving its state alone keeps an approval that
   // arrives during this save. A row that is still to be created has no state to

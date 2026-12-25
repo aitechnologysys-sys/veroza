@@ -272,6 +272,7 @@ describe('PostApprovalService', () => {
     ['WAITING', true],
     ['CHANGES', true],
     ['APPROVED', false],
+    ['MISSED', false],
     ['OFF', false],
     [undefined, false],
   ] as [PostApprovalStatus | undefined, boolean][])('with status %s, held is %s', async (status, held) => {

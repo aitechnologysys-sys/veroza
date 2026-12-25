@@ -530,9 +530,9 @@ export const ProofSheet: FC<{
           )}
           {!!extras.length && (
             <dl>
-              {extras.map((extra) => (
+              {extras.map((extra, index) => (
                 <Row
-                  key={extra}
+                  key={index}
                   label={t('approval_title_or_link', 'Title or link')}
                 >
                   {extra}

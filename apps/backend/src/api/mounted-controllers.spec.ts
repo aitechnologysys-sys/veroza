@@ -245,6 +245,7 @@ describe('routes anyone can call without logging in', () => {
       'GET /monitor/queue/:name',
       'GET /public/founding-seats',
       'GET /public/posts/:id',
+      'GET /public/posts/:id/approval',
       'GET /public/posts/:id/comments',
       'GET /public/stream',
       'POST /auth/activate',
@@ -266,6 +267,7 @@ describe('routes anyone can call without logging in', () => {
       // writes to the shared inspiration list only, never to a channel (D13)
       'POST /public/agent',
       'POST /public/modify-subscription',
+      'POST /public/posts/:id/approval',
       'POST /public/posts/:id/comments',
       'POST /public/t',
       'POST /stripe',

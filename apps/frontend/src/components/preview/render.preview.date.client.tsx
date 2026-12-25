@@ -10,6 +10,13 @@ const RenderPreviewDate = dynamic(
   { ssr: false }
 );
 
-export const RenderPreviewDateClient = ({ date }: { date: string }) => {
-  return <RenderPreviewDate date={date} />;
+// Only in the browser: the server doesn't know the reader's timezone
+export const RenderPreviewDateClient = ({
+  date,
+  format,
+}: {
+  date: string;
+  format?: string;
+}) => {
+  return <RenderPreviewDate date={date} format={format} />;
 };

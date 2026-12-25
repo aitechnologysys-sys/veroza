@@ -23,6 +23,7 @@ model Organization {
   shortlink           ShortLinkPreference  @default(ASK)
   autoPost            AutoPost[]
   Comments            Comments[]
+  postApprovals       PostApproval[]
   credits             Credits[]
   clippings           Clipping[]
   customers           Customer[]
@@ -528,6 +529,7 @@ model Post {
   updatedAt                  DateTime                  @updatedAt
   deletedAt                  DateTime?
   comments                   Comments[]
+  approval                   PostApproval?
   errors                     Errors[]
   payoutProblems             PayoutProblems[]
   integration                Integration               @relation(fields: [integrationId], references: [id])
@@ -557,6 +559,42 @@ model Post {
   @@index([updatedAt])
   @@index([releaseURL])
   @@index([integrationId])
+}
+
+// A client's yes or no on a post, kept next to the post so that a waiting post
+// stays a plain draft for everything that publishes. One row per root post.
+model PostApproval {
+  id             String              @id @default(uuid())
+  postId         String              @unique
+  organizationId String
+  status         PostApprovalStatus
+  version        Int                 @default(1)
+  // Of the content the client is asked about; an edit that changes it asks again
+  fingerprint    String
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  post           Post                @relation(fields: [postId], references: [id])
+  organization   Organization        @relation(fields: [organizationId], references: [id])
+  events         PostApprovalEvent[]
+
+  @@index([organizationId])
+}
+
+model PostApprovalEvent {
+  id         String                @id @default(uuid())
+  approvalId String
+  type       PostApprovalEventType
+  version    Int
+  // Set for a teammate; a client only types a name, which nobody checks
+  userId     String?
+  name       String?
+  note       String?
+  // What this version looked like, as JSON
+  content    String?
+  createdAt  DateTime              @default(now())
+  approval   PostApproval          @relation(fields: [approvalId], references: [id])
+
+  @@index([approvalId, createdAt])
 }
 
 model Notifications {
@@ -1817,6 +1855,24 @@ enum OrderStatus {
 enum From {
   BUYER
   SELLER
+}
+
+enum PostApprovalStatus {
+  NOT_ASKED
+  SAVING
+  WAITING
+  CHANGES
+  APPROVED
+  MISSED
+  OFF
+}
+
+enum PostApprovalEventType {
+  ASKED
+  APPROVED
+  CHANGES
+  MOVED
+  OFF
 }
 
 enum State {

@@ -1,5 +1,11 @@
 'use client';
 
+import {
+  ApprovalLabel,
+  getApprovalLabel,
+  PostWithApproval,
+} from '@gitroom/frontend/components/approvals/approval.label';
+import { ApprovalRecord } from '@gitroom/frontend/components/approvals/approval.record';
 import React, {
   FC,
   Fragment,
@@ -252,6 +258,29 @@ const usePostActions = (onMutate?: () => void) => {
     [integrations, fetch, modal, mutate, toaster, t]
   );
 
+  const openApproval = useCallback(
+    (post: any) => () => {
+      modal.openModal({
+        id: 'approval-record',
+        title: t('approval_record_title', 'Client approval'),
+        closeOnClickOutside: true,
+        closeOnEscape: true,
+        maxSize: 600,
+        children: (
+          <ApprovalRecord
+            post={post}
+            onChange={mutate}
+            onEdit={() => {
+              modal.closeById('approval-record');
+              editPost(post)();
+            }}
+          />
+        ),
+      });
+    },
+    [modal, mutate, editPost, t]
+  );
+
   const copyDebugJson = useCallback(
     (post: any) => () => {
       modal.openModal({
@@ -394,7 +423,7 @@ const usePostActions = (onMutate?: () => void) => {
     [fetch, toaster, t]
   );
 
-  return { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost };
+  return { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost, openApproval };
 };
 
 // A day view slot is a minute of the user's day, on the day in view
@@ -687,7 +716,7 @@ export const ListView = () => {
       : t('no_posts', 'No posts');
 
   // Use shared post actions hook
-  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost } = usePostActions();
+  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost, openApproval } = usePostActions();
 
   // Group posts by date
   const groupedPosts = useMemo(() => {
@@ -737,6 +766,7 @@ export const ListView = () => {
                   statistics={openStatistics(post.id)}
                   missingRelease={openMissingRelease(post.id)}
                   openPost={openPost(post)}
+                  openApproval={openApproval(post)}
                   editPost={editPost(post, false)}
                   duplicatePost={editPost(post, true)}
                   copyDebugJson={user?.isSuperAdmin ? copyDebugJson(post) : undefined}
@@ -795,7 +825,7 @@ export const CalendarColumn: FC<{
   const fetch = useFetch();
 
   // Use shared post actions hook
-  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost } = usePostActions();
+  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost, openApproval } = usePostActions();
   const postList = useMemo(() => {
     if (display === 'week') {
       const start = getDate.startOf('hour').valueOf();
@@ -1081,6 +1111,7 @@ export const CalendarColumn: FC<{
                   statistics={openStatistics(post.id)}
                   missingRelease={openMissingRelease(post.id)}
                   openPost={openPost(post)}
+                  openApproval={openApproval(post)}
                   editPost={editPost(post, false)}
                   duplicatePost={editPost(post, true)}
                   copyDebugJson={user?.isSuperAdmin ? copyDebugJson(post) : undefined}
@@ -1207,12 +1238,14 @@ const CalendarItem: FC<{
   statistics: () => void;
   missingRelease?: () => void;
   openPost: () => void;
+  openApproval: () => void;
   integrations: Integrations[];
   state: State;
   display: 'day' | 'week' | 'month';
   showTime?: boolean;
   post: Post & {
     integration: Integration;
+    approval?: PostWithApproval['approval'];
     tags: {
       tag: Tags;
     }[];
@@ -1233,7 +1266,9 @@ const CalendarItem: FC<{
     showTime,
     missingRelease,
     openPost,
+    openApproval,
   } = props;
+  const approvalLabel = getApprovalLabel(post);
   const { disableXAnalytics } = useVariables();
   const { repeatPosts } = useFeatures();
   const user = useUser();
@@ -1405,7 +1440,8 @@ const CalendarItem: FC<{
           'relative',
           display === 'month' &&
             'mobile:p-[4px] mobile:rounded-[10px] mobile:justify-center',
-          isBeforeNow && '!grayscale'
+          // a post that waits for someone stays readable after its time
+          isBeforeNow && !approvalLabel && '!grayscale'
         )}
       >
         <div className={clsx('relative min-w-[20px]')}>
@@ -1421,14 +1457,34 @@ const CalendarItem: FC<{
         <div
           className={clsx(
             'w-full flex-1 flex flex-col min-h-[40px]',
+            approvalLabel && 'min-w-0',
             display === 'month' && 'mobile:hidden'
           )}
         >
           <div className="text-start">
-            {state === 'DRAFT' ? t('draft', 'Draft') + ': ' : ''}
+            {approvalLabel ? (
+              <ApprovalLabel
+                post={post}
+                compact={display === 'week' || display === 'month'}
+                onClick={openApproval}
+              />
+            ) : state === 'DRAFT' ? (
+              t('draft', 'Draft') + ': '
+            ) : (
+              ''
+            )}
           </div>
             <div className="w-full relative">
-              <div className="absolute top-0 start-0 w-full text-ellipsis break-words line-clamp-1 text-start">
+              <div
+                className={clsx(
+                  'w-full text-ellipsis break-words line-clamp-1 text-start',
+                  !approvalLabel && 'absolute top-0 start-0'
+                )}
+              >
+                {/* Approved, but nobody scheduled it */}
+                {approvalLabel === 'approved' &&
+                  state === 'DRAFT' &&
+                  t('draft', 'Draft') + ': '}
                 {stripHtmlValidation('none', post.content, false, true, false) ||
                   t('no_content', 'no content')}
               </div>

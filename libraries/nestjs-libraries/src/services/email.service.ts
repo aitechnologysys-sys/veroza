@@ -8,6 +8,12 @@ import { TemporalService } from 'nestjs-temporal-core';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { randomUUID } from 'crypto';
 
+// NODE_ENV is not set where production runs, the address is what tells it apart
+const PRODUCTION_URL = 'https://app.postaryx.com';
+
+const isProduction = () =>
+  process.env.FRONTEND_URL?.replace(/\/+$/, '') === PRODUCTION_URL;
+
 @Injectable()
 export class EmailService {
   emailService: EmailInterface;
@@ -28,7 +34,8 @@ export class EmailService {
   selectProvider(provider: string) {
     switch (provider) {
       case 'resend':
-        return new ResendProvider();
+        // A local or staging copy with the real key must not email anyone
+        return isProduction() ? new ResendProvider() : new EmptyProvider();
       case 'nodemailer':
         return new NodeMailerProvider();
       case 'ses':

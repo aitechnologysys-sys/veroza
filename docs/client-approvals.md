@@ -1,0 +1,88 @@
+# Client approvals
+
+A post can wait for a client. With "Needs client approval" switched on, a scheduled
+post stays off the schedule until the client approves it on its preview link
+(`/p/<post id>`), without an account. This is ours, upstream Postiz has no approvals.
+
+Plans: Team, Pro and Ultimate (`client_approvals` in `pricing.ts`), and everyone when
+billing is off. A post that already waits keeps its approval after a downgrade.
+
+## The one idea
+
+**A waiting post is an ordinary `DRAFT`** with a `PostApproval` row next to it. Drafts
+have never been published, so the publishing workflows, the calendar and the public API
+did not have to learn a new state. Approving turns the draft into `QUEUE` and starts the
+usual workflow. If the app is rolled back, waiting posts are just drafts.
+
+| `PostApproval.status` | Meaning | `Post.state` |
+|---|---|---|
+| `NOT_ASKED` | Switched on, but saved as a draft | `DRAFT` |
+| `SAVING` | A new version is being written; nobody can answer | `DRAFT` |
+| `WAITING` | The client has to answer. Past its time, the calendar says "No answer" | `DRAFT` |
+| `CHANGES` | The client asked for changes | `DRAFT` |
+| `APPROVED` | Goes out at its time | `QUEUE`, or `DRAFT` when the team saved it as a draft |
+| `MISSED` | Approved after its time. Never posted late: the team picks a new time | `DRAFT` |
+| `OFF` | Switched off; the history stays | unchanged |
+
+The first four are "held". `PostApprovalEvent` is the history: who, when, which version,
+their note, and a copy of the text and media at that moment. The client types their own
+name, so it is a record, not proof of identity.
+
+## Rules
+
+- **Versions.** `contentFingerprint` covers the text, links, media and the settings a
+  client can see (title, link and similar). A save that changes it makes a new version,
+  and the client has to look again. Tags, time, bold and other
+  formatting, and image descriptions are not part of it.
+- **Moving** an approved post keeps the approval and adds a line to the history.
+- **Changing their mind.** A client can ask for changes until the scheduled time.
+- **First answer wins.** `decide` only writes when the version and status are still the
+  ones the client saw; everyone else gets a 409 and is shown the current post.
+- **Live posts** are never touched by an approval. Taking one back to draft could
+  publish it twice.
+- **Several channels** in one post are separate posts, each with its own link and answer.
+- **"Post now"** is refused while the switch is on.
+
+## What keeps an unapproved post from going out
+
+1. `planSave` (`post.approval.rules.ts`) saves a held post as a draft, whatever was asked.
+2. `beforeSchedule` and `beforeMove` (`post.approval.service.ts`) cover the ways that
+   skip a save: dragging on the calendar and the status route of the public API.
+3. `post.activity.ts` reads the approval once more right before publishing and refuses
+   a held post. The team gets the usual "could not publish" message.
+
+A new way to schedule or move posts has to go through 1 or 2. Number 3 is a safety net:
+it stops the post, but the team only finds out at publishing time.
+
+## Where it lives
+
+| Part | Where |
+|---|---|
+| Rules, service, tables | `libraries/nestjs-libraries/src/database/prisma/posts/post.approval.*` |
+| Client routes | `GET /public/posts/:id`, `GET` and `POST /public/posts/:id/approval` in `public.controller.ts` |
+| Team routes | `GET` and `POST /posts/:id/approval` in `posts.controller.ts` |
+| Screens | `apps/frontend/src/components/approvals/` and `(preview)/p/[id]/page.tsx` |
+| SQL | `docs/migrations/2026-12-25-post-approvals.sql`, before the image |
+
+The public preview returns a fixed list of fields (`getPublicPreview`). Add to it only
+what anyone with the link may see.
+
+## Needs reCAPTCHA in production
+
+A client without an account can only answer (or comment) when `RECAPTCHA_SITE_KEY` and
+`RECAPTCHA_SECRET_KEY` are set; without them the answer is refused. The team can still
+use "Mark as approved" for a yes that came some other way.
+
+## Related change: Resend only sends from production
+
+`email.service.ts` uses Resend only when `FRONTEND_URL` is `https://app.postaryx.com`.
+Any other copy sends nothing through Resend, even with the real key set. If the production
+address ever changes, change `PRODUCTION_URL` there too, or no email goes out.
+
+## Known limits
+
+- One link per post. A link for all posts of a client comes later.
+- No message to the team when the time passes without an answer; the calendar shows it.
+- Cover images (video thumbnail, article cover on X, main image on Dev.to, Hashnode and
+  WordPress) are not on the client page, and changing one does not ask the client again.
+- In a post for several channels, a refusal can come after earlier channels were saved.

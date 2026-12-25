@@ -23,6 +23,8 @@ describe('PostsService.createPost repeat interval', () => {
       {} as any,
       {} as any,
       {} as any,
+      {} as any,
+      { prepareSave: async (_org: string, _post: any, { type }: any) => ({ saveAs: type }) } as any,
       {} as any
     );
     await service.createPost(
@@ -64,6 +66,8 @@ describe('PostsService.generatePostsDraft', () => {
       {} as any,
       {} as any,
       integrationService as any,
+      {} as any,
+      {} as any,
       {} as any,
       {} as any,
       {} as any,

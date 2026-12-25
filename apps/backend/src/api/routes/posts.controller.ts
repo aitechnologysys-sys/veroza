@@ -23,6 +23,7 @@ import { AgentGraphService } from '@gitroom/nestjs-libraries/agent/agent.graph.s
 import { Response } from 'express';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.link.service';
+import { TeamApprovalDto } from '@gitroom/nestjs-libraries/dtos/posts/post.approval.dto';
 import { CreateTagDto } from '@gitroom/nestjs-libraries/dtos/posts/create.tag.dto';
 import {
   AuthorizationActions,
@@ -90,6 +91,24 @@ export class PostsController {
     @RealIP() ip: string
   ) {
     return this._postsService.createPublicComment(id, body, user.id, ip);
+  }
+
+  @Get('/:id/approval')
+  async getApproval(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    return { approval: await this._postsService.getApproval(id, org.id) };
+  }
+
+  @Post('/:id/approval')
+  async approveForClient(
+    @GetOrgFromRequest() org: Organization,
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: TeamApprovalDto
+  ) {
+    return this._postsService.approveAsTeam(org.id, user, id, body.version);
   }
 
   @Put('/comments/:commentId/resolve')

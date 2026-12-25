@@ -118,6 +118,11 @@ export class CreatePostDto {
   @IsBoolean()
   republish?: boolean;
 
+  // The post waits until the client approves it. Left out: keep what is set.
+  @IsOptional()
+  @IsBoolean()
+  needsApproval?: boolean;
+
   @IsDefined()
   @IsDateString()
   date: string;

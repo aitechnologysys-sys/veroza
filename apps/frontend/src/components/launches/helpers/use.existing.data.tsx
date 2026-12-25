@@ -1,5 +1,8 @@
 import { createContext, FC, ReactNode, useContext } from 'react';
-import { Post } from '@prisma/client';
+import { Post as PrismaPost, PostApprovalStatus } from '@prisma/client';
+
+type Post = PrismaPost & { approval?: { status: PostApprovalStatus } | null };
+
 const ExistingDataContext = createContext({
   integration: '',
   group: undefined as undefined | string,

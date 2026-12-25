@@ -123,6 +123,14 @@ function refusePublishWithoutUser(integration: Integration, post: Post) {
     );
   }
 
+  // Drafts wait for the user or for the client's approval. Taking a post off
+  // the schedule stops its run, but that can fail; this is the backstop.
+  if (post?.state === State.DRAFT) {
+    throw refuse(
+      'This post went back to draft before its time, so it was not published.'
+    );
+  }
+
   // Only repeats run against a post that is no longer QUEUE. Workflows older
   // than v1.0.5 / v1.1.2 start them without asking repeatPostsAllowed.
   if (
@@ -399,6 +407,15 @@ export class PostActivity {
     allowPending: boolean
   ) {
     refusePublishWithoutUser(integration, posts[0]);
+    // Read again: the promise to the client holds however the post got here
+    if (await this._postService.waitsForClient(posts[0].id)) {
+      throw new BadBody(
+        integration.providerIdentifier,
+        JSON.stringify({}),
+        Buffer.from('{}'),
+        'This post is waiting for client approval, so it was not published.'
+      );
+    }
 
     // Stage markers: whatever ran last is what a timed-out activity reports.
     // Providers that go through this.fetch overwrite these with the exact URL;

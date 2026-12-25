@@ -36,7 +36,8 @@ SELECT
                                 'metadataWarnedAt'))               AS f6,
   EXISTS (SELECT 1 FROM information_schema.columns
           WHERE table_name = 'Post'
-            AND column_name = 'releaseRefreshedAt')                AS f7;
+            AND column_name = 'releaseRefreshedAt')                AS f7,
+  to_regclass('"PostApprovalEvent"') IS NOT NULL                   AS f8;
 SQL
 ```
 
@@ -53,7 +54,7 @@ docker exec postaryx-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_D
 Delete this dump once the deploy is confirmed, and in any case within 5 days (see
 step D6 in [../deployment-and-run-process.md](../deployment-and-run-process.md)).
 
-**4. Apply every file that showed `f`, one at a time, in order (1 → 7)**
+**4. Apply every file that showed `f`, one at a time, in order (1 → 8)**
 
 ```bash
 docker exec -i postaryx-postgres sh -c \
@@ -63,7 +64,7 @@ docker exec -i postaryx-postgres sh -c \
 
 If a file fails, nothing from it is applied. **Stop here and don't deploy.**
 
-**5. Run step 2 again.** All seven must now be `t`.
+**5. Run step 2 again.** All eight must now be `t`.
 
 **6. Deploy the new code**
 
@@ -116,6 +117,7 @@ pnpm dev
 | 5 | `2026-12-01-founding-seats.sql` | Founding offer: the `FoundingSeat` table (PR #39) |
 | 6 | `2026-12-11-integration-refresh-needed-at.sql` | `Integration.refreshNeededAt`, `metadataRefreshedAt` and `metadataWarnedAt`, used by the YouTube data purge job (`fix/youtube-data-deletion`). **Apply before deploying that branch** |
 | 7 | `2026-12-11-post-release-refreshed-at.sql` | `Post.releaseRefreshedAt`, when a YouTube video ID was last confirmed; the purge clears IDs not refreshed for 24 days (`fix/youtube-data-deletion`). **Apply before deploying that branch** |
+| 8 | `2026-12-25-post-approvals.sql` | Client approvals: the `PostApproval` and `PostApprovalEvent` tables (`feat/client-approvals`). **Apply before deploying that branch** |
 
 Files 2–4 come with the upstream sync (`chore/upstream-sync-2026-11-07`). If step 2
 shows `f1` as `f` on production today, apply file 1 now; don't wait for the sync.
@@ -136,6 +138,7 @@ Add a row each time you apply a file to a database.
 | production | 5 | 2026-11-28 (founding offer, PR #39) | Koushik Deb |
 | production | 6 | 2026-12-12 (YouTube data deletion, PR #41) | Koushik Deb |
 | production | 7 | 2026-12-12 (YouTube data deletion, PR #41) | Koushik Deb |
+| production | 8 | not yet | |
 
 ---
 

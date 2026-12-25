@@ -92,6 +92,8 @@ module.exports = {
         accentSoft: 'var(--new-accent-soft)',
         warnText: 'var(--new-warn-text)',
         warnSoft: 'var(--new-warn-soft)',
+        okText: 'var(--new-ok-text)',
+        okSoft: 'var(--new-ok-soft)',
         ai: 'var(--new-ai-btn)',
         boxHover: 'var(--new-box-hover)',
         cardHover: 'var(--new-card-hover)',

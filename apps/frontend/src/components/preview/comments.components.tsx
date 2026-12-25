@@ -19,7 +19,7 @@ import {
   usePreviewComments,
 } from '@gitroom/frontend/components/preview/preview.comments.context';
 
-const REVIEWER_NAME_KEY = 'preview-reviewer-name';
+export const REVIEWER_NAME_KEY = 'preview-reviewer-name';
 
 // Invisible reCAPTCHA v2: one widget for the page. Google only shows a puzzle
 // when it considers the visitor risky; otherwise the token comes back at once.
@@ -31,7 +31,7 @@ let recaptchaWidget: {
   resolve?: (token: string | null) => void;
 } | null = null;
 
-const loadRecaptchaToken = async (siteKey: string) => {
+export const loadRecaptchaToken = async (siteKey: string) => {
   if (!(window as any).grecaptcha?.render) {
     await new Promise<void>((resolve, reject) => {
       (window as any).onPreviewRecaptchaLoad = () => resolve();
@@ -122,8 +122,10 @@ const ReviewerNameForm: FC<{ onConfirm: (name: string) => void }> = ({
 
 const CommentComposer: FC<{
   parentId?: string;
+  // Next to an Approve button, a strong "Post" reads as "publish it"
+  quiet?: boolean;
   onDone?: () => void;
-}> = ({ parentId, onDone }) => {
+}> = ({ parentId, quiet, onDone }) => {
   const t = useT();
   const user = useUser();
   const fetch = useFetch();
@@ -305,8 +307,12 @@ const CommentComposer: FC<{
               {t('cancel', 'Cancel')}
             </Button>
           )}
-          <Button type="submit" loading={loading}>
-            {parentId ? t('reply', 'Reply') : t('post', 'Post')}
+          <Button type="submit" secondary={quiet} loading={loading}>
+            {parentId
+              ? t('reply', 'Reply')
+              : quiet
+              ? t('approval_add_comment', 'Add comment')
+              : t('post', 'Post')}
           </Button>
         </div>
       </form>
@@ -474,7 +480,10 @@ const ThreadCard: FC<{
   );
 };
 
-export const CommentsComponents: FC<{ previewId: string }> = () => {
+export const CommentsComponents: FC<{
+  previewId: string;
+  asksClient?: boolean;
+}> = ({ asksClient }) => {
   const t = useT();
   const user = useUser();
   const { comments, isLoading, postIds, organizationId } = usePreviewComments();
@@ -510,10 +519,20 @@ export const CommentsComponents: FC<{ previewId: string }> = () => {
 
   return (
     <div className="flex flex-col gap-[16px]">
-      <div className="text-[18px] font-[600]">{t('comments', 'Comments')}</div>
-      <CommentComposer />
+      <div>
+        <div className="text-[18px] font-[600]">{t('comments', 'Comments')}</div>
+        {asksClient && (
+          <p className="mt-[4px] text-[14px] leading-[20px] text-newTextColor/70">
+            {t(
+              'approval_comment_hint',
+              'A comment does not stop the post. Use “Ask for changes” for that.'
+            )}
+          </p>
+        )}
+      </div>
+      <CommentComposer quiet={asksClient} />
       {!isLoading && !threads.length && (
-        <div className="text-[13px] text-textItemBlur">
+        <div className="text-[13px] text-newTextColor/70">
           {t(
             'preview_no_comments_yet',
             'No comments yet. Select some text in the post to comment on it, or add a general comment.'

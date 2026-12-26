@@ -4,6 +4,7 @@ import { FC, useState } from 'react';
 import clsx from 'clsx';
 import { useClickOutside } from '@mantine/hooks';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import ModeComponent from '@gitroom/frontend/components/layout/mode.component';
 import { StreakComponent } from '@gitroom/frontend/components/layout/streak.component';
 import { InvoicesComponent } from '@gitroom/frontend/components/layout/invoices.component';
 import { LanguageComponent } from '@gitroom/frontend/components/layout/language.component';
@@ -38,6 +39,11 @@ export const MoreMenu: FC = () => {
         )}
         onClick={() => setOpen(false)}
       >
+        {/* on phones the header has no room for it */}
+        <ModeComponent
+          label={t('light_or_dark', 'Light or dark')}
+          className="!hidden mobile:!flex"
+        />
         <StreakComponent label={t('posting_streak', 'Posting streak')} />
         <InvoicesComponent label={t('billing_history', 'Billing History')} />
         <LanguageComponent label={t('language', 'Language')} />

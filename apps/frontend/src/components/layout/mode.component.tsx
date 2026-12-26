@@ -1,12 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { FC, useCallback, useEffect } from 'react';
 import useCookie from 'react-use-cookie';
+import clsx from 'clsx';
 import EventEmitter from 'events';
 
 export const modeEmitter = new EventEmitter();
 
-const ModeComponent = () => {
+// With a label it is a row of the More menu, else a round button
+const ModeComponent: FC<{ label?: string; className?: string }> = ({
+  label,
+  className,
+}) => {
   const [mode, setMode] = useCookie('mode', 'dark');
 
   const changeMode = useCallback(() => {
@@ -21,7 +26,11 @@ const ModeComponent = () => {
   return (
     <div
       onClick={changeMode}
-      className="glass-round select-none cursor-pointer"
+      className={clsx(
+        'select-none cursor-pointer',
+        label ? 'flex items-center gap-[12px]' : 'glass-round',
+        className
+      )}
     >
       {mode === 'dark' ? (
         <svg
@@ -56,6 +65,7 @@ const ModeComponent = () => {
           />
         </svg>
       )}
+      {label}
     </div>
   );
 };

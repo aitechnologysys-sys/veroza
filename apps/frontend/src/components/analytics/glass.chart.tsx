@@ -1,8 +1,8 @@
 'use client';
 
-import { FC, useEffect, useRef } from 'react';
+import { FC, useEffect, useRef, useState } from 'react';
 import DrawChart from 'chart.js/auto';
-import useCookie from 'react-use-cookie';
+import { modeEmitter } from '@gitroom/frontend/components/layout/mode.component';
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 
 const FONT = { family: 'Geist, sans-serif', size: 12 };
@@ -19,10 +19,27 @@ export const GlassChart: FC<{
   format: (value: number) => string;
   axes?: boolean;
 }> = ({ data, format, axes }) => {
-  const [mode] = useCookie('mode', 'dark');
+  // the theme's colours are only right once its class is on the page
+  const [theme, setTheme] = useState(0);
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
+    let frame = 0;
+    const redraw = () => {
+      frame = requestAnimationFrame(() => setTheme((value) => value + 1));
+    };
+    redraw();
+    modeEmitter.on('mode', redraw);
+    return () => {
+      cancelAnimationFrame(frame);
+      modeEmitter.off('mode', redraw);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!theme) {
+      return;
+    }
     const canvas = ref.current!;
     const token = (name: string) =>
       getComputedStyle(canvas).getPropertyValue(name).trim();
@@ -99,8 +116,7 @@ export const GlassChart: FC<{
       },
     });
     return () => chart.destroy();
-    // the colours are read when the chart is drawn, so a new theme draws it again
-  }, [data, axes, mode, format]);
+  }, [data, axes, theme, format]);
 
   return <canvas className="w-full h-full" ref={ref} />;
 };

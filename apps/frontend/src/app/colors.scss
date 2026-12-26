@@ -110,6 +110,11 @@
     --glass-veil: linear-gradient(180deg, rgba(20, 18, 14, 0.66), rgba(20, 18, 14, 0.36) 180px);
     --chart-main: #f0915f;
     --chart-quiet: #d9cfbf;
+    --status-approved: #6fbf80;
+    --status-scheduled: #d9cfbf;
+    --status-waiting: #e5ad4e;
+    --status-changes: #ee7b4d;
+    --status-published: #8d8475;
   }
   .light {
     --new-back-drop: #191712;
@@ -199,6 +204,11 @@
     --glass-veil: linear-gradient(180deg, rgba(250, 248, 244, 0.72), rgba(250, 248, 244, 0.12) 180px);
     --chart-main: #c2410c;
     --chart-quiet: #8d8475;
+    --status-approved: #3f7d4e;
+    --status-scheduled: #5f5b52;
+    --status-waiting: #d1922f;
+    --status-changes: #c2410c;
+    --status-published: #b8b0a2;
   }
 }
 

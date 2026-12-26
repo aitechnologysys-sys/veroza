@@ -126,6 +126,11 @@ module.exports = {
         glassMuted: 'var(--glass-muted)',
         glassOn: 'var(--glass-on)',
         glassOnText: 'var(--glass-on-text)',
+        statusApproved: 'var(--status-approved)',
+        statusScheduled: 'var(--status-scheduled)',
+        statusWaiting: 'var(--status-waiting)',
+        statusChanges: 'var(--status-changes)',
+        statusPublished: 'var(--status-published)',
       },
       gridTemplateColumns: {
         13: 'repeat(13, minmax(0, 1fr));',

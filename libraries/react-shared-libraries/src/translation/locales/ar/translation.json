@@ -963,5 +963,15 @@
   "approval_send_title": "أرسله الآن إلى عميلك",
   "approval_add_comment": "إضافة تعليق",
   "approval_comment_hint": "التعليق لا يوقف المنشور. لإيقافه استخدم «طلب تعديلات».",
-  "billing_client_approvals": "موافقات العملاء"
+  "billing_client_approvals": "موافقات العملاء",
+  "scheduled": "مجدول",
+  "published": "منشور",
+  "error": "خطأ",
+  "all_posts": "كل المنشورات",
+  "more_options": "خيارات أخرى",
+  "light_or_dark": "فاتح أو داكن",
+  "posting_streak": "سلسلة النشر",
+  "language": "اللغة",
+  "send_feedback": "إرسال ملاحظات",
+  "collapse_channels": "طي القنوات"
 }

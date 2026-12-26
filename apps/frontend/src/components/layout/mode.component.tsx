@@ -7,7 +7,7 @@ import EventEmitter from 'events';
 
 export const modeEmitter = new EventEmitter();
 
-// With a label it is a row of the More menu, else a round button
+// With a label it is a row of the More menu
 const ModeComponent: FC<{ label?: string; className?: string }> = ({
   label,
   className,
@@ -28,7 +28,7 @@ const ModeComponent: FC<{ label?: string; className?: string }> = ({
       onClick={changeMode}
       className={clsx(
         'select-none cursor-pointer',
-        label ? 'flex items-center gap-[12px]' : 'glass-round',
+        label && 'flex items-center gap-[12px]',
         className
       )}
     >

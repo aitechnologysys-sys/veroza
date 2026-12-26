@@ -963,5 +963,15 @@
   "approval_send_title": "이제 고객에게 보내세요",
   "approval_add_comment": "댓글 추가",
   "approval_comment_hint": "댓글을 달아도 게시물은 멈추지 않습니다. 멈추려면 ‘수정 요청’을 사용하세요.",
-  "billing_client_approvals": "고객 승인"
+  "billing_client_approvals": "고객 승인",
+  "scheduled": "예약됨",
+  "published": "게시됨",
+  "error": "오류",
+  "all_posts": "모든 게시물",
+  "more_options": "추가 옵션",
+  "light_or_dark": "라이트 또는 다크",
+  "posting_streak": "연속 게시",
+  "language": "언어",
+  "send_feedback": "피드백 보내기",
+  "collapse_channels": "채널 접기"
 }

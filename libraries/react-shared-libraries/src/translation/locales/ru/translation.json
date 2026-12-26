@@ -963,5 +963,15 @@
   "approval_send_title": "Теперь отправьте его клиенту",
   "approval_add_comment": "Добавить комментарий",
   "approval_comment_hint": "Комментарий не останавливает пост. Для этого нажмите «Попросить правки».",
-  "billing_client_approvals": "Согласование с клиентами"
+  "billing_client_approvals": "Согласование с клиентами",
+  "scheduled": "Запланировано",
+  "published": "Опубликовано",
+  "error": "Ошибка",
+  "all_posts": "Все публикации",
+  "more_options": "Ещё",
+  "light_or_dark": "Светлая или тёмная тема",
+  "posting_streak": "Серия публикаций",
+  "language": "Язык",
+  "send_feedback": "Отправить отзыв",
+  "collapse_channels": "Свернуть каналы"
 }

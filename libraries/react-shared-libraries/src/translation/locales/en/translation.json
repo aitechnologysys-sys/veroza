@@ -968,5 +968,15 @@
   "approval_send_title": "Now send it to your client",
   "approval_add_comment": "Add comment",
   "approval_comment_hint": "A comment does not stop the post. Use “Ask for changes” for that.",
-  "billing_client_approvals": "Client approvals"
+  "billing_client_approvals": "Client approvals",
+  "scheduled": "Scheduled",
+  "published": "Published",
+  "error": "Error",
+  "all_posts": "All posts",
+  "more_options": "More options",
+  "light_or_dark": "Light or dark",
+  "posting_streak": "Posting streak",
+  "language": "Language",
+  "send_feedback": "Send feedback",
+  "collapse_channels": "Collapse channels"
 }

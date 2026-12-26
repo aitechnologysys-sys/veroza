@@ -963,5 +963,15 @@
   "approval_send_title": "Ora invialo al cliente",
   "approval_add_comment": "Aggiungi commento",
   "approval_comment_hint": "Un commento non ferma il post. Per quello usa \"Chiedi modifiche\".",
-  "billing_client_approvals": "Approvazioni dei clienti"
+  "billing_client_approvals": "Approvazioni dei clienti",
+  "scheduled": "Programmato",
+  "published": "Pubblicato",
+  "error": "Errore",
+  "all_posts": "Tutti i post",
+  "more_options": "Altre opzioni",
+  "light_or_dark": "Chiaro o scuro",
+  "posting_streak": "Serie di pubblicazioni",
+  "language": "Lingua",
+  "send_feedback": "Invia feedback",
+  "collapse_channels": "Comprimi canali"
 }

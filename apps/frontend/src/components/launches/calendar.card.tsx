@@ -224,7 +224,13 @@ export const CalendarItem: FC<{
         )}
       </div>
       {/* at the bottom: the client's answer above it stays clickable */}
-      <div className="absolute z-[17] bottom-[6px] end-[6px] max-w-[calc(100%-12px)] hidden group-hover:flex group-focus-within:flex flex-wrap justify-end p-[2px] rounded-[14px] bg-glassOn text-glassOnText">
+      <div
+        className={clsx(
+          'absolute z-[17] bottom-[6px] end-[6px] max-w-[calc(100%-12px)] hidden group-hover:flex group-focus-within:flex flex-wrap justify-end p-[2px] rounded-[14px] bg-glassOn text-glassOnText',
+          // it would cover the whole card, where a tap opens the post
+          isMonth && 'mobile:!hidden'
+        )}
+      >
         {copyDebugJson && (
           <Action onClick={copyDebugJson}>
             <CopyDebug />

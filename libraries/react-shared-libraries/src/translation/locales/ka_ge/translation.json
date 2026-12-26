@@ -586,5 +586,15 @@
   "back": "უკან",
   "try_again": "სცადეთ ხელახლა",
   "no_content": "შინაარსი არ არის",
-  "preview_comment_your_name": "თქვენი სახელი"
+  "preview_comment_your_name": "თქვენი სახელი",
+  "scheduled": "დაგეგმილი",
+  "published": "გამოქვეყნებული",
+  "error": "შეცდომა",
+  "all_posts": "ყველა პოსტი",
+  "more_options": "სხვა პარამეტრები",
+  "light_or_dark": "ღია ან მუქი",
+  "posting_streak": "პოსტების სერია",
+  "language": "ენა",
+  "send_feedback": "გამოხმაურების გაგზავნა",
+  "collapse_channels": "არხების ჩაკეცვა"
 }

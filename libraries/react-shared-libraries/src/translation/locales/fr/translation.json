@@ -963,5 +963,15 @@
   "approval_send_title": "Envoyez-la maintenant à votre client",
   "approval_add_comment": "Ajouter un commentaire",
   "approval_comment_hint": "Un commentaire n'arrête pas la publication. Pour cela, utilisez « Demander des modifications ».",
-  "billing_client_approvals": "Approbations des clients"
+  "billing_client_approvals": "Approbations des clients",
+  "scheduled": "Programmée",
+  "published": "Publiée",
+  "error": "Erreur",
+  "all_posts": "Toutes les publications",
+  "more_options": "Plus d'options",
+  "light_or_dark": "Clair ou sombre",
+  "posting_streak": "Série de publications",
+  "language": "Langue",
+  "send_feedback": "Envoyer un avis",
+  "collapse_channels": "Réduire les canaux"
 }

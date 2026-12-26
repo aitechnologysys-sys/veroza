@@ -963,5 +963,15 @@
   "approval_send_title": "现在发给你的客户",
   "approval_add_comment": "添加评论",
   "approval_comment_hint": "评论不会阻止帖子发布。要阻止发布，请使用“要求修改”。",
-  "billing_client_approvals": "客户审批"
+  "billing_client_approvals": "客户审批",
+  "scheduled": "已排期",
+  "published": "已发布",
+  "error": "错误",
+  "all_posts": "所有帖子",
+  "more_options": "更多选项",
+  "light_or_dark": "浅色或深色",
+  "posting_streak": "连续发布天数",
+  "language": "语言",
+  "send_feedback": "发送反馈",
+  "collapse_channels": "收起频道"
 }

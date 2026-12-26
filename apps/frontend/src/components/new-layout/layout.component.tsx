@@ -169,7 +169,7 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                         <div className="glass-control px-[12px] empty:hidden">
                           <OrganizationSelector />
                         </div>
-                        <ModeComponent className="mobile:!hidden" />
+                        <ModeComponent className="glass-round mobile:!hidden" />
                         <NotificationComponent />
                         <MoreMenu />
                         <NewPost />

@@ -12,7 +12,8 @@ jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string) => fallback,
 }));
 jest.mock('@gitroom/frontend/components/analytics/glass.chart', () => ({
-  GlassChart: ({ axes }: any) => (axes ? '[large chart]' : '[small chart]'),
+  GlassChart: ({ axes, format }: any) =>
+    `${axes ? '[large chart]' : '[small chart]'} axis ${format(0.5)}`,
 }));
 jest.mock('@gitroom/frontend/components/layout/loading', () => ({
   LoadingComponent: () => null,
@@ -74,6 +75,22 @@ describe('RenderAnalytics', () => {
       '[large chart]',
       '[small chart]',
     ]);
+  });
+
+  it.each([
+    [{}, 'axis 0.5'],
+    [{ average: true }, 'axis 0.5%'],
+    [{ average: true, unit: 'seconds' }, 'axis 1s'],
+  ])('a step between two numbers stays readable on the axis: %p', async (metric, text) => {
+    const card = await show({ ...metric, data: days(0, 1) });
+
+    expect(card.textContent).toContain(text);
+  });
+
+  it('a metric without any days shows 0 and no chart', async () => {
+    const card = await show({ data: undefined });
+
+    expect(card.textContent).toBe('Metric0');
   });
 
   it('shows the average of a percentage', async () => {

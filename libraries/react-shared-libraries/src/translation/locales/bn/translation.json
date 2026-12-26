@@ -963,5 +963,15 @@
   "approval_send_title": "এবার আপনার ক্লায়েন্টকে পাঠান",
   "approval_add_comment": "মন্তব্য যোগ করুন",
   "approval_comment_hint": "মন্তব্য করলে পোস্ট থামে না। থামাতে “পরিবর্তন চান” ব্যবহার করুন।",
-  "billing_client_approvals": "ক্লায়েন্টের অনুমোদন"
+  "billing_client_approvals": "ক্লায়েন্টের অনুমোদন",
+  "scheduled": "নির্ধারিত",
+  "published": "প্রকাশিত",
+  "error": "ত্রুটি",
+  "all_posts": "সব পোস্ট",
+  "more_options": "আরও বিকল্প",
+  "light_or_dark": "হালকা বা গাঢ়",
+  "posting_streak": "টানা পোস্ট",
+  "language": "ভাষা",
+  "send_feedback": "মতামত পাঠান",
+  "collapse_channels": "চ্যানেল গুটিয়ে নিন"
 }

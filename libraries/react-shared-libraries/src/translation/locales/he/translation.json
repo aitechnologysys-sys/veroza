@@ -963,5 +963,15 @@
   "approval_send_title": "עכשיו שלחו את זה ללקוח",
   "approval_add_comment": "הוספת תגובה",
   "approval_comment_hint": "תגובה לא עוצרת את הפוסט. בשביל זה יש \"בקשת שינויים\".",
-  "billing_client_approvals": "אישורי לקוחות"
+  "billing_client_approvals": "אישורי לקוחות",
+  "scheduled": "מתוזמן",
+  "published": "פורסם",
+  "error": "שגיאה",
+  "all_posts": "כל הפוסטים",
+  "more_options": "אפשרויות נוספות",
+  "light_or_dark": "בהיר או כהה",
+  "posting_streak": "רצף פרסומים",
+  "language": "שפה",
+  "send_feedback": "שליחת משוב",
+  "collapse_channels": "כיווץ הערוצים"
 }

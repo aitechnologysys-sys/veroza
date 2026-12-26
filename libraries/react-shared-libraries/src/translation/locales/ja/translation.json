@@ -963,5 +963,15 @@
   "approval_send_title": "クライアントに送りましょう",
   "approval_add_comment": "コメントを追加",
   "approval_comment_hint": "コメントしても投稿は止まりません。止めるには「修正を依頼」を使ってください。",
-  "billing_client_approvals": "クライアントの承認"
+  "billing_client_approvals": "クライアントの承認",
+  "scheduled": "予約済み",
+  "published": "公開済み",
+  "error": "エラー",
+  "all_posts": "すべての投稿",
+  "more_options": "その他のオプション",
+  "light_or_dark": "ライト／ダーク",
+  "posting_streak": "連続投稿日数",
+  "language": "言語",
+  "send_feedback": "フィードバックを送信",
+  "collapse_channels": "チャンネルを折りたたむ"
 }

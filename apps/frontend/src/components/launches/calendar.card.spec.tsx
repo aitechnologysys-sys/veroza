@@ -126,6 +126,23 @@ describe('calendar card', () => {
     expect(mockOpenModal.mock.calls[0][0].id).toBe('add-edit-modal');
   });
 
+  it('the preview opens the page the client sees', () => {
+    const open = jest.spyOn(window, 'open').mockReturnValue(null);
+    fireEvent.click(action(show(), 'Preview Post')!);
+
+    expect(open).toHaveBeenCalledWith('/p/post-1?share=true', '_blank');
+    open.mockRestore();
+  });
+
+  it.each([
+    ['month', true],
+    ['week', false],
+  ])('the actions stay off the tiny phone cards of the %s: %p', (display, hidden) => {
+    const bar = action(show({}, { display }), 'Delete Post')!.closest('.absolute')!;
+
+    expect(bar.classList.contains('mobile:!hidden')).toBe(hidden);
+  });
+
   it('delete removes the whole group and does not open the editor', async () => {
     fireEvent.click(action(show(), 'Delete Post')!);
     await settle();

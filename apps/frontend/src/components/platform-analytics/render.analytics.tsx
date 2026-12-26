@@ -59,14 +59,25 @@ const TrendIndicator: FC<{
   );
 };
 
-const formatValue = (item: AnalyticsDataItem, value: number, digits: number) => {
+const formatTotal = (item: AnalyticsDataItem, value: number) => {
   if (item.unit === 'seconds') {
     return formatSeconds(value);
   }
   if (item.average) {
-    return value.toFixed(digits) + '%';
+    return value.toFixed(2) + '%';
   }
   return new Intl.NumberFormat().format(Math.round(value));
+};
+
+// A step on the axis can be a fraction: rounded, it would show twice
+const formatPoint = (item: AnalyticsDataItem, value: number) => {
+  if (item.unit === 'seconds') {
+    return formatSeconds(value);
+  }
+  const text = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 2,
+  }).format(value);
+  return item.average ? `${text}%` : text;
 };
 
 // The first metric with days behind it is the large one, the rest are small
@@ -76,7 +87,7 @@ const AnalyticsCard: FC<{
   large: boolean;
 }> = ({ item, total, large }) => {
   const format = useCallback(
-    (value: number) => formatValue(item, value, 0),
+    (value: number) => formatPoint(item, value),
     [item]
   );
 
@@ -184,11 +195,14 @@ export const RenderAnalytics: FC<{
 
   const load = useCallback(async () => {
     setLoading(true);
-    const load = (
+    const metrics = await (
       await fetch(`/analytics/${integration.id}?date=${date}`)
     ).json();
     setLoading(false);
-    return load;
+    // a quiet channel can send a metric without any days
+    return Array.isArray(metrics)
+      ? metrics.map((p) => ({ ...p, data: p.data || [] }))
+      : metrics;
   }, [integration, date]);
 
   const { data } = useSWR(`/analytics-${integration?.id}-${date}`, load, {
@@ -225,15 +239,14 @@ export const RenderAnalytics: FC<{
 
   const totals = useMemo(() => {
     return data?.map((p: AnalyticsDataItem) =>
-      formatValue(
+      formatTotal(
         p,
         (p?.data.reduce(
           // most providers send the numbers as text
           (acc: number, curr: { total: number | string }) =>
             acc + Number(curr.total),
           0
-        ) || 0) / (p.average ? p.data.length : 1),
-        2
+        ) || 0) / (p.average ? p.data.length : 1)
       )
     );
   }, [data]);

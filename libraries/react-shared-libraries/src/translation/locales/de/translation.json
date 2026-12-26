@@ -963,5 +963,15 @@
   "approval_send_title": "Schicken Sie es jetzt Ihrem Kunden",
   "approval_add_comment": "Kommentar hinzufügen",
   "approval_comment_hint": "Ein Kommentar hält den Beitrag nicht auf. Nutzen Sie dafür „Änderungen wünschen“.",
-  "billing_client_approvals": "Kundenfreigaben"
+  "billing_client_approvals": "Kundenfreigaben",
+  "scheduled": "Geplant",
+  "published": "Veröffentlicht",
+  "error": "Fehler",
+  "all_posts": "Alle Beiträge",
+  "more_options": "Weitere Optionen",
+  "light_or_dark": "Hell oder dunkel",
+  "posting_streak": "Posting-Serie",
+  "language": "Sprache",
+  "send_feedback": "Feedback senden",
+  "collapse_channels": "Kanäle einklappen"
 }

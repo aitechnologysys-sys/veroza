@@ -963,5 +963,15 @@
   "approval_send_title": "Bây giờ hãy gửi cho khách hàng",
   "approval_add_comment": "Thêm bình luận",
   "approval_comment_hint": "Bình luận không làm dừng bài viết. Để dừng, hãy dùng “Yêu cầu sửa”.",
-  "billing_client_approvals": "Khách hàng duyệt bài"
+  "billing_client_approvals": "Khách hàng duyệt bài",
+  "scheduled": "Đã lên lịch",
+  "published": "Đã đăng",
+  "error": "Lỗi",
+  "all_posts": "Tất cả bài viết",
+  "more_options": "Tùy chọn khác",
+  "light_or_dark": "Sáng hoặc tối",
+  "posting_streak": "Chuỗi ngày đăng bài",
+  "language": "Ngôn ngữ",
+  "send_feedback": "Gửi phản hồi",
+  "collapse_channels": "Thu gọn kênh"
 }

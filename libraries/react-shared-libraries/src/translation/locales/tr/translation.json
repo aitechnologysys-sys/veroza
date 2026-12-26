@@ -963,5 +963,15 @@
   "approval_send_title": "Şimdi müşterinize gönderin",
   "approval_add_comment": "Yorum ekle",
   "approval_comment_hint": "Yorum, gönderiyi durdurmaz. Bunun için “Değişiklik iste” düğmesini kullanın.",
-  "billing_client_approvals": "Müşteri onayları"
+  "billing_client_approvals": "Müşteri onayları",
+  "scheduled": "Planlandı",
+  "published": "Yayınlandı",
+  "error": "Hata",
+  "all_posts": "Tüm gönderiler",
+  "more_options": "Diğer seçenekler",
+  "light_or_dark": "Açık veya koyu",
+  "posting_streak": "Paylaşım serisi",
+  "language": "Dil",
+  "send_feedback": "Geri bildirim gönder",
+  "collapse_channels": "Kanalları daralt"
 }

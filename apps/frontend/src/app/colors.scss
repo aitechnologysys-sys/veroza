@@ -93,6 +93,18 @@
     --youtube-button: #F4F1EA;
     --youtube-action-color: #24211C;
     --youtube-svg-border: #c2410c;
+    /* Glass: the frame, calendar, analytics and Today. Opt-in through .glass,
+       every other surface token stays solid. */
+    --glass-tint: rgba(30, 26, 20, 0.76);
+    --glass-line: rgba(255, 255, 255, 0.12);
+    --glass-card: rgba(255, 255, 255, 0.1);
+    --glass-muted: #cdc4b5;
+    --glass-on: #f7f3ec;
+    --glass-on-text: #191712;
+    --glass-strip: rgba(255, 255, 255, 0.035);
+    --glass-veil: linear-gradient(180deg, rgba(20, 18, 14, 0.66), rgba(20, 18, 14, 0.36) 180px);
+    --chart-main: #f0915f;
+    --chart-quiet: #d9cfbf;
   }
   .light {
     --new-back-drop: #191712;
@@ -167,6 +179,16 @@
     --youtube-button: #191712;
     --youtube-action-color: #F4F1EA;
     --youtube-svg-border: #191712;
+    --glass-tint: rgba(253, 252, 250, 0.88);
+    --glass-line: rgba(25, 23, 18, 0.12);
+    --glass-card: #ffffff;
+    --glass-muted: #5f5b52;
+    --glass-on: #191712;
+    --glass-on-text: #f7f3ec;
+    --glass-strip: rgba(25, 23, 18, 0.04);
+    --glass-veil: linear-gradient(180deg, rgba(247, 246, 243, 0.9), rgba(247, 246, 243, 0.72) 180px);
+    --chart-main: #c2410c;
+    --chart-quiet: #8d8475;
   }
 }
 

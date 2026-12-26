@@ -121,6 +121,11 @@ module.exports = {
         youtubeButton: 'var(--youtube-button)',
         youtubeBgAction: 'var(--youtube-action-color)',
         youtubeSvg: 'var(--youtube-svg-border)',
+        glassLine: 'var(--glass-line)',
+        glassCard: 'var(--glass-card)',
+        glassMuted: 'var(--glass-muted)',
+        glassOn: 'var(--glass-on)',
+        glassOnText: 'var(--glass-on-text)',
       },
       gridTemplateColumns: {
         13: 'repeat(13, minmax(0, 1fr));',

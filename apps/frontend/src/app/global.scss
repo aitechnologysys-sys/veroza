@@ -928,3 +928,80 @@ select {
 .preview-comment-cursor {
   cursor: url("data:image/svg+xml,%3Csvg xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22 width%3D%2228%22 height%3D%2228%22 viewBox%3D%220 0 28 28%22%3E%3Cg fill%3D%22none%22 stroke-linecap%3D%22round%22 stroke-linejoin%3D%22round%22%3E%3Cpath d%3D%22M3 4h6M3 24h6M6 4v20%22 stroke%3D%22%23fff%22 stroke-width%3D%224%22%2F%3E%3Cpath d%3D%22M3 4h6M3 24h6M6 4v20%22 stroke%3D%22%23000%22 stroke-width%3D%221.6%22%2F%3E%3Cpath d%3D%22M14 4h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z%22 fill%3D%22%23612bd3%22 stroke%3D%22%23fff%22 stroke-width%3D%221.5%22%2F%3E%3Cpath d%3D%22M17 8h6M17 11h4%22 stroke%3D%22%23fff%22 stroke-width%3D%221.5%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") 6 14, text;
 }
+
+/* The app frame: a photo behind translucent panels. A panel paints a small,
+   already blurred copy of the same photo, fixed to the window so it lines up.
+   No backdrop-filter: it is slow, and it would become the anchor of every
+   position: fixed dropdown inside the panel. */
+.app-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-veil), url('/backdrop.webp') center / cover;
+}
+
+.glass-surface {
+  background: linear-gradient(var(--glass-tint), var(--glass-tint)),
+    url('/backdrop-soft.webp') center / cover fixed;
+}
+
+.glass {
+  @extend .glass-surface;
+  border: 1px solid var(--glass-line);
+}
+
+/* These greys are made for the solid surfaces and are too faint on glass */
+.dark .glass {
+  --new-table-text: var(--glass-muted);
+  --new-textItemBlur: var(--glass-muted);
+  --new-table-border: var(--glass-line);
+  --new-warn-soft: #3a2c13;
+  --new-warn-text: #efc27a;
+  --new-ok-soft: #1f3324;
+  --new-ok-text: #9ad7a7;
+  --new-accent-soft: #43231a;
+  --new-accent-text: #f7a37e;
+}
+
+.glass .repeated-strip {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent,
+    transparent 4px,
+    var(--glass-strip) 4px,
+    var(--glass-strip) 8px
+  );
+}
+
+.glass-control {
+  @extend .glass;
+  @apply h-[44px] rounded-full flex items-center text-newTextColor;
+}
+
+.glass-round {
+  @extend .glass-control;
+  @apply w-[44px] shrink-0 justify-center;
+}
+
+.glass-segments {
+  @extend .glass-control;
+  @apply p-[4px] text-[14px] select-none;
+
+  button {
+    @apply h-full px-[14px] rounded-full whitespace-nowrap text-glassMuted transition-colors;
+  }
+
+  button:hover {
+    @apply text-newTextColor;
+  }
+
+  button[aria-pressed='true'] {
+    @apply bg-glassOn text-glassOnText font-[500];
+  }
+}
+
+.glass-control :focus-visible,
+.glass button:focus-visible {
+  outline: 2px solid var(--new-btn-primary) !important;
+  outline-offset: 2px;
+}

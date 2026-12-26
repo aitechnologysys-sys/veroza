@@ -11,8 +11,8 @@ jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({
 jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string) => fallback,
 }));
-jest.mock('@gitroom/frontend/components/analytics/chart-social', () => ({
-  ChartSocial: () => null,
+jest.mock('@gitroom/frontend/components/analytics/glass.chart', () => ({
+  GlassChart: ({ axes }: any) => (axes ? '[large chart]' : '[small chart]'),
 }));
 jest.mock('@gitroom/frontend/components/layout/loading', () => ({
   LoadingComponent: () => null,
@@ -41,6 +41,39 @@ describe('RenderAnalytics', () => {
     const card = await show({ data: days(1000, 234) });
 
     expect(card.textContent).toContain('1,234');
+  });
+
+  it('adds up numbers that arrive as text', async () => {
+    const card = await show({
+      data: [
+        { total: '1000', date: '2026-12-01' },
+        { total: '234', date: '2026-12-02' },
+      ],
+    });
+
+    expect(card.textContent).toContain('1,234');
+  });
+
+  it('draws one large chart, for the first metric with days behind it', async () => {
+    mockFetch.mockResolvedValue({
+      json: async () => [
+        { label: 'Followers', data: days(5) },
+        { label: 'Views', data: days(1, 2) },
+        { label: 'Likes', data: days(3, 4) },
+      ],
+    });
+    const { container } = render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <RenderAnalytics integration={{ id: 'channel' } as any} date={7} />
+      </SWRConfig>
+    );
+    await screen.findByText('Views');
+
+    expect(container.textContent!.match(/\[(large|small) chart\]/g)).toEqual([
+      '[small chart]',
+      '[large chart]',
+      '[small chart]',
+    ]);
   });
 
   it('shows the average of a percentage', async () => {
@@ -92,7 +125,7 @@ describe('RenderAnalytics', () => {
         data: days(1, 2),
       });
 
-      const colour = look === 'good' ? '#32d583' : '#f97066';
+      const colour = look === 'good' ? 'text-okText' : 'text-accentText';
       expect(
         screen.getByText('12.0%').parentElement!.className
       ).toContain(colour);

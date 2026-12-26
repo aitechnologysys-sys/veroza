@@ -2,20 +2,19 @@
 
 import useSWR from 'swr';
 import { useCallback, useMemo, useState } from 'react';
-import { capitalize, orderBy } from 'lodash';
+import { capitalize, groupBy, orderBy } from 'lodash';
 import clsx from 'clsx';
 import ImageWithFallback from '@gitroom/react/helpers/image.with.fallback';
 import SafeImage from '@gitroom/react/helpers/safe.image';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { RenderAnalytics } from '@gitroom/frontend/components/platform-analytics/render.analytics';
-import { Select } from '@gitroom/react/form/select';
 import { Button } from '@gitroom/react/form/button';
 import { useRouter } from 'next/navigation';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import useCookie from 'react-use-cookie';
-import { SVGLine } from '@gitroom/frontend/components/launches/launches.component';
+import { HeaderSlot } from '@gitroom/frontend/components/new-layout/header.slot';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 const allowedIntegrations = [
   'facebook',
@@ -68,6 +67,18 @@ export const PlatformAnalytics = () => {
       ['desc', 'asc', 'asc']
     );
   }, [data]);
+  // by client, in the order of the calendar's channel panel
+  const groups: [string, any[]][] = useMemo(
+    () =>
+      orderBy(
+        Object.entries(
+          groupBy(sortedIntegrations, (p) => p.customer?.name || '')
+        ),
+        [([client]) => client],
+        ['asc']
+      ),
+    [sortedIntegrations]
+  );
   const currentIntegration = useMemo(() => {
     return sortedIntegrations[current];
   }, [current, sortedIntegrations]);
@@ -140,7 +151,7 @@ export const PlatformAnalytics = () => {
 
   if (isLoading) {
     return (
-      <div className="bg-newBgColorInner p-[20px] flex flex-1 flex-col gap-[15px] transition-all items-center justify-center">
+      <div className="glass p-[20px] flex flex-1 flex-col gap-[15px] items-center justify-center">
         <LoadingComponent />
       </div>
     );
@@ -148,11 +159,11 @@ export const PlatformAnalytics = () => {
 
   if (!sortedIntegrations.length && !isLoading) {
     return (
-      <div className="bg-newBgColorInner p-[20px] flex flex-col gap-[15px] transition-all flex-1 justify-center items-center text-center">
+      <div className="glass p-[20px] flex flex-col gap-[15px] flex-1 justify-center items-center text-center">
         <div>
           <img src="/peoplemarketplace.svg" />
         </div>
-        <div className="text-[48px]">
+        <div className="text-[32px] leading-[40px] font-[500]">
           {t('can_t_show_analytics_yet', "Can't show analytics yet")}
           <br />
           {t(
@@ -160,7 +171,7 @@ export const PlatformAnalytics = () => {
             'You have to add Social Media channels'
           )}
         </div>
-        <div className="text-[20px]">
+        <div className="text-[16px] text-glassMuted max-w-[640px]">
           {t('supported', 'Supported:')}
           {allowedIntegrations.map((p) => capitalize(p)).join(', ')}
         </div>
@@ -175,133 +186,129 @@ export const PlatformAnalytics = () => {
   }
   return (
     <>
+      {!!currentIntegration && (
+        <HeaderSlot name="sub">
+          {currentIntegration.name}
+          {!!options.length &&
+            `, ${options.find((p) => p.key === keys)?.value}`}
+        </HeaderSlot>
+      )}
+      <HeaderSlot name="tools">
+        <div className="glass-segments mobile:w-full">
+          {options.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              onClick={() => setKey(option.key)}
+              aria-pressed={option.key === keys}
+              className="mobile:flex-1"
+            >
+              {option.value}
+            </button>
+          ))}
+        </div>
+      </HeaderSlot>
       <div
         className={clsx(
-          'bg-newBgColorInner p-[20px] mobile:p-[12px] flex flex-col gap-[15px] transition-all mobile:w-full',
-          collapseMenu === '1' ? 'group sidebar w-[100px]' : 'w-[260px]'
+          'glass shrink-0 p-[20px] mobile:p-[12px] flex flex-col gap-[20px] mobile:w-full',
+          collapseMenu === '1' ? 'group sidebar w-[88px]' : 'w-[240px]'
         )}
       >
-        <div className="flex gap-[12px] flex-col">
-          <div className="flex items-center mobile:hidden">
-            <h2 className="group-[.sidebar]:hidden flex-1 text-[20px] font-[500]">
-              {t('channels')}
-            </h2>
+        <div className="flex items-center mobile:hidden">
+          <h2 className="group-[.sidebar]:hidden flex-1 text-[16px] font-[500]">
+            {t('channels')}
+          </h2>
+          <button
+            type="button"
+            aria-label={t('collapse_channels', 'Collapse channels')}
+            onClick={() => setCollapseMenu(collapseMenu === '1' ? '0' : '1')}
+            className="group-[.sidebar]:rotate-[180deg] group-[.sidebar]:mx-auto rounded-full hover:bg-glassCard w-[28px] h-[28px] flex items-center justify-center"
+          >
+            <svg width="7" height="13" viewBox="0 0 7 13" fill="none">
+              <path
+                d="M6 11.5L1 6.5L6 1.5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+        <div className="flex flex-col gap-[20px] mobile:flex-row mobile:gap-[4px] mobile:overflow-x-auto scrollbar scrollbar-thumb-glassLine scrollbar-track-transparent">
+          {groups.map(([client, channels]) => (
             <div
-              onClick={() => setCollapseMenu(collapseMenu === '1' ? '0' : '1')}
-              className="group-[.sidebar]:rotate-[180deg] group-[.sidebar]:mx-auto text-btnText bg-btnSimple rounded-[6px] w-[24px] h-[24px] flex items-center justify-center cursor-pointer select-none"
+              key={client}
+              className="flex flex-col gap-[4px] mobile:flex-row"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="7"
-                height="13"
-                viewBox="0 0 7 13"
-                fill="none"
-              >
-                <path
-                  d="M6 11.5L1 6.5L6 1.5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </div>
-          </div>
-          <div className="flex gap-[15px] mobile:gap-[12px] flex-col mobile:flex-row mobile:overflow-x-auto mobile:ps-[12px] mobile:pt-[6px] mobile:pb-[6px] scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor">
-            {sortedIntegrations.map((integration, index) => (
-              <div
-                key={integration.id}
-                onClick={() => {
-                  if (integration.refreshNeeded) {
-                    toaster.show(
-                      'Please refresh the integration from the calendar',
-                      'warning'
-                    );
-                    return;
-                  }
-                  setRefresh(true);
-                  setTimeout(() => {
-                    setRefresh(false);
-                  }, 10);
-                  setCurrent(index);
-                }}
-                className={clsx(
-                  'flex gap-[12px] items-center group/profile justify-center hover:bg-boxHover rounded-e-[8px] mobile:shrink-0',
-                  currentIntegration.id !== integration.id &&
-                    'opacity-20 hover:opacity-100 cursor-pointer'
-                )}
-              >
-                <div
+              {!!client && (
+                <div className="text-[13px] text-glassMuted truncate group-[.sidebar]:hidden mobile:hidden">
+                  {client}
+                </div>
+              )}
+              {channels.map((integration) => (
+                <button
+                  key={integration.id}
+                  type="button"
+                  aria-label={integration.name}
+                  aria-pressed={currentIntegration.id === integration.id}
+                  onClick={() => {
+                    if (integration.refreshNeeded) {
+                      toaster.show(
+                        'Please refresh the integration from the calendar',
+                        'warning'
+                      );
+                      return;
+                    }
+                    setRefresh(true);
+                    setTimeout(() => {
+                      setRefresh(false);
+                    }, 10);
+                    setCurrent(sortedIntegrations.indexOf(integration));
+                  }}
                   className={clsx(
-                    'relative rounded-full flex justify-center items-center gap-[6px]',
+                    'flex gap-[12px] items-center h-[48px] px-[8px] -mx-[8px] group-[.sidebar]:mx-0 group-[.sidebar]:justify-center mobile:mx-0 rounded-[14px] mobile:shrink-0 text-start transition-colors',
+                    currentIntegration.id === integration.id
+                      ? 'bg-glassCard'
+                      : 'hover:bg-glassCard',
                     integration.disabled && 'opacity-50'
                   )}
                 >
-                  {(integration.inBetweenSteps ||
-                    integration.refreshNeeded) && (
-                    <div className="absolute start-0 top-0 w-[39px] h-[46px] cursor-pointer">
-                      <div className="bg-red-500 w-[15px] h-[15px] rounded-full start-0 top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
+                  <div className="relative shrink-0">
+                    <ImageWithFallback
+                      fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
+                      src={integration.picture}
+                      className="rounded-full min-w-[32px] min-h-[32px] object-cover"
+                      alt={integration.identifier}
+                      width={32}
+                      height={32}
+                    />
+                    <SafeImage
+                      src={`/icons/platforms/${integration.identifier}.png`}
+                      className="rounded-full absolute z-10 -bottom-[3px] -end-[4px]"
+                      alt={integration.identifier}
+                      width={16}
+                      height={16}
+                    />
+                    {(integration.inBetweenSteps ||
+                      integration.refreshNeeded) && (
+                      <div className="absolute -start-[4px] -top-[4px] z-[2] w-[16px] h-[16px] rounded-full bg-red-600 text-white text-[11px] font-[600] flex justify-center items-center">
                         !
                       </div>
-                      <div className="bg-primary/60 w-[39px] h-[46px] start-0 top-0 absolute rounded-full z-[199]" />
-                    </div>
-                  )}
-                  <div className="h-full w-[4px] -ms-[12px] rounded-s-[3px] opacity-0 group-hover/profile:opacity-100 transition-opacity">
-                    <SVGLine />
+                    )}
                   </div>
-                  <ImageWithFallback
-                    fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
-                    src={integration.picture}
-                    className="rounded-[8px]"
-                    alt={integration.identifier}
-                    width={36}
-                    height={36}
-                  />
-                  <SafeImage
-                    src={`/icons/platforms/${integration.identifier}.png`}
-                    className="rounded-[8px] absolute z-10 bottom-[5px] -end-[5px] border border-fifth"
-                    alt={integration.identifier}
-                    width={18.41}
-                    height={18.41}
-                  />
-                </div>
-                <div
-                  className={clsx(
-                    'flex-1 whitespace-nowrap text-ellipsis overflow-hidden group-[.sidebar]:hidden mobile:hidden',
-                    integration.disabled && 'opacity-50'
-                  )}
-                >
-                  {integration.name}
-                </div>
-              </div>
-            ))}
-          </div>
+                  <span className="truncate group-[.sidebar]:hidden mobile:hidden">
+                    {integration.name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ))}
         </div>
       </div>
-      <div className="bg-newBgColorInner flex-1 flex-col flex p-[20px] mobile:p-[12px] gap-[12px]">
-        {!!options.length && (
-          <div className="flex-1 flex flex-col gap-[14px]">
-            <div className="max-w-[200px]">
-              <Select
-                label=""
-                name="date"
-                disableForm={true}
-                hideErrors={true}
-                onChange={(e) => setKey(+e.target.value)}
-              >
-                {options.map((option) => (
-                  <option key={option.key} value={option.key}>
-                    {option.value}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex-1">
-              {!!keys && !!currentIntegration && !refresh && (
-                <RenderAnalytics integration={currentIntegration} date={keys} />
-              )}
-            </div>
-          </div>
+      <div className="flex-1 min-w-0">
+        {!!options.length && !!keys && !!currentIntegration && !refresh && (
+          <RenderAnalytics integration={currentIntegration} date={keys} />
         )}
       </div>
     </>

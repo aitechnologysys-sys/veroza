@@ -2,7 +2,7 @@
 
 export const Logo = () => {
   return (
-    <div className="mt-[8px] min-w-[60px] min-h-[60px] w-[60px] h-[60px]">
+    <div className="min-w-[48px] min-h-[48px] w-[48px] h-[48px]">
       {/* Theme-matched, same convention as the wordmark in
           logo-text.component.tsx: the asset named for a theme renders in it.
           Both are the transparent derivatives, 03 and 04 minus their tiles, so

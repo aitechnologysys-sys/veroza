@@ -7,7 +7,7 @@ import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { BillingHistory } from '@gitroom/frontend/components/billing/billing.history.component';
 
-export const InvoicesComponent: FC = () => {
+export const InvoicesComponent: FC<{ label?: string }> = ({ label }) => {
   const { billingEnabled, isGeneral } = useVariables();
   const { openModal } = useModals();
   const user = useUser();
@@ -27,7 +27,7 @@ export const InvoicesComponent: FC = () => {
 
   return (
     <div
-      className="hover:text-newTextColor cursor-pointer"
+      className="hover:text-newTextColor cursor-pointer flex items-center gap-[12px]"
       data-tooltip-id="tooltip"
       data-tooltip-content={t('billing_history', 'Billing History')}
       onClick={handleClick}
@@ -48,6 +48,7 @@ export const InvoicesComponent: FC = () => {
         <line x1="8" y1="13" x2="16" y2="13" />
         <line x1="8" y1="17" x2="16" y2="17" />
       </svg>
+      {label}
     </div>
   );
 };

@@ -169,7 +169,10 @@ const NotificationComponent = () => {
   return (
     // on phones the popup spans the top bar instead of hanging off the bell
     <div className="relative mobile:static" ref={ref}>
-      <div className="cursor-pointer select-none" onClick={changeShow}>
+      <div
+        className="glass-round cursor-pointer select-none"
+        onClick={changeShow}
+      >
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="24"

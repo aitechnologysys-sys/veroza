@@ -1,17 +1,36 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
+import { useSWRConfig } from 'swr';
+import { orderBy } from 'lodash';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { fromUtc } from '@gitroom/frontend/components/layout/set.timezone';
-import { useCalendar } from '@gitroom/frontend/components/launches/calendar.context';
+import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
+import { useSets } from '@gitroom/frontend/components/launches/helpers/use.sets';
+import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { SetSelectionModal } from '@gitroom/frontend/components/launches/calendar';
 import { AddEditModal } from '@gitroom/frontend/components/new-launch/add.edit.modal';
-import { ModalWrapperComponent } from '@gitroom/frontend/components/new-launch/modal.wrapper.component';
 
 export const NewPost = () => {
   const fetch = useFetch();
   const modal = useModals();
-  const { integrations, reloadCalendarView, sets } = useCalendar();
+  const { data: channels, isLoading } = useIntegrationList();
+  const { data: sets = [] } = useSets();
+  const { mutate } = useSWRConfig();
+  const integrations: Integrations[] = useMemo(
+    () =>
+      orderBy(
+        channels,
+        ['type', 'disabled', 'identifier'],
+        ['desc', 'asc', 'asc']
+      ),
+    [channels]
+  );
+  // The button sits in the top bar, outside the page that shows the posts:
+  // every list of posts on screen has a key that starts with /posts-
+  const reloadPosts = useCallback(() => {
+    mutate((key) => typeof key === 'string' && key.startsWith('/posts-'));
+  }, [mutate]);
   const t = useT();
 
   const createAPost = useCallback(async () => {
@@ -65,7 +84,7 @@ export const NewPost = () => {
           }))}
           {...(set?.content ? { set: JSON.parse(set.content) } : {})}
           reopenModal={createAPost}
-          mutate={reloadCalendarView}
+          mutate={reloadPosts}
           integrations={integrations}
           date={fromUtc(date)}
         />
@@ -73,11 +92,18 @@ export const NewPost = () => {
       size: '80%',
       title: ``,
     });
-  }, [integrations, sets]);
+  }, [integrations, sets, reloadPosts]);
+
+  if (!isLoading && !integrations.length) {
+    return null;
+  }
+
   return (
     <button
       onClick={createAPost}
-      className="text-white flex-1 pt-[12px] pb-[14px] ps-[16px] pe-[20px] group-[.sidebar]:p-0 min-h-[44px] max-h-[44px] rounded-md bg-btnPrimary flex justify-center items-center gap-[5px] outline-none"
+      disabled={isLoading}
+      aria-label={t('create_new_post', 'Create Post')}
+      className="shrink-0 text-white h-[44px] ps-[16px] pe-[20px] tablet:p-0 tablet:w-[44px] rounded-full bg-btnPrimary hover:brightness-110 transition flex justify-center items-center gap-[6px]"
     >
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -95,7 +121,7 @@ export const NewPost = () => {
           strokeLinejoin="round"
         />
       </svg>
-      <div className="flex-1 text-start text-[14px] group-[.sidebar]:hidden">
+      <div className="text-[14px] font-[500] tablet:hidden">
         {t('create_new_post', 'Create Post')}
       </div>
     </button>

@@ -32,14 +32,12 @@ import { Impersonate } from '@gitroom/frontend/components/layout/impersonate';
 import { AnnouncementBanner } from '@gitroom/frontend/components/layout/announcement.banner';
 import { Title } from '@gitroom/frontend/components/layout/title';
 import { TopMenu } from '@gitroom/frontend/components/layout/top.menu';
-import { LanguageComponent } from '@gitroom/frontend/components/layout/language.component';
-import { ChromeExtensionComponent } from '@gitroom/frontend/components/layout/chrome.extension.component';
 import NotificationComponent from '@gitroom/frontend/components/notifications/notification.component';
 import { OrganizationSelector } from '@gitroom/frontend/components/layout/organization.selector';
-import { InvoicesComponent } from '@gitroom/frontend/components/layout/invoices.component';
-import { StreakComponent } from '@gitroom/frontend/components/layout/streak.component';
 import { PreConditionComponent } from '@gitroom/frontend/components/layout/pre-condition.component';
-import { AttachToFeedbackIcon } from '@gitroom/frontend/components/new-layout/sentry.feedback.component';
+import { MoreMenu } from '@gitroom/frontend/components/new-layout/more.menu';
+import { HeaderTarget } from '@gitroom/frontend/components/new-layout/header.slot';
+import { NewPost } from '@gitroom/frontend/components/launches/new.post';
 import { FirstBillingComponent } from '@gitroom/frontend/components/billing/first.billing.component';
 import { TrialTracker } from '@gitroom/frontend/components/layout/gtm.component';
 import { setSentryUser } from '@gitroom/react/sentry/initialize.sentry.client';
@@ -100,16 +98,17 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
             <ContinueProvider />
             <div
               className={clsx(
-                'flex flex-col min-h-screen min-w-screen text-newTextColor p-[12px] mobile:p-[8px] mobile:pb-[80px]'
+                'flex flex-col min-h-screen min-w-screen text-newTextColor p-[24px] mobile:p-[8px] mobile:pb-[80px]'
               )}
             >
+              <div className="app-backdrop" />
               <div>{user?.admin ? <Impersonate /> : <div />}</div>
               {user.tier === 'FREE' && isGeneral && billingEnabled ? (
                 <FirstBillingComponent />
               ) : (
                 <>
                   <AnnouncementBanner />
-                  <div className="flex-1 flex gap-[8px] mobile:gap-0">
+                  <div className="flex-1 flex gap-[16px] mobile:gap-0">
                     <Support />
                     {menuOpen && (
                       <div
@@ -119,7 +118,7 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                     )}
                     <div
                       className={clsx(
-                        'flex flex-col bg-newBgColorInner w-[80px] rounded-[12px] mobile:fixed mobile:top-0 mobile:bottom-0 mobile:start-0 mobile:z-[491] mobile:rounded-none mobile:overflow-y-auto mobile:overflow-x-hidden',
+                        'glass flex flex-col w-[80px] shrink-0 rounded-[28px] mobile:fixed mobile:top-0 mobile:bottom-0 mobile:start-0 mobile:z-[491] mobile:rounded-none mobile:overflow-y-auto mobile:overflow-x-hidden',
                         !menuOpen && 'mobile:hidden'
                       )}
                       onClick={() => setMenuOpen(false)}
@@ -127,11 +126,11 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                       <div
                         id="left-menu"
                         className={clsx(
-                          'fixed h-full w-[64px] start-[20px] flex flex-1 top-0 mobile:static mobile:h-auto mobile:min-h-full mobile:mx-auto',
+                          'fixed h-full w-[64px] start-[32px] flex flex-1 top-0 mobile:static mobile:h-auto mobile:min-h-full mobile:mx-auto',
                           user?.admin && 'pt-[52px] max-h-[1000px]:w-[500px]'
                         )}
                       >
-                        <div className="flex flex-col h-full gap-[32px] mobile:gap-[16px] flex-1 pt-[12px] pb-[20px] mobile:pb-[12px]">
+                        <div className="flex flex-col h-full gap-[24px] mobile:gap-[16px] flex-1 pt-[40px] mobile:pt-[12px] pb-[40px] mobile:pb-[12px]">
                           <div className="flex justify-center">
                             <Logo />
                           </div>
@@ -139,11 +138,11 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                         </div>
                       </div>
                     </div>
-                    <div className="flex-1 min-w-0 bg-newBgLineColor rounded-[12px] overflow-hidden flex flex-col gap-[1px] blurMe">
+                    <div className="flex-1 min-w-0 flex flex-col gap-[16px] mobile:gap-[12px] blurMe">
                       {/* relative: the notifications popup spans this bar on phones */}
-                      <div className="relative flex bg-newBgColorInner h-[80px] mobile:h-[64px] px-[20px] mobile:px-[12px] gap-[12px] items-center">
+                      <div className="relative z-[30] flex flex-wrap items-center gap-[8px] min-h-[64px] mobile:min-h-[48px]">
                         <button
-                          className="hidden mobile:flex items-center justify-center w-[36px] h-[36px] -ms-[6px] rounded-[8px] text-textItemBlur hover:text-newTextColor hover:bg-boxFocused"
+                          className="glass-round !hidden mobile:!flex"
                           onClick={() => setMenuOpen(true)}
                           aria-label="Open menu"
                         >
@@ -162,30 +161,21 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                             />
                           </svg>
                         </button>
-                        <div className="text-[24px] mobile:text-[20px] font-[600] flex flex-1 min-w-0">
+                        <div className="flex-1 min-w-0">
                           <Title />
+                          <HeaderTarget name="sub" />
                         </div>
-                        <div className="flex gap-[20px] mobile:gap-[14px] mobile:items-center text-textItemBlur">
-                          <StreakComponent />
-                          <div className="w-[1px] h-[20px] bg-blockSeparator mobile:hidden" />
+                        <HeaderTarget name="tools" />
+                        <div className="glass-control px-[12px] empty:hidden">
                           <OrganizationSelector />
-                          <InvoicesComponent />
-                          <div className="hover:text-newTextColor">
-                            <ModeComponent />
-                          </div>
-                          <div className="w-[1px] h-[20px] bg-blockSeparator mobile:hidden" />
-                          <LanguageComponent />
-                          <div className="contents mobile:hidden">
-                            <ChromeExtensionComponent />
-                          </div>
-                          <div className="w-[1px] h-[20px] bg-blockSeparator mobile:hidden" />
-                          <div className="contents mobile:hidden">
-                            <AttachToFeedbackIcon />
-                          </div>
-                          <NotificationComponent />
                         </div>
+                        <ModeComponent />
+                        <NotificationComponent />
+                        <MoreMenu />
+                        <NewPost />
                       </div>
-                      <div className="flex flex-1 min-w-0 gap-[1px] mobile:flex-col">
+                      {/* a page is one or more panels side by side */}
+                      <div className="flex flex-1 min-w-0 gap-[16px] mobile:gap-[12px] mobile:flex-col child:rounded-[24px] mobile:child:rounded-[18px]">
                         {children}
                       </div>
                     </div>

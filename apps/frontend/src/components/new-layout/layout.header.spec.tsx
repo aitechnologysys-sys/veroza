@@ -77,9 +77,11 @@ jest.mock('@gitroom/frontend/components/new-layout/sentry.feedback.component', (
 jest.mock('@gitroom/frontend/components/billing/first.billing.component', () => ({
   FirstBillingComponent: mockPart('first-billing'),
 }));
+jest.mock('@gitroom/frontend/components/launches/new.post', () => ({ NewPost: mockPart('create-post') }));
 jest.mock('@gitroom/frontend/components/layout/gtm.component', () => ({ TrialTracker: mockPart('trial') }));
 
 import { LayoutComponent } from '@gitroom/frontend/components/new-layout/layout.component';
+import { HeaderSlot } from '@gitroom/frontend/components/new-layout/header.slot';
 
 const show = (user: any = {}) => {
   mockState.user = { id: 'u', orgId: 'o', tier: 'PRO', ...user };
@@ -107,6 +109,7 @@ describe('app frame', () => {
       'notifications',
       'support',
       'announcement',
+      'create-post',
     ]) {
       expect(screen.getAllByTestId(part)).toHaveLength(1);
     }
@@ -124,6 +127,24 @@ describe('app frame', () => {
 
     expect(screen.getByTestId('first-billing')).toBeTruthy();
     expect(screen.queryByText('the page')).toBeNull();
+  });
+
+  it('the rest of the top bar is behind the More button', () => {
+    show();
+    const rest = screen.getByTestId('language').parentElement!;
+    expect(rest.className).toContain('!hidden');
+    fireEvent.click(screen.getByLabelText('More options'));
+
+    expect(rest.className).not.toContain('!hidden');
+    fireEvent.click(screen.getByTestId('language'));
+    expect(rest.className).toContain('!hidden');
+  });
+
+  it('a page puts its own controls in the top bar', () => {
+    mockState.user = { id: 'u', orgId: 'o', tier: 'PRO' };
+    render(createElement(LayoutComponent, null, createElement(HeaderSlot, { name: 'tools' }, 'week or month')));
+
+    expect(document.getElementById('header-tools')!.textContent).toBe('week or month');
   });
 
   it('the phone menu opens from its button', () => {

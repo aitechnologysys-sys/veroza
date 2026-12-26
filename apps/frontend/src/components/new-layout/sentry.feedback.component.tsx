@@ -4,7 +4,7 @@ import { FC, useEffect, useRef, useState } from 'react';
 import * as Sentry from '@sentry/nextjs';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 
-export const AttachToFeedbackIcon: FC = () => {
+export const AttachToFeedbackIcon: FC<{ label?: string }> = ({ label }) => {
   const { sentryDsn } = useVariables();
   const [feedback, setFeedback] = useState<any>();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -34,7 +34,7 @@ export const AttachToFeedbackIcon: FC = () => {
       ref={buttonRef}
       type="button"
       aria-label="Feedback"
-      className="hover:text-newTextColor"
+      className="hover:text-newTextColor flex items-center gap-[12px]"
     >
       <svg
         width="24"
@@ -48,6 +48,7 @@ export const AttachToFeedbackIcon: FC = () => {
           fill="currentColor"
         />
       </svg>
+      {label}
     </button>
   );
 };

@@ -10,5 +10,5 @@ export const Title = () => {
     return menuItems.find((item) => path.indexOf(item.path) > -1)?.name;
   }, [path]);
 
-  return <h1 className="truncate">{currentTitle}</h1>;
+  return <h1 className="truncate text-[32px] leading-[40px] mobile:text-[22px] mobile:leading-[28px] font-[500]">{currentTitle}</h1>;
 };

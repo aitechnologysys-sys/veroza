@@ -6,6 +6,7 @@ import {
   CreationMethod,
   Post,
   State,
+  PostApprovalEventType,
   PostApprovalStatus,
 } from '@prisma/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
@@ -292,6 +293,18 @@ export class PostsRepository {
     const skip = page * limit;
 
     const stateFilter = query.state || 'all';
+    const needsClient = {
+      state: State.DRAFT,
+      approval: {
+        status: {
+          in: [
+            PostApprovalStatus.WAITING,
+            PostApprovalStatus.CHANGES,
+            PostApprovalStatus.MISSED,
+          ],
+        },
+      },
+    };
     const stateAndDate =
       stateFilter === 'scheduled'
         ? {
@@ -301,6 +314,8 @@ export class PostsRepository {
         ? { state: State.DRAFT }
         : stateFilter === 'published'
         ? { state: State.PUBLISHED }
+        : stateFilter === 'needs-client'
+        ? needsClient
         : {
             state: {
               in: [State.QUEUE, State.DRAFT, State.PUBLISHED, State.ERROR],
@@ -323,24 +338,13 @@ export class PostsRepository {
       ...stateAndDate,
       // Published posts were already posted (publishDate in the past), so fetch
       // all of them; everything else stays upcoming. Ordering handles the rest.
-      ...(stateFilter === 'published'
+      ...(stateFilter === 'published' || stateFilter === 'needs-client'
         ? {}
         : {
             OR: [
               { publishDate: { gte: dayjs.utc().toDate() } },
               // Still needs someone, although its time passed
-              {
-                state: State.DRAFT,
-                approval: {
-                  status: {
-                    in: [
-                      PostApprovalStatus.WAITING,
-                      PostApprovalStatus.CHANGES,
-                      PostApprovalStatus.MISSED,
-                    ],
-                  },
-                },
-              },
+              needsClient,
             ],
           }),
       deletedAt: null as Date | null,
@@ -381,7 +385,18 @@ export class PostsRepository {
           intervalInDays: true,
           group: true,
           creationMethod: true,
-          approval: { select: { status: true } },
+          approval: {
+            select: {
+              status: true,
+              version: true,
+              events: {
+                where: { type: PostApprovalEventType.CHANGES },
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+                select: { note: true },
+              },
+            },
+          },
           tags: {
             where: {
               tag: {
@@ -406,7 +421,18 @@ export class PostsRepository {
     ]);
 
     return {
-      posts,
+      posts: posts.map(({ approval, ...post }) => ({
+        ...post,
+        approval: approval && {
+          status: approval.status,
+          version: approval.version,
+          // answered since: the old wish no longer counts
+          note:
+            approval.status === PostApprovalStatus.CHANGES
+              ? approval.events[0]?.note || null
+              : null,
+        },
+      })),
       total,
       page,
       limit,

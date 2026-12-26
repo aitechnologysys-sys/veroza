@@ -102,8 +102,8 @@ export const SelectChannels: FC<{
         data-tooltip-content={t('select_channels_tooltip', 'Select Channels')}
         onClick={openClose}
         className={clsx(
-          'relative z-[20] cursor-pointer h-[42px] rounded-[8px] px-[12px] border flex items-center',
-          open || !allSelected ? 'border-[#c2410c]' : 'border-newColColor'
+          'glass-control relative z-[20] cursor-pointer px-[13px]',
+          (open || !allSelected) && '!border-btnPrimary'
         )}
       >
         <FilterIcon />
@@ -111,7 +111,7 @@ export const SelectChannels: FC<{
       {open && (
         <div
           style={pos}
-          className="flex flex-col fixed py-[12px] bg-newBgColorInner menu-shadow min-w-[250px] max-h-[320px] overflow-y-auto"
+          className="flex flex-col fixed mt-[8px] py-[12px] rounded-[16px] border border-glassLine bg-newBgColorInner menu-shadow min-w-[250px] max-h-[320px] overflow-y-auto"
         >
           <div className="p-[12px] hover:bg-newBgColor text-[14px] font-[600] flex items-center">
             <Checkbox

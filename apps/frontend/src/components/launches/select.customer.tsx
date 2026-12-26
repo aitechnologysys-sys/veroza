@@ -112,8 +112,8 @@ export const SelectCustomer: FC<{
         data-tooltip-content={t('select_customer_tooltip', 'Select Customer')}
         onClick={openClose}
         className={clsx(
-          'relative z-[20] cursor-pointer h-[42px] rounded-[8px] pl-[16px] pr-[12px] gap-[8px] border flex items-center',
-          open ? 'border-[#c2410c]' : 'border-newColColor'
+          'glass-control relative z-[20] cursor-pointer pl-[16px] pr-[12px] gap-[8px]',
+          open && '!border-btnPrimary'
         )}
       >
         <div>
@@ -126,7 +126,7 @@ export const SelectCustomer: FC<{
       {open && (
         <div
           style={pos}
-          className="flex flex-col fixed pt-[12px] bg-newBgColorInner menu-shadow min-w-[250px]"
+          className="flex flex-col fixed mt-[8px] py-[12px] rounded-[16px] border border-glassLine bg-newBgColorInner menu-shadow min-w-[250px]"
         >
           <div className="text-[14px] font-[600] px-[12px] mb-[5px]">
             {t('customers', 'Customers')}

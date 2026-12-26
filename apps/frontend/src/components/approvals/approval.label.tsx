@@ -62,7 +62,7 @@ const warning = icon(
 );
 
 const LOOKS: Record<Label, { icon: ReactNode; color: string }> = {
-  waiting: { icon: clock, color: 'bg-warnText text-newBgColorInner' },
+  waiting: { icon: clock, color: 'bg-warnSoft text-warnText' },
   'no-answer': { icon: warning, color: 'bg-warnSoft text-warnText' },
   missed: { icon: warning, color: 'bg-accentSoft text-accentText' },
   changes: {
@@ -123,8 +123,8 @@ export const ApprovalLabel: FC<{
         onClick?.();
       }}
       className={clsx(
-        'max-w-full inline-flex items-center gap-[4px] rounded-[6px] py-[3px] text-[12px] leading-[14px] font-[600] text-start cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-btnPrimary',
-        compact ? 'px-[4px]' : 'px-[6px]',
+        'max-w-full inline-flex items-center gap-[4px] rounded-full py-[3px] text-[12px] leading-[14px] font-[600] text-start cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-btnPrimary',
+        compact ? 'px-[6px]' : 'px-[8px]',
         LOOKS[label].color,
         // Its time has passed
         (label === 'missed' || label === 'no-answer') &&

@@ -97,7 +97,12 @@
        every other surface token stays solid. */
     --glass-tint: rgba(30, 26, 20, 0.76);
     --glass-line: rgba(255, 255, 255, 0.12);
+    --glass-edge: rgba(255, 255, 255, 0.12);
+    --glass-shadow: none;
+    --glass-photo: url('/backdrop.webp');
+    --glass-photo-soft: url('/backdrop-soft.webp');
     --glass-card: rgba(255, 255, 255, 0.1);
+    --glass-field: rgba(255, 255, 255, 0.07);
     --glass-muted: #cdc4b5;
     --glass-on: #f7f3ec;
     --glass-on-text: #191712;
@@ -179,14 +184,19 @@
     --youtube-button: #191712;
     --youtube-action-color: #F4F1EA;
     --youtube-svg-border: #191712;
-    --glass-tint: rgba(253, 252, 250, 0.88);
-    --glass-line: rgba(25, 23, 18, 0.12);
-    --glass-card: #ffffff;
-    --glass-muted: #5f5b52;
+    --glass-tint: rgba(255, 254, 252, 0.62);
+    --glass-line: rgba(25, 23, 18, 0.13);
+    --glass-edge: rgba(255, 255, 255, 0.85);
+    --glass-shadow: 0 16px 36px -20px rgba(56, 42, 22, 0.42), 0 1px 3px rgba(56, 42, 22, 0.1);
+    --glass-photo: url('/backdrop-light.webp');
+    --glass-photo-soft: url('/backdrop-light-soft.webp');
+    --glass-card: rgba(255, 255, 255, 0.78);
+    --glass-field: rgba(255, 255, 255, 0.5);
+    --glass-muted: #4a463e;
     --glass-on: #191712;
     --glass-on-text: #f7f3ec;
-    --glass-strip: rgba(25, 23, 18, 0.04);
-    --glass-veil: linear-gradient(180deg, rgba(247, 246, 243, 0.9), rgba(247, 246, 243, 0.72) 180px);
+    --glass-strip: rgba(25, 23, 18, 0.03);
+    --glass-veil: linear-gradient(180deg, rgba(250, 248, 244, 0.72), rgba(250, 248, 244, 0.12) 180px);
     --chart-main: #c2410c;
     --chart-quiet: #8d8475;
   }

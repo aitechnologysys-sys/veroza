@@ -102,12 +102,18 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
               )}
             >
               <div className="app-backdrop" />
-              <div>{user?.admin ? <Impersonate /> : <div />}</div>
+              {!!user?.admin && (
+                <div className="mb-[8px]">
+                  <Impersonate />
+                </div>
+              )}
               {user.tier === 'FREE' && isGeneral && billingEnabled ? (
                 <FirstBillingComponent />
               ) : (
                 <>
-                  <AnnouncementBanner />
+                  <div className="[&>*]:mb-[8px]">
+                    <AnnouncementBanner />
+                  </div>
                   <div className="flex-1 flex gap-[16px] mobile:gap-0">
                     <Support />
                     {menuOpen && (

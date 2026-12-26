@@ -937,30 +937,58 @@ select {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: var(--glass-veil), url('/backdrop.webp') center / cover;
+  background: var(--glass-veil), var(--glass-photo) center / cover;
 }
 
 .glass-surface {
   background: linear-gradient(var(--glass-tint), var(--glass-tint)),
-    url('/backdrop-soft.webp') center / cover fixed;
+    var(--glass-photo-soft) center / cover fixed;
 }
 
 .glass {
   @extend .glass-surface;
-  border: 1px solid var(--glass-line);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
 }
 
 /* These greys are made for the solid surfaces and are too faint on glass */
-.dark .glass {
+.dark .glass,
+.light .glass {
   --new-table-text: var(--glass-muted);
   --new-textItemBlur: var(--glass-muted);
   --new-table-border: var(--glass-line);
+}
+
+.dark .glass {
   --new-warn-soft: #3a2c13;
   --new-warn-text: #efc27a;
   --new-ok-soft: #1f3324;
   --new-ok-text: #9ad7a7;
   --new-accent-soft: #43231a;
   --new-accent-text: #f7a37e;
+}
+
+/* A page made of the solid surfaces: the page turns to glass, and the boxes
+   and fields inside it to thinner and brighter panes. */
+.glass-page {
+  @extend .glass;
+  --new-border: var(--glass-line);
+  --color-fifth: var(--glass-line);
+  --new-bgColorInner: var(--glass-card);
+  --new-bgColor: var(--glass-field);
+  --new-table-header: var(--glass-field);
+  --color-sixth: var(--glass-field);
+  --color-input: var(--glass-field);
+  --new-col-color: var(--glass-field);
+  --new-settings: var(--glass-field);
+  --new-box-hover: var(--glass-field);
+  --new-card-hover: var(--glass-field);
+  --preview-box-shadow: none;
+}
+
+/* the upload progress: an empty bar while nothing is uploading */
+.glass-page .uppyChange {
+  background: none;
 }
 
 .glass .repeated-strip {

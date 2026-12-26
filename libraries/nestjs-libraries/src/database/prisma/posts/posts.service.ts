@@ -50,6 +50,7 @@ import { timer } from '@gitroom/helpers/utils/timer';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
+import { getPostPicture } from '@gitroom/helpers/utils/post.picture';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { stripLinks } from '@gitroom/helpers/utils/strip.links';
 import { isRepeatPostsEnabled } from '@gitroom/helpers/utils/feature.flags';
@@ -501,8 +502,12 @@ export class PostsService {
   }
 
   async getPostsMinified(orgId: string, query: GetPostsDto) {
+    const posts = await this._postRepository.getPosts(orgId, query, true);
     return minifyPosts({
-      posts: await this._postRepository.getPosts(orgId, query),
+      posts: posts.map(({ image, ...post }) => ({
+        ...post,
+        picture: getPostPicture(image),
+      })),
     });
   }
 

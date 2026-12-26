@@ -1,6 +1,7 @@
 'use client';
 
 import React, { ReactNode, useCallback, useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Logo } from '@gitroom/frontend/components/new-layout/logo';
 const ModeComponent = dynamic(
   () => import('@gitroom/frontend/components/layout/mode.component'),
@@ -10,7 +11,6 @@ const ModeComponent = dynamic(
 );
 
 import clsx from 'clsx';
-import dynamic from 'next/dynamic';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { usePathname, useSearchParams } from 'next/navigation';

@@ -10,22 +10,32 @@ interface AnalyticsDataItem {
   label: string;
   data: Array<{ total: number; date: string }>;
   average?: boolean;
+  unit?: 'seconds';
+  lowerIsBetter?: boolean;
   percentageChange?: number;
 }
 
-const TrendIndicator: FC<{ value: number; average?: boolean }> = ({
-  value,
-  average,
-}) => {
-  if (value === 0) return null;
+const formatSeconds = (value: number) => {
+  const seconds = Math.round(value);
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
+};
+
+const TrendIndicator: FC<{
+  value: number;
+  points: boolean;
+  lowerIsBetter?: boolean;
+}> = ({ value, points, lowerIsBetter }) => {
+  const displayValue = Math.abs(value).toFixed(1);
+  if (displayValue === '0.0') return null;
 
   const isPositive = value > 0;
-  const displayValue = Math.abs(value).toFixed(1);
+  const isGood = isPositive !== !!lowerIsBetter;
 
   return (
     <div
       className={`flex items-center gap-[4px] text-[13px] font-medium ${
-        isPositive ? 'text-[#32d583]' : 'text-[#f97066]'
+        isGood ? 'text-[#32d583]' : 'text-[#f97066]'
       }`}
     >
       <svg
@@ -42,7 +52,7 @@ const TrendIndicator: FC<{ value: number; average?: boolean }> = ({
       </svg>
       <span>
         {displayValue}
-        {average ? 'pp' : '%'}
+        {points ? 'pp' : '%'}
       </span>
     </div>
   );
@@ -87,7 +97,11 @@ const AnalyticsCard: FC<{
             </span>
           </div>
           {item.percentageChange !== undefined && (
-            <TrendIndicator value={item.percentageChange} average={item.average} />
+            <TrendIndicator
+              value={item.percentageChange}
+              points={!!item.average && item.unit !== 'seconds'}
+              lowerIsBetter={item.lowerIsBetter}
+            />
           )}
         </div>
 
@@ -221,6 +235,9 @@ export const RenderAnalytics: FC<{
       const value =
         (p?.data.reduce((acc: number, curr: { total: number }) => acc + curr.total, 0) || 0) /
         (p.average ? p.data.length : 1);
+      if (p.unit === 'seconds') {
+        return formatSeconds(value);
+      }
       if (p.average) {
         return value.toFixed(2) + '%';
       }

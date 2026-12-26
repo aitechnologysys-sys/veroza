@@ -12,6 +12,11 @@ import {
   AnalyticsData,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import {
+  daysForTrend,
+  TREND_PROVIDERS,
+  withTrends,
+} from '@gitroom/nestjs-libraries/integrations/analytics.trend';
 import { Integration, Organization } from '@prisma/client';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import dayjs from 'dayjs';
@@ -603,10 +608,15 @@ export class IntegrationService {
 
     if (integrationProvider.analytics) {
       try {
-        const loadAnalytics = await integrationProvider.analytics(
-          getIntegration.internalId,
-          getIntegration.token,
-          days
+        const loadAnalytics = await this.addTrends(
+          integrationProvider,
+          getIntegration,
+          days,
+          await integrationProvider.analytics(
+            getIntegration.internalId,
+            getIntegration.token,
+            days
+          )
         );
         await ioRedis.set(
           `integration:${org.id}:${integration}:${days}`,
@@ -625,6 +635,34 @@ export class IntegrationService {
     }
 
     return [];
+  }
+
+  private async addTrends(
+    provider: SocialProvider,
+    integration: Integration,
+    days: number,
+    analytics: AnalyticsData[]
+  ): Promise<AnalyticsData[]> {
+    if (
+      !analytics.length ||
+      !TREND_PROVIDERS.includes(integration.providerIdentifier)
+    ) {
+      return analytics;
+    }
+
+    try {
+      return withTrends(
+        analytics,
+        await provider.analytics!(
+          integration.internalId,
+          integration.token,
+          daysForTrend(days)
+        )
+      );
+    } catch (err) {
+      // The numbers matter more than the trend
+      return analytics;
+    }
   }
 
   customers(orgId: string) {

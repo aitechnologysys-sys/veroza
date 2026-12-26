@@ -5,6 +5,11 @@ import { withSentryConfig } from '@sentry/nextjs';
 const nextConfig = {
   experimental: {
     proxyTimeout: 90_000,
+    // No upgrade reminders from `next dev`/`next build`: they stop the command
+    // when a coding agent runs it, and add an upgrade block to AGENTS.md.
+    // Upgrades are done deliberately instead. See
+    // https://nextjs.org/docs/app/api-reference/config/next-config-js/agentUpgrade
+    agentUpgrade: false,
   },
   // Document-Policy header for browser profiling
   async headers() {

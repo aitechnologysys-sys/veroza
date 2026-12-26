@@ -990,13 +990,12 @@
   "today_failed": "Vos publications n'ont pas pu être chargées.",
   "today_going_out": "Publié aujourd'hui",
   "today_waiting_count": "En attente d'un client",
-  "today_changes": "Modifications à faire",
+  "today_changes": "À traiter",
   "today_nothing_today": "Rien ne part aujourd'hui.",
   "today_next": "À suivre",
   "today_nothing_next": "Rien n'est prévu après aujourd'hui pour les deux prochaines semaines.",
   "today_no_channels": "Connectez un canal : vous verrez ici ce qui part aujourd'hui et ce qui attend un client.",
   "today_add_channel": "Ajouter un canal dans le calendrier",
   "today_client": "Client",
-  "all_clients": "Tous les clients",
-  "link_copied": "Lien copié"
+  "all_clients": "Tous les clients"
 }

@@ -990,13 +990,12 @@
   "today_failed": "Não foi possível carregar as suas publicações.",
   "today_going_out": "Sai hoje",
   "today_waiting_count": "À espera de um cliente",
-  "today_changes": "Alterações a fazer",
+  "today_changes": "Precisa de si",
   "today_nothing_today": "Hoje não sai nada.",
   "today_next": "A seguir",
   "today_nothing_next": "Não há nada planeado depois de hoje para as próximas duas semanas.",
   "today_no_channels": "Ligue um canal e aqui verá o que sai hoje e o que espera por um cliente.",
   "today_add_channel": "Adicionar um canal no calendário",
   "today_client": "Cliente",
-  "all_clients": "Todos os clientes",
-  "link_copied": "Link copiado"
+  "all_clients": "Todos os clientes"
 }

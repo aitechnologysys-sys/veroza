@@ -8,8 +8,6 @@ dayjs.extend(isoWeek);
 
 export type TodayPost = Post & {
   integration: Integration;
-  // only a repeating post has it: the day of this copy
-  actualDate?: string;
   approval?: {
     status: PostApprovalStatus;
     version?: number;
@@ -29,7 +27,7 @@ export const STATUSES = [
 export type Status = (typeof STATUSES)[number];
 
 export const postDate = (post: TodayPost): dayjs.Dayjs =>
-  fromUtc(post.actualDate || post.publishDate);
+  fromUtc(post.publishDate);
 
 export const postStatus = (post: TodayPost): Status => {
   const label = getApprovalLabel(post);

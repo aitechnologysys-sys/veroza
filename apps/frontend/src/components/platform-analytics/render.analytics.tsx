@@ -59,6 +59,12 @@ const TrendIndicator: FC<{
   );
 };
 
+// a quiet channel can send a metric without any days
+export const withDays = (metrics: any) =>
+  Array.isArray(metrics)
+    ? metrics.map((p) => ({ ...p, data: p.data || [] }))
+    : metrics;
+
 const formatTotal = (item: AnalyticsDataItem, value: number) => {
   if (item.unit === 'seconds') {
     return formatSeconds(value);
@@ -221,10 +227,7 @@ export const RenderAnalytics: FC<{
       await fetch(`/analytics/${integration.id}?date=${date}`)
     ).json();
     setLoading(false);
-    // a quiet channel can send a metric without any days
-    return Array.isArray(metrics)
-      ? metrics.map((p) => ({ ...p, data: p.data || [] }))
-      : metrics;
+    return withDays(metrics);
   }, [integration, date]);
 
   const { data } = useSWR(`/analytics-${integration?.id}-${date}`, load, {

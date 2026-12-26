@@ -10,7 +10,6 @@ import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
-import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { HeaderSlot } from '@gitroom/frontend/components/new-layout/header.slot';
 import { PostStatus } from '@gitroom/frontend/components/approvals/post.status';
@@ -20,6 +19,7 @@ import { isUSCitizen } from '@gitroom/frontend/components/launches/helpers/isusc
 import {
   CalendarContext,
   useCalendar,
+  useNow,
 } from '@gitroom/frontend/components/launches/calendar.context';
 import { usePostActions } from '@gitroom/frontend/components/launches/calendar';
 import { analyticsChannels } from '@gitroom/frontend/components/platform-analytics/platform.analytics';
@@ -47,17 +47,21 @@ const COLORS: Record<Status, string> = {
   error: 'bg-red-600',
 };
 
-// A capsule per post; a very full day ends in thin ones
+// A dot per post; a very full day ends in thin ones
 const MOST_CAPSULES = 12;
 
 const clock = () => (isUSCitizen() ? 'h:mm A' : 'HH:mm');
 const dayAndTime = () =>
   isUSCitizen() ? 'ddd, MMM D, h:mm A' : 'ddd D MMM, HH:mm';
 
-const textOf = (post: TodayPost) =>
-  stripHtmlValidation('none', post.content, false, true, false);
+const useText = () => {
+  const t = useT();
+  return (post: TodayPost) =>
+    stripHtmlValidation('none', post.content, false, true, false) ||
+    t('no_content', 'no content');
+};
 
-const Panel: FC<{ title: string; className?: string; children: ReactNode }> = ({
+const Panel: FC<{ title?: string; className?: string; children: ReactNode }> = ({
   title,
   className,
   children,
@@ -68,9 +72,30 @@ const Panel: FC<{ title: string; className?: string; children: ReactNode }> = ({
       className
     )}
   >
-    <h2 className="text-[16px] leading-[24px] font-[500]">{title}</h2>
+    {!!title && (
+      <h2 className="text-[16px] leading-[24px] font-[500]">{title}</h2>
+    )}
     {children}
   </section>
+);
+
+const Chevron: FC<{ className?: string }> = ({ className }) => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    aria-hidden="true"
+    className={className}
+  >
+    <path
+      d="M4 6L8 10L12 6"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
 );
 
 const Quiet: FC<{ children: ReactNode }> = ({ children }) => (
@@ -111,6 +136,7 @@ const Row: FC<{ post: TodayPost; note: ReactNode; time?: string }> = ({
   time,
 }) => {
   const { editPost, openApproval } = usePostActions();
+  const textOf = useText();
   return (
     <li className="flex items-center gap-[14px] min-h-[64px] border-t border-glassLine first:border-t-0">
       {time && (
@@ -141,18 +167,39 @@ const Rows: FC<{ children: ReactNode; className?: string }> = ({
   className,
 }) => <ul className={clsx('flex flex-col', className)}>{children}</ul>;
 
+const Step: FC<{
+  label: string;
+  back?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}> = ({ label, back, disabled, onClick }) => (
+  <button
+    type="button"
+    aria-label={label}
+    disabled={disabled}
+    onClick={onClick}
+    className="w-[40px] h-[40px] rounded-full flex items-center justify-center border border-white/40 enabled:hover:bg-white/10 disabled:opacity-40 transition-colors"
+  >
+    <Chevron className={back ? 'rotate-90' : '-rotate-90'} />
+  </button>
+);
+
 const WaitingPanel: FC<{ posts?: TodayPost[] }> = ({ posts }) => {
   const t = useT();
   const user = useUser();
   const toaster = useToaster();
   const { billingEnabled } = useVariables();
   const { editPost } = usePostActions();
+  const textOf = useText();
   const title = t('today_waiting_title', 'Waiting for a yes');
-  const post = posts?.[0];
+  const [step, setStep] = useState(0);
+  // the list gets shorter when a client answers
+  const index = Math.min(step, Math.max((posts?.length || 0) - 1, 0));
+  const post = posts?.[index];
 
   const copyLink = useCallback(() => {
     copy(previewLink(post!.id));
-    toaster.show(t('link_copied', 'Link copied'), 'success');
+    toaster.show(t('link_copied_to_clipboard', 'Link copied to clipboard'), 'success');
   }, [post]);
 
   if (!posts) {
@@ -173,9 +220,11 @@ const WaitingPanel: FC<{ posts?: TodayPost[] }> = ({ posts }) => {
                 'today_no_approvals',
                 'Send a client a link and get a clear yes before a post goes out.'
               )}{' '}
-              <Link href="/billing" className="underline text-newTextColor">
-                {t('today_see_plans', 'See the plans with client approvals')}
-              </Link>
+              {['ADMIN', 'SUPERADMIN'].includes(user?.role) && (
+                <Link href="/billing" className="underline text-newTextColor">
+                  {t('today_see_plans', 'See the plans with client approvals')}
+                </Link>
+              )}
             </span>
           </Quiet>
         ) : (
@@ -192,9 +241,25 @@ const WaitingPanel: FC<{ posts?: TodayPost[] }> = ({ posts }) => {
       <div className="flex flex-wrap items-center justify-between gap-[8px] text-[13px]">
         <h2 className="h-[28px] flex items-center rounded-full bg-black/20 px-[12px] font-[500]">
           {title}
-          {posts.length > 1 && ` (${posts.length})`}
         </h2>
-        <span>{postDate(post).format(dayAndTime())}</span>
+        {posts.length > 1 && (
+          <div className="flex items-center gap-[8px]">
+            <Step
+              back={true}
+              label={t('previous', 'Previous')}
+              disabled={index === 0}
+              onClick={() => setStep(index - 1)}
+            />
+            <span className="tabular-nums" aria-live="polite">
+              {index + 1} / {posts.length}
+            </span>
+            <Step
+              label={t('next', 'Next')}
+              disabled={index === posts.length - 1}
+              onClick={() => setStep(index + 1)}
+            />
+          </div>
+        )}
       </div>
       <p className="my-[24px] text-[28px] leading-[34px] mobile:text-[24px] mobile:leading-[30px] font-[500] tracking-[-0.03em] line-clamp-3 break-words">
         {textOf(post)}
@@ -204,7 +269,7 @@ const WaitingPanel: FC<{ posts?: TodayPost[] }> = ({ posts }) => {
         <div className="min-w-0">
           <div className="truncate font-[500]">{post.integration.name}</div>
           <div className="text-[13px]">
-            {t('version', 'Version')} {post.approval?.version || 1}
+            {postDate(post).format(dayAndTime())} · {t('version', 'Version')} {post.approval?.version || 1}
           </div>
         </div>
       </div>
@@ -242,7 +307,7 @@ const WeekPanel: FC<{ week?: ReturnType<typeof sortToday>['week'] }> = ({
     approved: t('approval_label_approved', 'Approved'),
     scheduled: t('scheduled', 'Scheduled'),
     waiting: t('approval_label_waiting', 'Waiting'),
-    changes: t('approval_label_changes', 'Changes'),
+    changes: t('today_changes', 'Needs you'),
     draft: t('draft', 'Draft'),
     published: t('published', 'Published'),
     error: t('error', 'Error'),
@@ -267,7 +332,7 @@ const WeekPanel: FC<{ week?: ReturnType<typeof sortToday>['week'] }> = ({
                     <i
                       key={i}
                       className={clsx(
-                        'w-[20px] flex-1 max-h-[60px] rounded-full',
+                        'w-[20px] flex-1 max-h-[20px] rounded-full',
                         COLORS[status]
                       )}
                     />
@@ -323,7 +388,8 @@ const NumbersPanel: FC<{ channel?: any; loading: boolean }> = ({
   const { data, isLoading, error } = useChannelNumbers(channel?.id);
   const metric =
     Array.isArray(data) && data.find((p: any) => p.data?.length > 1);
-  const className = 'lg:col-span-2 min-h-[360px]';
+  const className =
+    'sm:col-span-2 min-h-[360px] order-last xl:order-none';
 
   if (metric) {
     return (
@@ -367,14 +433,14 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
   const { integrations } = useCalendar();
   const posts = useTodayPosts(customer);
   const needsClient = useNeedsClient(customer);
-  const now = newDayjs();
+  const now = useNow();
 
   const sorted = useMemo(
     () =>
       posts.data && needsClient.data
         ? sortToday(posts.data, needsClient.data, now)
         : undefined,
-    [posts.data, needsClient.data, now.format('YYYY-MM-DD HH:mm')]
+    [posts.data, needsClient.data, now]
   );
 
   const channel = useMemo(
@@ -390,7 +456,7 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
 
   if ((posts.error || needsClient.error) && !sorted) {
     return (
-      <Panel title={t('today', 'Today')} className="flex-1">
+      <Panel className="flex-1">
         <Quiet>
           <span>
             {t('today_failed', 'Your posts could not be loaded.')}{' '}
@@ -413,7 +479,8 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
   return (
     <>
       <HeaderSlot name="sub">
-        {now.format('dddd D MMMM')}
+        <span className="mobile:hidden">{now.format('dddd D MMMM')}</span>
+        <span className="hidden mobile:inline">{now.format('ddd D MMM')}</span>
         {!!sorted && (
           <span className="mobile:hidden">
             {' · '}
@@ -424,7 +491,7 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
           </span>
         )}
       </HeaderSlot>
-      <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 auto-rows-min gap-[16px] mobile:gap-[12px]">
+      <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 auto-rows-min gap-[16px] mobile:gap-[12px]">
         <WaitingPanel posts={sorted?.waiting} />
         <Panel title={t('today_going_out', 'Going out today')}>
           {!sorted ? (
@@ -435,7 +502,7 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
                 <Rows className="max-h-[320px] overflow-y-auto scrollbar scrollbar-thumb-glassLine scrollbar-track-transparent">
                   {sorted.today.map((post) => (
                     <Row
-                      key={`${post.id}-${post.actualDate || ''}`}
+                      key={`${post.id}-${post.publishDate}`}
                       post={post}
                       time={postDate(post).format(clock())}
                       note={post.integration.name}
@@ -450,7 +517,7 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
               {!!sorted.changes.length && (
                 <>
                   <h2 className="mt-[24px] text-[16px] leading-[24px] font-[500]">
-                    {t('today_changes', 'Changes to make')}
+                    {t('today_changes', 'Needs you')}
                   </h2>
                   <Rows className="max-h-[260px] overflow-y-auto scrollbar scrollbar-thumb-glassLine scrollbar-track-transparent">
                     {sorted.changes.map((post) => (
@@ -481,7 +548,7 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
             <Rows>
               {sorted.next.slice(0, 4).map((post) => (
                 <Row
-                  key={`${post.id}-${post.actualDate || ''}`}
+                  key={`${post.id}-${post.publishDate}`}
                   post={post}
                   note={postDate(post).format(dayAndTime())}
                 />
@@ -530,7 +597,7 @@ export const TodayComponent: FC = () => {
 
   if (!isLoading && !integrations?.length) {
     return (
-      <Panel title={t('today', 'Today')} className="flex-1">
+      <Panel className="flex-1">
         <div className="flex-1 flex flex-col items-center justify-center gap-[16px] text-center">
           <p className="text-[24px] leading-[32px] font-[500] tracking-[-0.02em]">
             {t('no_channels', 'No channels yet')}
@@ -556,21 +623,28 @@ export const TodayComponent: FC = () => {
     <CalendarContext.Provider value={context}>
       {clients.length > 1 && (
         <HeaderSlot name="tools">
-          <select
-            aria-label={t('today_client', 'Client')}
-            value={customer}
-            onChange={(e) => setCustomer(e.target.value)}
-            className="glass-control px-[16px] text-[14px] max-w-[220px] mobile:max-w-none mobile:w-full cursor-pointer"
-          >
-            <option value="" className="text-black">
-              {t('all_clients', 'All clients')}
-            </option>
-            {clients.map((client) => (
-              <option key={client.id} value={client.id} className="text-black">
-                {client.name}
+          <div className="glass-control relative w-full sm:w-auto sm:max-w-[220px] text-[14px]">
+            <select
+              aria-label={t('today_client', 'Client')}
+              value={customer}
+              onChange={(e) => setCustomer(e.target.value)}
+              className="appearance-none w-full h-full ps-[16px] pe-[40px] rounded-full bg-transparent truncate cursor-pointer"
+            >
+              <option value="" className="text-black">
+                {t('all_clients', 'All clients')}
               </option>
-            ))}
-          </select>
+              {clients.map((client) => (
+                <option
+                  key={client.id}
+                  value={client.id}
+                  className="text-black"
+                >
+                  {client.name}
+                </option>
+              ))}
+            </select>
+            <Chevron className="absolute end-[16px] pointer-events-none" />
+          </div>
         </HeaderSlot>
       )}
       <Today customer={customer} />

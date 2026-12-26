@@ -990,13 +990,12 @@
   "today_failed": "לא ניתן לטעון את הפוסטים שלך.",
   "today_going_out": "יוצא היום",
   "today_waiting_count": "ממתין ללקוח",
-  "today_changes": "שינויים לביצוע",
+  "today_changes": "דורש טיפול",
   "today_nothing_today": "שום דבר לא יוצא היום.",
   "today_next": "הבאים בתור",
   "today_nothing_next": "לא מתוכנן דבר אחרי היום לשבועיים הקרובים.",
   "today_no_channels": "חברו ערוץ, והעמוד הזה יראה מה יוצא היום ומה ממתין ללקוח.",
   "today_add_channel": "הוספת ערוץ ביומן",
   "today_client": "לקוח",
-  "all_clients": "כל הלקוחות",
-  "link_copied": "הקישור הועתק"
+  "all_clients": "כל הלקוחות"
 }

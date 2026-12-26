@@ -990,13 +990,12 @@
   "today_failed": "게시물을 불러오지 못했습니다.",
   "today_going_out": "오늘 게시",
   "today_waiting_count": "고객 대기 중",
-  "today_changes": "수정할 내용",
+  "today_changes": "확인 필요",
   "today_nothing_today": "오늘 게시할 내용이 없습니다.",
   "today_next": "다음 게시물",
   "today_nothing_next": "오늘 이후 2주 동안 계획이 없습니다.",
   "today_no_channels": "채널을 연결하면 오늘 게시할 내용과 고객을 기다리는 내용이 여기에 표시됩니다.",
   "today_add_channel": "캘린더에서 채널 추가",
   "today_client": "고객",
-  "all_clients": "모든 고객",
-  "link_copied": "링크를 복사했습니다"
+  "all_clients": "모든 고객"
 }

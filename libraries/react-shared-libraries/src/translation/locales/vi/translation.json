@@ -990,13 +990,12 @@
   "today_failed": "Không tải được bài viết của bạn.",
   "today_going_out": "Đăng hôm nay",
   "today_waiting_count": "Đang chờ khách hàng",
-  "today_changes": "Cần chỉnh sửa",
+  "today_changes": "Cần bạn xử lý",
   "today_nothing_today": "Hôm nay không có bài nào được đăng.",
   "today_next": "Tiếp theo",
   "today_nothing_next": "Sau hôm nay chưa có kế hoạch gì cho hai tuần tới.",
   "today_no_channels": "Kết nối một kênh, trang này sẽ cho biết bài nào đăng hôm nay và bài nào đang chờ khách hàng.",
   "today_add_channel": "Thêm kênh trong lịch",
   "today_client": "Khách hàng",
-  "all_clients": "Tất cả khách hàng",
-  "link_copied": "Đã sao chép liên kết"
+  "all_clients": "Tất cả khách hàng"
 }

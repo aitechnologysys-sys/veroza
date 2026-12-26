@@ -990,13 +990,12 @@
   "today_failed": "আপনার পোস্টগুলো লোড করা যায়নি।",
   "today_going_out": "আজ প্রকাশ হবে",
   "today_waiting_count": "গ্রাহকের অপেক্ষায়",
-  "today_changes": "যা বদলাতে হবে",
+  "today_changes": "আপনার করণীয়",
   "today_nothing_today": "আজ কিছু প্রকাশ হবে না।",
   "today_next": "এরপর",
   "today_nothing_next": "আজকের পর আগামী দুই সপ্তাহে কিছু পরিকল্পনা নেই।",
   "today_no_channels": "একটি চ্যানেল যুক্ত করুন, তাহলে আজ কী প্রকাশ হবে আর কী গ্রাহকের অপেক্ষায় আছে তা এখানে দেখা যাবে।",
   "today_add_channel": "ক্যালেন্ডারে চ্যানেল যোগ করুন",
   "today_client": "গ্রাহক",
-  "all_clients": "সব গ্রাহক",
-  "link_copied": "লিংক কপি হয়েছে"
+  "all_clients": "সব গ্রাহক"
 }

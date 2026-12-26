@@ -990,13 +990,12 @@
   "today_failed": "Gönderileriniz yüklenemedi.",
   "today_going_out": "Bugün yayınlanacak",
   "today_waiting_count": "Müşteri bekliyor",
-  "today_changes": "Yapılacak değişiklikler",
+  "today_changes": "Sizi bekliyor",
   "today_nothing_today": "Bugün yayınlanacak bir şey yok.",
   "today_next": "Sıradakiler",
   "today_nothing_next": "Bugünden sonraki iki hafta için plan yok.",
   "today_no_channels": "Bir kanal bağlayın; bugün ne yayınlanacağını ve neyin müşteri beklediğini burada görün.",
   "today_add_channel": "Takvimde kanal ekle",
   "today_client": "Müşteri",
-  "all_clients": "Tüm müşteriler",
-  "link_copied": "Bağlantı kopyalandı"
+  "all_clients": "Tüm müşteriler"
 }

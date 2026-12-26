@@ -7,6 +7,7 @@ import {
   expandPosts,
   expandPostsList,
 } from '@gitroom/helpers/utils/posts.list.minify';
+import { withDays } from '@gitroom/frontend/components/platform-analytics/render.analytics';
 import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 
 const DAYS_AHEAD = 14;
@@ -41,13 +42,22 @@ export const useNeedsClient = (customer: string) => {
   const fetch = useFetch();
 
   const load = useCallback(async () => {
-    const params = new URLSearchParams({
-      customer,
-      state: 'needs-client',
-      limit: '100',
-    });
-    return expandPostsList(await read(await fetch(`/posts/list?${params}`)))
-      .posts;
+    const posts: any[] = [];
+    // The oldest come first, so the next waiting post can be on a later page
+    for (let page = 0, more = true; more; page++) {
+      const params = new URLSearchParams({
+        customer,
+        state: 'needs-client',
+        limit: '100',
+        page: String(page),
+      });
+      const list = expandPostsList(
+        await read(await fetch(`/posts/list?${params}`))
+      );
+      posts.push(...list.posts);
+      more = !!list.hasMore;
+    }
+    return posts;
   }, [customer]);
 
   return useSWR(`/posts-needs-client-${customer}`, load, OPTIONS);
@@ -57,7 +67,8 @@ export const useChannelNumbers = (id?: string) => {
   const fetch = useFetch();
 
   const load = useCallback(
-    async () => read(await fetch(`/analytics/${id}?date=30`)),
+    // the Analytics page keeps its numbers under the same key
+    async () => withDays(await read(await fetch(`/analytics/${id}?date=30`))),
     [id]
   );
 

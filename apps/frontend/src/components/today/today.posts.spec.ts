@@ -95,11 +95,14 @@ describe('sorting the posts of Today', () => {
   });
 
   it('a repeating post counts on the day of each copy', () => {
+    // the server puts the day of the copy in publishDate, the first day in actualDate
+    const first = { actualDate: '2026-12-30T09:00:00' };
     const { week, next } = sort([
-      post('repeat', '2026-12-01T09:00:00', 'QUEUE', undefined, { actualDate: '2027-01-06T09:00:00' }),
+      post('repeat', '2027-01-06T09:00:00', 'QUEUE', undefined, first),
+      post('repeat', '2027-01-13T09:00:00', 'QUEUE', undefined, first),
     ]);
 
     expect(week[2].statuses).toEqual(['scheduled']);
-    expect(ids(next)).toEqual(['repeat']);
+    expect(ids(next)).toEqual(['repeat', 'repeat']);
   });
 });

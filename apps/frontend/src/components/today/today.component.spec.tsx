@@ -32,7 +32,12 @@ jest.mock('@gitroom/frontend/components/launches/helpers/use.integration.list', 
 jest.mock('@gitroom/frontend/components/launches/calendar.context', () => {
   const { createContext, useContext } = jest.requireActual('react');
   const CalendarContext = createContext({ integrations: [] });
-  return { CalendarContext, useCalendar: () => useContext(CalendarContext) };
+  const { newDayjs } = jest.requireActual('@gitroom/frontend/components/layout/set.timezone');
+  return {
+    CalendarContext,
+    useCalendar: () => useContext(CalendarContext),
+    useNow: () => mockState.now || newDayjs(),
+  };
 });
 jest.mock('@gitroom/frontend/components/launches/calendar', () => ({
   usePostActions: () => {
@@ -49,6 +54,7 @@ jest.mock('@gitroom/frontend/components/launches/calendar', () => ({
   },
 }));
 jest.mock('@gitroom/frontend/components/platform-analytics/render.analytics', () => ({
+  withDays: (metrics: any[]) => metrics.map((p) => ({ ...p, data: p.data || [] })),
   AnalyticsCard: ({ item, note }: any) => `chart of ${item.label}: ${note}`,
 }));
 
@@ -88,7 +94,9 @@ const show = (state: any = {}) => {
   Object.assign(mockState, {
     us: false,
     loading: false,
-    user: { tier: { client_approvals: true } },
+    now: undefined,
+    pages: 1,
+    user: { role: 'ADMIN', tier: { client_approvals: true } },
     channels: [
       channel('sky', 'bluesky', 'Crumb & Co'),
       channel('tube', 'youtube', 'North Studio'),
@@ -98,6 +106,7 @@ const show = (state: any = {}) => {
     asked,
     numbers: [
       { label: 'Followers', data: [{ total: 1, date: 'now' }] },
+      { label: 'Reach' },
       { label: 'Views', data: [{ total: 1, date: 'a' }, { total: 2, date: 'b' }] },
     ],
     failing: '',
@@ -124,7 +133,13 @@ describe('Today', () => {
       json: async () =>
         url.startsWith('/analytics')
           ? mockState.numbers
-          : { posts: url.startsWith('/posts/list') ? mockState.asked : mockState.posts },
+          : url.startsWith('/posts/list')
+          ? {
+              // only the last page has the posts
+              posts: url.endsWith(`page=${mockState.pages - 1}`) ? mockState.asked : [],
+              hasMore: !url.endsWith(`page=${mockState.pages - 1}`),
+            }
+          : { posts: mockState.posts },
     }));
   });
   afterEach(cleanup);
@@ -139,7 +154,36 @@ describe('Today', () => {
 
     fireEvent.click(hot.getByText('Copy the client link'));
     expect(mockCopy.mock.calls[0][0]).toMatch(/\/p\/Shaping a baguette$/);
-    expect(mockToast).toHaveBeenCalledWith('Link copied', 'success');
+    expect(mockToast).toHaveBeenCalledWith('Link copied to clipboard', 'success');
+  });
+
+  it('steps through every post that waits, and stays in range when one is answered', async () => {
+    const second = post('Rye week', at(4), 'DRAFT', { status: 'WAITING', version: 1 });
+    show({ asked: [...asked, second] });
+    await screen.findByText('1 / 2');
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    expect(button('Previous').disabled).toBe(true);
+
+    fireEvent.click(button('Next'));
+    expect(screen.getByText('2 / 2')).toBeTruthy();
+    expect(button('Next').disabled).toBe(true);
+    fireEvent.click(screen.getByText('Copy the client link'));
+    expect(mockCopy.mock.calls[0][0]).toMatch(/\/p\/Rye week$/);
+
+    // the client answers the second one while the page is open
+    mockState.asked = asked;
+    fireEvent.click(screen.getByText('Open post'));
+    await waitFor(() => expect(screen.queryByText('2 / 2')).toBeNull());
+    expect(panel('Waiting for a yes').getByText('Shaping a baguette')).toBeTruthy();
+  });
+
+  it('steps back again', async () => {
+    show({ asked: [...asked, post('Rye week', at(4), 'DRAFT', { status: 'WAITING', version: 1 })] });
+    await screen.findByText('1 / 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+
+    expect(screen.getByText('1 / 2')).toBeTruthy();
   });
 
   it('opens a post with the channels, and loads the lists again after a save', async () => {
@@ -199,14 +243,47 @@ describe('Today', () => {
     for (const words of ['Nothing goes out today.', 'Nothing planned this week yet.', 'Nothing is planned after today']) {
       expect(text()).toContain(words);
     }
-    expect(text()).not.toContain('Changes to make');
+    expect(text()).not.toContain('Needs you');
   });
 
   it('a plan without client approvals is told where they are', async () => {
-    show({ posts: [], asked: [], user: { tier: { client_approvals: false } } });
+    show({ posts: [], asked: [], user: { role: 'ADMIN', tier: { client_approvals: false } } });
     const link = await screen.findByText('See the plans with client approvals');
 
     expect(link.getAttribute('href')).toBe('/billing');
+  });
+
+  it('a teammate without billing gets no link to the plans', async () => {
+    show({ posts: [], asked: [], user: { role: 'USER', tier: { client_approvals: false } } });
+    await waitFor(() => expect(text()).toContain('get a clear yes'));
+
+    expect(screen.queryByText('See the plans with client approvals')).toBeNull();
+  });
+
+  it('finds the next waiting post behind a full page of old ones', async () => {
+    show({ pages: 3 });
+
+    await screen.findByText('Copy the client link');
+    expect(panel('Waiting for a yes').getByText('Shaping a baguette')).toBeTruthy();
+    expect(calls('/posts/list')).toHaveLength(3);
+  });
+
+  it('a post with only a picture is still named', async () => {
+    show({ posts: [{ ...post('picture', at(0)), content: '' }], asked: [{ ...asked[0], content: '' }] });
+    await waitFor(() => expect(panel('Going out today').getByText('no content')).toBeTruthy());
+
+    expect(panel('Waiting for a yes').getByText('no content')).toBeTruthy();
+  });
+
+  it('moves on when the day changes while the page is open', async () => {
+    const { newDayjs } = jest.requireActual('@gitroom/frontend/components/layout/set.timezone');
+    show();
+    await screen.findByText('Clasp');
+    cleanup();
+    show({ now: newDayjs().add(1, 'day') });
+    await waitFor(() => expect(panel('Going out today').getByText('Buns')).toBeTruthy());
+
+    expect(panel('Going out today').queryByText('Clasp')).toBeNull();
   });
 
   it('waits for the posts with placeholders', () => {

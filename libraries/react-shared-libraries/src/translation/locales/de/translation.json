@@ -990,13 +990,12 @@
   "today_failed": "Ihre Beiträge konnten nicht geladen werden.",
   "today_going_out": "Geht heute raus",
   "today_waiting_count": "Wartet auf einen Kunden",
-  "today_changes": "Zu ändern",
+  "today_changes": "Braucht Sie",
   "today_nothing_today": "Heute geht nichts raus.",
   "today_next": "Als Nächstes",
   "today_nothing_next": "Nach heute ist für die nächsten zwei Wochen nichts geplant.",
   "today_no_channels": "Verbinden Sie einen Kanal. Dann sehen Sie hier, was heute rausgeht und was auf einen Kunden wartet.",
   "today_add_channel": "Kanal im Kalender hinzufügen",
   "today_client": "Kunde",
-  "all_clients": "Alle Kunden",
-  "link_copied": "Link kopiert"
+  "all_clients": "Alle Kunden"
 }

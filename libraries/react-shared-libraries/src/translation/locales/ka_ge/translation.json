@@ -613,7 +613,7 @@
   "today_failed": "თქვენი პოსტები ვერ ჩაიტვირთა.",
   "today_going_out": "დღეს ქვეყნდება",
   "today_waiting_count": "ელოდება კლიენტს",
-  "today_changes": "შესასწორებელი",
+  "today_changes": "თქვენი ჯერია",
   "today_nothing_today": "დღეს არაფერი ქვეყნდება.",
   "today_next": "შემდეგი",
   "today_nothing_next": "დღეის შემდეგ მომავალი ორი კვირისთვის არაფერია დაგეგმილი.",
@@ -621,5 +621,6 @@
   "today_add_channel": "არხის დამატება კალენდარში",
   "today_client": "კლიენტი",
   "all_clients": "ყველა კლიენტი",
-  "link_copied": "ბმული დაკოპირდა"
+  "today": "დღეს",
+  "open_post": "პოსტის გახსნა"
 }

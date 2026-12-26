@@ -990,13 +990,12 @@
   "today_failed": "无法加载您的帖子。",
   "today_going_out": "今天发布",
   "today_waiting_count": "等待客户",
-  "today_changes": "需要修改",
+  "today_changes": "需要您处理",
   "today_nothing_today": "今天没有要发布的内容。",
   "today_next": "接下来",
   "today_nothing_next": "今天之后的两周内没有安排。",
   "today_no_channels": "连接一个频道，这里会显示今天发布的内容和等待客户的内容。",
   "today_add_channel": "在日历中添加频道",
   "today_client": "客户",
-  "all_clients": "所有客户",
-  "link_copied": "链接已复制"
+  "all_clients": "所有客户"
 }

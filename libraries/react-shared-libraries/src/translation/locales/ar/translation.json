@@ -990,13 +990,12 @@
   "today_failed": "تعذّر تحميل منشوراتك.",
   "today_going_out": "يُنشر اليوم",
   "today_waiting_count": "بانتظار عميل",
-  "today_changes": "تعديلات مطلوبة",
+  "today_changes": "بحاجة إليك",
   "today_nothing_today": "لا شيء يُنشر اليوم.",
   "today_next": "التالي",
   "today_nothing_next": "لا شيء مخطط بعد اليوم للأسبوعين القادمين.",
   "today_no_channels": "اربط قناة، وستعرض هذه الصفحة ما يُنشر اليوم وما ينتظر عميلًا.",
   "today_add_channel": "إضافة قناة في التقويم",
   "today_client": "العميل",
-  "all_clients": "كل العملاء",
-  "link_copied": "تم نسخ الرابط"
+  "all_clients": "كل العملاء"
 }

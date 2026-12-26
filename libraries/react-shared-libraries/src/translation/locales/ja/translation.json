@@ -990,13 +990,12 @@
   "today_failed": "投稿を読み込めませんでした。",
   "today_going_out": "本日公開",
   "today_waiting_count": "クライアント待ち",
-  "today_changes": "修正が必要",
+  "today_changes": "対応が必要",
   "today_nothing_today": "本日公開する投稿はありません。",
   "today_next": "次の予定",
   "today_nothing_next": "明日から2週間の予定はありません。",
   "today_no_channels": "チャンネルを接続すると、本日公開する投稿とクライアント待ちの投稿がここに表示されます。",
   "today_add_channel": "カレンダーでチャンネルを追加",
   "today_client": "クライアント",
-  "all_clients": "すべてのクライアント",
-  "link_copied": "リンクをコピーしました"
+  "all_clients": "すべてのクライアント"
 }

@@ -3,9 +3,10 @@
  */
 // The calendar page: channel panel on the left, calendar on the right.
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const mockState: any = {};
+const mockMutate = jest.fn(async () => undefined);
 const mockPass = ({ children }: any) => children;
 const mockPart = (name: string) => () => jest.requireActual('react').createElement('i', null, name);
 const mockNone = (): any => null;
@@ -39,11 +40,12 @@ jest.mock('@gitroom/frontend/components/launches/filters', () => ({ Filters: moc
 jest.mock('@gitroom/frontend/components/launches/generator/generator', () => ({ GeneratorComponent: mockPart('generator') }));
 jest.mock('@gitroom/frontend/components/launches/helpers/dnd.provider', () => ({ DNDProvider: mockPass }));
 jest.mock('@gitroom/frontend/components/launches/add.provider.component', () => ({
-  AddProviderButton: mockPart('add channel'),
+  AddProviderButton: ({ update }: any) =>
+    jest.requireActual('react').createElement('button', { onClick: update }, 'add channel'),
   CustomVariables: mockNone,
 }));
 jest.mock('@gitroom/frontend/components/launches/helpers/use.integration.list', () => ({
-  useIntegrationList: () => ({ data: mockState.channels, isLoading: mockState.loading, mutate: jest.fn() }),
+  useIntegrationList: () => ({ data: mockState.channels, isLoading: mockState.loading, mutate: mockMutate }),
 }));
 
 import { LaunchesComponent } from '@gitroom/frontend/components/launches/launches.component';
@@ -93,6 +95,15 @@ describe('Calendar page', () => {
     expect(screen.getByText('No channels yet')).toBeTruthy();
     expect(screen.getAllByText('add channel')).toHaveLength(2);
     expect(screen.queryByText('generator')).toBeNull();
+  });
+
+  it.each([0, 1])('a new channel reloads the list (button %p)', async (index) => {
+    show({ channels: [] });
+    mockMutate.mockClear();
+    await act(async () => void fireEvent.click(screen.getAllByText('add channel')[index]));
+
+    expect(mockMutate).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('calendar')).toBeTruthy();
   });
 
   it.each([

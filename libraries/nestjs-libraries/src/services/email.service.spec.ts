@@ -72,6 +72,17 @@ describe('EmailService provider', () => {
     expect(jest.mocked(console.warn).mock.calls.length).toBe(sends ? 0 : 1);
   });
 
+  it('a channel name in the subject is only text in the email', async () => {
+    const service = create('resend', 'https://app.postaryx.com');
+
+    await service.sendEmailSync('maria@example.test', 'Error for <b>Crumb</b>', '<p>Hi</p>');
+
+    const { subject, html } = mockSend.mock.calls[0][0];
+    expect(subject).toBe('Error for <b>Crumb</b>');
+    expect(html).toContain('Error for &lt;b&gt;Crumb&lt;/b&gt;</h1>');
+    expect(html).toContain('<p>Hi</p>');
+  });
+
   it('a local mail server still works for testing', () => {
     expect(create('nodemailer', 'http://localhost:4200').emailService.name).toBe('nodemailer');
   });

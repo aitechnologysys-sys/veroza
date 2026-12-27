@@ -31,7 +31,7 @@ const Action: FC<{
     type="button"
     aria-label={label}
     onClick={onClick}
-    className="p-[3px] rounded-full hover:bg-btnPrimary hover:text-white"
+    className="p-[3px] rounded-full hover:bg-btnPrimary hover:text-white focus-visible:bg-btnPrimary focus-visible:text-white"
   >
     {children}
   </button>
@@ -191,25 +191,31 @@ export const CalendarItem: FC<{
             isMonth && 'mobile:hidden'
           )}
         >
-          {/* for the keyboard: its click reaches the card, which opens the post */}
-          <button type="button" className="w-full min-w-0 text-start">
-            <span
-              className={clsx(
-                'break-words',
-                isWide
-                  ? 'line-clamp-1 text-[14px] leading-[20px]'
-                  : 'text-[13px] leading-[18px]',
-                !isWide && (isMonth ? 'line-clamp-1' : 'line-clamp-2')
-              )}
-            >
-              {/* Approved, but nobody scheduled it */}
-              {approvalLabel === 'approved' &&
-                state === 'DRAFT' &&
-                t('draft', 'Draft') + ': '}
-              {stripHtmlValidation('none', post.content, false, true, false) ||
-                t('no_content', 'no content')}
-            </span>
-          </button>
+          {/* The keyboard's way in. Not a <button>: Firefox can't drag a card by one */}
+          <div
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                editPost();
+              }
+            }}
+            className={clsx(
+              'break-words',
+              isWide
+                ? 'line-clamp-1 text-[14px] leading-[20px]'
+                : 'text-[13px] leading-[18px]',
+              !isWide && (isMonth ? 'line-clamp-1' : 'line-clamp-2')
+            )}
+          >
+            {/* Approved, but nobody scheduled it */}
+            {approvalLabel === 'approved' &&
+              state === 'DRAFT' &&
+              t('draft', 'Draft') + ': '}
+            {stripHtmlValidation('none', post.content, false, true, false) ||
+              t('no_content', 'no content')}
+          </div>
           {!!post.tags.length && (
             <div className="flex items-center gap-[6px] text-[12px] leading-[16px] text-glassMuted">
               <span

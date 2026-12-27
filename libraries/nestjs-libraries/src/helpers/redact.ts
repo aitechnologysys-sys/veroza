@@ -26,8 +26,15 @@ export const SENSITIVE_KEY = new RegExp(
   'i'
 );
 
+// Sentry keeps the body of a request as text and cuts long ones, so it can't
+// be parsed: the closing quote may be missing.
+const JSON_SECRET = new RegExp(
+  `("[^"\\\\]*(?:${SENSITIVE_KEY.source})[^"\\\\]*"\\s*:\\s*")(?:\\\\.|[^"\\\\])*`,
+  'gi'
+);
+
 /**
- * Redact `key=value` pairs for sensitive keys inside a string.
+ * Redact `key=value` and `"key":"value"` pairs for sensitive keys inside a string.
  *
  * Key-based redaction alone misses these: the value sits in a query string or
  * in free text, where the surrounding key is something harmless like `url` or
@@ -41,7 +48,7 @@ export const redactSecretsInString = (value: string): string =>
   value.replace(
     /(^|[\s?&#;,(\[])((?:[\w.-]*(?:password|secret|token|api[_-]?key|authorization|signed_request|client_secret|code_verifier|credential)[\w.-]*|code))=([^&;\s"'\])]*)/gi,
     (_match, sep, key) => `${sep}${key}=${REDACTED}`
-  );
+  ).replace(JSON_SECRET, `$1${REDACTED}`);
 
 /**
  * Recursively redact sensitive values in an arbitrary structure.
@@ -70,6 +77,49 @@ export const redactDeep = (value: any, depth = 0): any => {
   }
 
   return value;
+};
+
+// Only the strings: a trace also counts AI tokens, and those keys are no secret
+const redactStrings = (value: any, depth = 0): any => {
+  if (typeof value === 'string') {
+    return redactSecretsInString(value);
+  }
+  if (depth > 8 || !value || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactStrings(item, depth + 1));
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, nested]) => [
+      key,
+      redactStrings(nested, depth + 1),
+    ])
+  );
+};
+
+/**
+ * Redact the addresses in a Sentry event: a trace repeats the address of its
+ * request in every span, and `beforeSend` never sees traces.
+ */
+export const redactSentryUrls = <T extends Record<string, any>>(event: T): T => {
+  const output: Record<string, any> = { ...event };
+  for (const key of [
+    'transaction',
+    'message',
+    'contexts',
+    'spans',
+    'breadcrumbs',
+    'exception',
+  ]) {
+    if (output[key]) {
+      output[key] = redactStrings(output[key]);
+    }
+  }
+  if (output.request) {
+    output.request = redactDeep(output.request);
+  }
+  return output as T;
 };
 
 export interface SafeErrorSummary {

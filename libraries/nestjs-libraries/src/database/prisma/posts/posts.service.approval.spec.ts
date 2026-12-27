@@ -17,7 +17,7 @@ const setup = (state: State = 'DRAFT') => {
     publishDate: new Date(FUTURE + 'Z'),
     integration: { providerIdentifier: 'bluesky', name: 'Bakery' },
   };
-  const repository = {
+  const repository: Record<string, jest.Mock> = {
     getPost: jest.fn(async (id: string): Promise<any> =>
       id === 'part2' ? { id, parentPostId: 'post1' } : { id, parentPostId: null }
     ),
@@ -26,12 +26,15 @@ const setup = (state: State = 'DRAFT') => {
       posts: [{ id: 'post1', content: '', state: type === 'draft' ? 'DRAFT' : 'QUEUE' }],
     })),
     getAnchoredCommentsForPosts: jest.fn(async (): Promise<any[]> => []),
+    inTransaction: jest.fn((_tx: any): any => repository),
     changeState: jest.fn(),
     changeDate: jest.fn(async (..._args: any[]): Promise<any> => ({ state })),
   };
   const approvals = {
     prepareSave: jest.fn(async (..._args: any[]): Promise<any> => ({ saveAs: 'draft', ask: 'WAITING' })),
-    finishSave: jest.fn(async () => true),
+    save: jest.fn(async (_orgId: string, save: any, write: any): Promise<any> => ({
+      posts: await write(save.ask ? 'tx' : undefined),
+    })),
     beforeSchedule: jest.fn(async () => false),
     isHeld: jest.fn(async () => false),
     beforeMove: jest.fn(async (): Promise<'DRAFT' | 'QUEUE' | null> => null),
@@ -98,15 +101,32 @@ describe('PostsService with client approval', () => {
       expect(result).toMatchObject({ postId: 'post1', waitingForClient: true });
     });
 
-    it('the content is written between closing the old version and asking again', async () => {
+    it('content the client has to look at is written in the transaction of its approval', async () => {
       const { save, repository, approvals } = setup();
 
       await save('schedule');
+      expect(repository.inTransaction).toHaveBeenCalledWith('tx');
 
-      const [prepare] = approvals.prepareSave.mock.invocationCallOrder;
-      const [write] = repository.createOrUpdatePost.mock.invocationCallOrder;
-      const [finish] = approvals.finishSave.mock.invocationCallOrder;
-      expect([prepare, write, finish]).toEqual([prepare, write, finish].sort((a, b) => a - b));
+      repository.inTransaction.mockClear();
+      approvals.prepareSave.mockResolvedValue({ saveAs: 'schedule' });
+      await save('schedule');
+      expect(repository.inTransaction).not.toHaveBeenCalled();
+    });
+
+    it('a post approved while it was moved in the editor gets a run for the new time', async () => {
+      const { save, approvals, start } = setup();
+      approvals.prepareSave.mockResolvedValue({ saveAs: 'update', status: 'WAITING' });
+      await save('schedule');
+      expect(start).not.toHaveBeenCalled();
+
+      approvals.save.mockResolvedValue({
+        posts: [{ id: 'post1', content: '', state: 'DRAFT' }],
+        approvedMeanwhile: true,
+      });
+      const [result] = await save('schedule');
+
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(result).not.toHaveProperty('waitingForClient');
     });
 
     it('a save without the switch leaves the choice to what is stored', async () => {
@@ -130,7 +150,10 @@ describe('PostsService with client approval', () => {
     it('a post whose approval was taken back during the save goes back to draft', async () => {
       const { save, approvals, repository, start } = setup();
       approvals.prepareSave.mockResolvedValue({ saveAs: 'schedule', status: 'APPROVED' });
-      approvals.finishSave.mockResolvedValue(false);
+      approvals.save.mockResolvedValue({
+        posts: [{ id: 'post1', content: '', state: 'QUEUE' }],
+        takenBack: true,
+      });
 
       await save('schedule');
 

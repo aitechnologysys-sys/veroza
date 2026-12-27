@@ -12,6 +12,8 @@ const PAST = new Date('2020-01-08T17:00:00Z');
 const value = [{ id: 'post1', content: 'Hello', image: [] as any[] }];
 const current = { id: 'post1', state: 'DRAFT' as const, publishDate: FUTURE };
 
+const written = (id = 'post1') => async () => [{ id }];
+
 const setup = (
   status?: PostApprovalStatus,
   { tier, fingerprint }: { tier?: string; fingerprint?: string } = {}
@@ -23,7 +25,7 @@ const setup = (
     version: 1,
     fingerprint: fingerprint || contentFingerprint(value, {}),
   };
-  const repository = {
+  const repository: Record<string, jest.Mock> = {
     getByPost: jest.fn(async () => approval || null),
     getByGroup: jest.fn(async () => approval || null),
     getHistory: jest.fn(async () => [
@@ -37,6 +39,7 @@ const setup = (
     setStatus: jest.fn(async (..._args: any[]) => true),
     addEvent: jest.fn(),
     decide: jest.fn(async (..._args: any[]): Promise<any> => ({ id: 'post1', late: false })),
+    transaction: jest.fn((run: any): Promise<any> => run(repository, 'tx')),
   };
   const service = new PostApprovalService(
     repository as any,
@@ -106,8 +109,8 @@ describe('PostApprovalService', () => {
     const { service, repository, save } = setup(undefined, { tier: 'TEAM' });
 
     const prepared = await save('schedule', { needsApproval: true, current: null });
+    await service.save('org1', prepared, written());
     expect(repository.startSaving).not.toHaveBeenCalled();
-    await service.finishSave('org1', 'post1', prepared);
 
     expect(repository.ask).toHaveBeenCalledWith(
       'org1',
@@ -122,10 +125,15 @@ describe('PostApprovalService', () => {
     const { service, repository, save } = setup('APPROVED');
 
     const prepared = await save('update', { value: [{ ...value[0], content: 'Edited' }] });
-    expect(repository.startSaving).toHaveBeenCalledWith('approval1');
-    expect(repository.askAgain).not.toHaveBeenCalled();
-    await service.finishSave('org1', 'post1', prepared);
+    expect(repository.startSaving).not.toHaveBeenCalled();
+    const write = jest.fn(async (_tx?: any) => {
+      expect(repository.startSaving).toHaveBeenCalledWith('approval1');
+      expect(repository.askAgain).not.toHaveBeenCalled();
+      return [{ id: 'post1' }];
+    });
+    await expect(service.save('org1', prepared, write)).resolves.toEqual({ posts: [{ id: 'post1' }] });
 
+    expect(write).toHaveBeenCalledWith('tx');
     expect(repository.askAgain).toHaveBeenCalledWith(
       'approval1',
       2,
@@ -149,7 +157,7 @@ describe('PostApprovalService', () => {
     const { service, repository, save } = setup('APPROVED');
 
     const prepared = await save('schedule', { current: null, group: 'group1' });
-    await service.finishSave('org1', 'post2', prepared);
+    await service.save('org1', prepared, written('post2'));
 
     expect(repository.getByGroup).toHaveBeenCalledWith('org1', 'group1');
     expect(repository.moveToPost).toHaveBeenCalledWith('approval1', 'post2');
@@ -159,8 +167,13 @@ describe('PostApprovalService', () => {
   it('turning the switch off is kept in the history', async () => {
     const { service, repository, save } = setup('WAITING');
 
-    await service.finishSave('org1', 'post1', await save('schedule', { needsApproval: false }));
+    const write = jest.fn(async () => {
+      expect(repository.setStatus).toHaveBeenCalled();
+      return [{ id: 'post1' }];
+    });
+    await service.save('org1', await save('schedule', { needsApproval: false }), write);
 
+    expect(write).toHaveBeenCalledWith('tx');
     expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'OFF');
     expect(repository.addEvent).toHaveBeenCalledWith('approval1', 'OFF', 1);
   });
@@ -171,8 +184,8 @@ describe('PostApprovalService', () => {
 
     // The client approved in the meantime: that stands
     await expect(
-      service.finishSave('org1', 'post1', await save('schedule'))
-    ).resolves.toBe(true);
+      service.save('org1', await save('schedule'), written())
+    ).resolves.toMatchObject({ takenBack: false });
     expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'WAITING', 'CHANGES');
   });
 
@@ -181,14 +194,48 @@ describe('PostApprovalService', () => {
     repository.setStatus.mockResolvedValue(false);
 
     await expect(
-      service.finishSave('org1', 'post1', await save('schedule'))
-    ).resolves.toBe(false);
+      service.save('org1', await save('schedule'), written())
+    ).resolves.toMatchObject({ takenBack: true });
+  });
+
+  it('says when the client approved while the post was saved', async () => {
+    const { service, repository, save } = setup('WAITING');
+    const prepared = await save('update');
+    repository.getByPost.mockResolvedValue({ status: 'APPROVED' } as any);
+
+    await expect(service.save('org1', prepared, written())).resolves.toMatchObject({ approvedMeanwhile: true });
+  });
+
+  it.each([{}, { value: [{ ...value[0], content: 'Edited' }] }])(
+    'a save that writes no post leaves the approval alone (%j)',
+    async (options) => {
+      const { service, repository, save } = setup('WAITING');
+
+      await expect(
+        service.save('org1', await save('schedule', options), async () => [])
+      ).resolves.toEqual({ posts: [] });
+
+      expect(repository.askAgain).not.toHaveBeenCalled();
+      expect(repository.setStatus).not.toHaveBeenCalled();
+    }
+  );
+
+  it('a write that fails is passed on', async () => {
+    const { service, repository, save } = setup('APPROVED');
+    const prepared = await save('schedule', { value: [{ ...value[0], content: 'Edited' }] });
+
+    await expect(
+      service.save('org1', prepared, async () => {
+        throw new Error('database went away');
+      })
+    ).rejects.toThrow('database went away');
+    expect(repository.askAgain).not.toHaveBeenCalled();
   });
 
   it('a post without approval writes nothing', async () => {
     const { service, repository, save } = setup();
 
-    await service.finishSave('org1', 'post1', await save('schedule'));
+    await service.save('org1', await save('schedule'), written());
 
     for (const write of ['ask', 'askAgain', 'moveToPost', 'setStatus', 'addEvent'] as const) {
       expect(repository[write]).not.toHaveBeenCalled();
@@ -198,10 +245,10 @@ describe('PostApprovalService', () => {
   it('a new time in the editor is noted and keeps the approval', async () => {
     const { service, repository, save } = setup('APPROVED');
 
-    await service.finishSave(
+    await service.save(
       'org1',
-      'post1',
-      await save('schedule', { date: new Date('2100-02-01T10:00:00Z') })
+      await save('schedule', { date: new Date('2100-02-01T10:00:00Z') }),
+      written()
     );
 
     expect(repository.addEvent).toHaveBeenCalledWith('approval1', 'MOVED', 1);

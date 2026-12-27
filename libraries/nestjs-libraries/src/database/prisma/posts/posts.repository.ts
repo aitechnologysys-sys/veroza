@@ -7,6 +7,7 @@ import {
   Post,
   State,
   PostApprovalStatus,
+  Prisma,
 } from '@prisma/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
@@ -49,6 +50,12 @@ export class PostsRepository {
     private _tagsPosts: PrismaRepository<'tagsPosts'>,
     private _errors: PrismaRepository<'errors'>
   ) {}
+
+  // The same queries, as part of a transaction that is already open
+  inTransaction(tx: Prisma.TransactionClient) {
+    const client = { model: tx } as any;
+    return new PostsRepository(client, client, client, client, client, client);
+  }
 
   searchForMissingThreeHoursPosts() {
     return this._post.model.post.findMany({

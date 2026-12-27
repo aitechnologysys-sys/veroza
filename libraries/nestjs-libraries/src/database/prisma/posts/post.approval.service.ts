@@ -4,7 +4,7 @@ import {
   HttpException,
   Injectable,
 } from '@nestjs/common';
-import { Post, PostApprovalStatus } from '@prisma/client';
+import { Post, PostApprovalStatus, Prisma } from '@prisma/client';
 import { isBillingEnabled } from '@gitroom/helpers/utils/is.billing.enabled';
 import {
   ApprovalDecision,
@@ -48,6 +48,9 @@ export interface PreparedSave extends SavePlan {
   moved: boolean;
 }
 
+// Thrown inside the transaction so that nothing of the save is kept.
+class NothingSaved extends Error {}
+
 @Injectable()
 export class PostApprovalService {
   constructor(
@@ -55,8 +58,8 @@ export class PostApprovalService {
     private _subscriptionService: SubscriptionService
   ) {}
 
-  // Runs before the content is written: works out how to save the post and, if
-  // the client has to look again, closes the old version to approvals.
+  // Runs before the content is written: works out how to save the post. Writes
+  // nothing yet, that is up to `save`.
   async prepareSave(
     orgId: string,
     post: PostToSave,
@@ -97,22 +100,89 @@ export class PostApprovalService {
       prepared.ask = 'NOT_ASKED';
     }
 
-    return {
-      ...prepared,
-      approval:
-        approval && plan.ask
-          ? await this._repository.startSaving(approval.id)
-          : approval,
-    };
+    return { ...prepared, approval };
   }
 
-  // Returns false when the client took back their approval during the save, so
-  // the post must not stay on the schedule.
-  async finishSave(orgId: string, postId: string, save: PreparedSave) {
+  // Writes the post and its approval. When the client has to look again, or
+  // approval is switched off, that is all or nothing: a save that fails halfway
+  // must not leave an approval that no longer belongs to the text.
+  // `takenBack`: the client took back their approval during the save, so the
+  // post must not stay on the schedule. `approvedMeanwhile`: they approved
+  // during the save, so its run was started for the old time.
+  async save<T extends { id: string }>(
+    orgId: string,
+    save: PreparedSave,
+    write: (tx?: Prisma.TransactionClient) => Promise<T[]>
+  ): Promise<{ posts: T[]; takenBack?: boolean; approvedMeanwhile?: boolean }> {
+    if (save.ask || save.turnOff) {
+      return this.saveTogether(orgId, save, write);
+    }
+
+    const posts = await write();
+    if (!posts.length) {
+      return { posts };
+    }
+    const kept = await this.finishSave(
+      orgId,
+      posts[0].id,
+      save,
+      this._repository
+    );
+    const approvedMeanwhile =
+      save.saveAs === 'update' &&
+      !!save.approval &&
+      HELD.includes(save.approval.status) &&
+      (await this._repository.getByPost(posts[0].id))?.status === 'APPROVED';
+    return { posts, takenBack: !kept, approvedMeanwhile };
+  }
+
+  private async saveTogether<T extends { id: string }>(
+    orgId: string,
+    save: PreparedSave,
+    write: (tx: Prisma.TransactionClient) => Promise<T[]>
+  ) {
+    try {
+      return await this._repository.transaction(async (repository, tx) => {
+        // The approval before the post, in the order a decision locks them
+        let approval = save.approval;
+        if (approval && save.ask) {
+          approval = await repository.startSaving(approval.id);
+        } else if (approval) {
+          await repository.setStatus(approval.id, 'OFF');
+          await repository.addEvent(approval.id, 'OFF', approval.version);
+        }
+
+        const posts = await write(tx);
+        if (!posts.length) {
+          throw new NothingSaved();
+        }
+        await this.finishSave(
+          orgId,
+          posts[0].id,
+          { ...save, approval },
+          repository
+        );
+        return { posts };
+      });
+    } catch (err) {
+      if (err instanceof NothingSaved) {
+        return { posts: [] as T[] };
+      }
+      throw err;
+    }
+  }
+
+  // Returns false when the client took back their approval during the save.
+  private async finishSave(
+    orgId: string,
+    postId: string,
+    save: PreparedSave,
+    repository: PostApprovalRepository
+  ) {
     const { approval, ask, status, fingerprint, content } = save;
     if (ask) {
       await (approval
-        ? this._repository.askAgain(
+        ? repository.askAgain(
             approval.id,
             approval.version,
             postId,
@@ -120,7 +190,7 @@ export class PostApprovalService {
             fingerprint,
             content
           )
-        : this._repository.ask(orgId, postId, ask, fingerprint, content));
+        : repository.ask(orgId, postId, ask, fingerprint, content));
       return true;
     }
     if (!approval) {
@@ -128,17 +198,13 @@ export class PostApprovalService {
     }
 
     if (approval.postId !== postId) {
-      await this._repository.moveToPost(approval.id, postId);
+      await repository.moveToPost(approval.id, postId);
     }
     const written =
       !status ||
-      (await this._repository.setStatus(approval.id, status, approval.status));
-    if (save.turnOff) {
-      await this._repository.setStatus(approval.id, 'OFF');
-      await this._repository.addEvent(approval.id, 'OFF', approval.version);
-    }
+      (await repository.setStatus(approval.id, status, approval.status));
     if (save.moved) {
-      await this._repository.addEvent(approval.id, 'MOVED', approval.version);
+      await repository.addEvent(approval.id, 'MOVED', approval.version);
     }
     return written || status !== 'APPROVED';
   }

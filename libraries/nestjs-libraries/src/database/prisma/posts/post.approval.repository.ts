@@ -20,6 +20,10 @@ export interface DecidedBy {
 // Thrown inside the transaction so that nothing of the decision is kept.
 class PostMovedOn extends Error {}
 
+// A thread with tags is a few dozen queries, more than Prisma's 5 seconds allow
+// for on a slow day.
+const SAVE_TIMEOUT = 30_000;
+
 @Injectable()
 export class PostApprovalRepository {
   constructor(
@@ -27,6 +31,26 @@ export class PostApprovalRepository {
     private _event: PrismaRepository<'postApprovalEvent'>,
     private _transaction: PrismaTransaction
   ) {}
+
+  // Everything `run` writes through the given repository and client is kept
+  // together, or not at all.
+  transaction<T>(
+    run: (
+      repository: PostApprovalRepository,
+      tx: Prisma.TransactionClient
+    ) => Promise<T>
+  ) {
+    return this._transaction.model.$transaction(
+      (tx) => {
+        const client = { model: tx } as any;
+        return run(
+          new PostApprovalRepository(client, client, this._transaction),
+          tx
+        );
+      },
+      { timeout: SAVE_TIMEOUT }
+    );
+  }
 
   getByPost(postId: string) {
     return this._approval.model.postApproval.findUnique({ where: { postId } });
@@ -76,8 +100,9 @@ export class PostApprovalRepository {
     });
   }
 
-  // Raises the version before the new content is written, so an approval that
-  // arrives in between is for an old version and gets refused.
+  // Raises the version before the new content is written. Inside a transaction
+  // an approval that arrives in between waits for the save, and is then for an
+  // old version and gets refused.
   startSaving(id: string) {
     return this._approval.model.postApproval.update({
       where: { id },

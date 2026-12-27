@@ -1229,28 +1229,30 @@ export class PostsService {
         () => this.isPublishable(orgId, post)
       );
 
-      const { posts } = await this._postRepository.createOrUpdatePost(
-        save.saveAs,
-        orgId,
-        date,
-        post,
-        body.tags,
-        creationMethod,
-        // a post saved while repeats are off never gets a repeat interval
-        isRepeatPostsEnabled() ? body.inter : undefined,
-        keepGroup,
-        batchId
-      );
+      const { posts, takenBack, approvedMeanwhile } =
+        await this._postApprovalService.save(orgId, save, async (tx) => {
+          const repository = tx
+            ? this._postRepository.inTransaction(tx)
+            : this._postRepository;
+          const written = await repository.createOrUpdatePost(
+            save.saveAs,
+            orgId,
+            date,
+            post,
+            body.tags,
+            creationMethod,
+            // a post saved while repeats are off never gets a repeat interval
+            isRepeatPostsEnabled() ? body.inter : undefined,
+            keepGroup,
+            batchId
+          );
+          return written.posts;
+        });
 
       if (!posts?.length) {
         return [] as any[];
       }
-      const mayGoOut = await this._postApprovalService.finishSave(
-        orgId,
-        posts[0].id,
-        save
-      );
-      if (!mayGoOut) {
+      if (takenBack) {
         await this._postRepository.changeState(posts[0].id, 'DRAFT');
         posts[0].state = 'DRAFT';
       }
@@ -1260,12 +1262,12 @@ export class PostsService {
         posts.filter((p) => existingIds.includes(p.id))
       );
 
-      if (save.saveAs !== 'update') {
+      if (save.saveAs !== 'update' || approvedMeanwhile) {
         const run = this.startWorkflow(
           post.settings.__type.split('-')[0].toLowerCase(),
           posts[0].id,
           orgId,
-          posts[0].state
+          approvedMeanwhile ? 'QUEUE' : posts[0].state
         ).catch((err) => {});
         // Stopping the old run must not hit the one a quick approval starts
         if (save.ask) {
@@ -1277,7 +1279,8 @@ export class PostsService {
       postList.push({
         postId: posts[0].id,
         integration: post.integration.id,
-        ...(save.ask === 'WAITING' || save.status === 'WAITING'
+        ...(save.ask === 'WAITING' ||
+        (save.status === 'WAITING' && !approvedMeanwhile)
           ? { waitingForClient: true }
           : {}),
       });

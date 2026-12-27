@@ -74,7 +74,7 @@ describe('ApprovalSend', () => {
     fireEvent.click(screen.getByText('Copy message'));
     fireEvent.click(screen.getByText('Copy link only'));
 
-    const link = `${window.location.origin}/p/post1?a=secret`;
+    const link = `${window.location.origin}/p/post1?token=secret`;
     expect(mockCopy.mock.calls[0][0]).toContain('Crumb & Co');
     expect(mockCopy.mock.calls[0][0]).toContain(link);
     expect(mockCopy.mock.calls[1][0]).toBe(link);
@@ -92,7 +92,7 @@ describe('ApprovalSend', () => {
 
     fireEvent.click(screen.getByText('Copy message'));
 
-    expect(mockCopy.mock.calls[0][0]).toMatch(/Bakery on X: .*\/p\/post1\?a=t1\nBakery on YouTube: .*\/p\/post2\?a=t2$/);
+    expect(mockCopy.mock.calls[0][0]).toMatch(/Bakery on X: .*\/p\/post1\?token=t1\nBakery on YouTube: .*\/p\/post2\?token=t2$/);
     expect(screen.queryByText('Copy link only')).toBeNull();
   });
 });
@@ -276,7 +276,7 @@ describe('ApprovalRecord', () => {
 
     fireEvent.click(await screen.findByText('Copy the client link'));
 
-    expect(mockCopy).toHaveBeenCalledWith(`${window.location.origin}/p/post1?a=secret`);
+    expect(mockCopy).toHaveBeenCalledWith(`${window.location.origin}/p/post1?token=secret`);
   });
 
   it('a failed load can be tried again', async () => {

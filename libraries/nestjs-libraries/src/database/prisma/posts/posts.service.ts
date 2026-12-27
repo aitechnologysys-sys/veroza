@@ -1360,12 +1360,13 @@ export class PostsService {
   // What anyone with the link may see. A fixed list, so that a new column on
   // the post never becomes public by itself.
   async getPublicPreview(id: string) {
-    const posts = await this.getPostsRecursively(
-      await this.getRootPostId(id),
-      true
-    );
+    const rootId = await this.getRootPostId(id);
+    const posts = await this.getPostsRecursively(rootId, true);
+    const waitsForAnswer =
+      await this._postApprovalService.waitsForAnswer(rootId);
     return posts.map((post) => ({
       id: post.id,
+      waitsForAnswer,
       content: post.content,
       image: post.image,
       publishDate: post.publishDate,

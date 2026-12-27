@@ -40,7 +40,7 @@ const approved = { ...asked, type: 'APPROVED', name: 'Maria', createdAt: '2027-0
 const sheet = (approval: Record<string, any> = {}) => (
   <ProofSheet
     previewId="post1"
-    approval={{ status: 'WAITING', version: 1, state: 'DRAFT', publishDate: FUTURE, history: [asked], ...approval } as any}
+    approval={{ status: 'WAITING', version: 1, state: 'DRAFT', publishDate: FUTURE, history: [asked], token: 'secret', ...approval } as any}
     channel={{ name: 'Crumb & Co', profile: 'crumbandco', network: 'Bluesky', providerIdentifier: 'bluesky' }}
     extras={['Sourdough Saturday']}
     comments={<div>comments</div>}
@@ -79,18 +79,34 @@ describe('ProofSheet', () => {
 
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
     expect(sent()).toEqual([
-      ['/public/posts/post1/approval', { decision: 'approve', version: 1, name: 'Maria', recaptchaToken: 'token' }],
+      ['/public/posts/post1/approval', { decision: 'approve', version: 1, name: 'Maria', token: 'secret', recaptchaToken: 'token' }],
     ]);
     expect(localStorage.getItem('preview-reviewer-name')).toBe('Maria');
   });
 
   it('sends the secret part of the link along', async () => {
-    render(sheet({ token: 'secret' }));
+    render(sheet());
     type('Your name', 'Maria');
 
     press('Approve');
 
     await waitFor(() => expect(sent()[0][1]).toMatchObject({ token: 'secret' }));
+  });
+
+  it.each([
+    ['WAITING', 'DRAFT', 'Your client answers here'],
+    ['CHANGES', 'DRAFT', 'Your client answers here'],
+    ['APPROVED', 'QUEUE', 'Approved. Thank you!'],
+    ['MISSED', 'DRAFT', 'Approved, but its time has passed'],
+    ['APPROVED', 'PUBLISHED', 'This post is live'],
+    ['WAITING', 'ERROR', 'This post did not go out'],
+  ])('%s in %s: a teammate reads "%s", and cannot answer for the client', (status, state, title) => {
+    render(sheet({ status, state, token: undefined }));
+
+    expect(screen.getByText('the post')).toBeTruthy();
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.queryByLabelText('Your name')).toBeNull();
   });
 
   it('pressing Enter again while it is sent does not send it twice', async () => {

@@ -883,6 +883,8 @@
   "join_10000_entrepreneurs_who_use_postaryx": "Junte-se a mais de 10.000 empreendedores que usam o Postaryx",
   "approval_link_broken": "Este link não funciona",
   "approval_link_broken_hint": "Ele pode ser antigo ou estar incompleto. Peça um novo à pessoa que enviou.",
+  "approval_only_preview": "Este link só mostra a publicação. Para aprovar ou pedir alterações, use o link que a sua equipa lhe enviou.",
+  "approval_client_answers": "Aqui responde o seu cliente",
   "approval_went_out": "Publicado",
   "approval_was_due": "Estava previsto",
   "approval_goes_out": "Sai em",

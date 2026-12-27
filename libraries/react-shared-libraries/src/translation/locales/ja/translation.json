@@ -883,6 +883,8 @@
   "join_10000_entrepreneurs_who_use_postaryx": "Postaryxを利用している10,000人以上の起業家に参加しましょう",
   "approval_link_broken": "このリンクは使えません",
   "approval_link_broken_hint": "古いか、一部が欠けている可能性があります。送ってくれた人に新しいリンクを頼んでください。",
+  "approval_only_preview": "このリンクでは投稿を見ることしかできません。承認や変更の依頼には、担当チームから届いたリンクを使ってください。",
+  "approval_client_answers": "ここではクライアントが回答します",
   "approval_went_out": "公開日時",
   "approval_was_due": "公開予定だった日時",
   "approval_goes_out": "公開日時",

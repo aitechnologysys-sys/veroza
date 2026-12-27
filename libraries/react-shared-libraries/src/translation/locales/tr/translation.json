@@ -883,6 +883,8 @@
   "join_10000_entrepreneurs_who_use_postaryx": "Postaryx kullanan 10.000+ girişimciye katılın",
   "approval_link_broken": "Bu bağlantı çalışmıyor",
   "approval_link_broken_hint": "Eski veya eksik olabilir. Gönderen kişiden yenisini isteyin.",
+  "approval_only_preview": "Bu bağlantı gönderiyi yalnızca gösterir. Onaylamak veya değişiklik istemek için ekibinizin gönderdiği bağlantıyı kullanın.",
+  "approval_client_answers": "Burada müşteriniz yanıt verir",
   "approval_went_out": "Yayınlandı:",
   "approval_was_due": "Planlanan zaman:",
   "approval_goes_out": "Yayın zamanı:",

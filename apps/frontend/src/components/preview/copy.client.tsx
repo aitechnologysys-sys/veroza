@@ -14,7 +14,7 @@ export const CopyClient = ({ token }: { token?: string | null }) => {
       'success'
     );
     const link = window.location.href.split('?')[0];
-    copy(token ? `${link}?a=${token}` : link);
+    copy(token ? `${link}?token=${token}` : link);
   }, [token]);
   return (
     <Button onClick={copyToClipboard}>

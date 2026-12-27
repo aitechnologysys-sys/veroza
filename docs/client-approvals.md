@@ -2,7 +2,7 @@
 
 A post can wait for a client. With "Needs client approval" switched on, a scheduled
 post stays off the schedule until the client approves it on its preview link
-(`/p/<post id>?a=<token>`), without an account. This is ours, upstream Postiz has no approvals.
+(`/p/<post id>?token=<token>`), without an account. This is ours, upstream Postiz has no approvals.
 
 Plans: Team, Pro and Ultimate (`client_approvals` in `pricing.ts`), and everyone when
 billing is off. A post that already waits keeps its approval after a downgrade.
@@ -33,9 +33,13 @@ name, so it is a record, not proof of identity.
 - **The link.** `PostApproval.token` is the secret part of the client's link. Without it
   `/p/<post id>` is a plain preview with comments, so it can go to a colleague for
   feedback. The token stays the same for every version. A signed-in teammate who opens
-  the page from the app (`?share=true`) sees the approval too, and "Share with a client"
-  copies the link with the token. Tracking scripts report the address of a page, so they
-  don't load on `/p/` (`skip.on.preview.tsx`); wrap a new one in it too.
+  the page from the app (`?share=true`) sees the approval too, but can't answer for the
+  client; "Share with a client" copies the link with the token. A plain link to a post that
+  waits says that it only shows the post. Tracking scripts report the address of a page, so they
+  don't load on `/p/` (`skip.on.preview.tsx`), and neither does Sentry in the browser; wrap
+  a new one in it too. Sentry on the servers removes the token from errors and traces
+  (`redactSentryUrls`), which goes by the name `token`: keep that name. The access logs of
+  nginx do contain the whole address.
 - **All or nothing.** A save that asks the client again, or switches approval off, writes
   the post and its approval in one transaction (`PostApprovalService.save`). If it fails
   or the server restarts halfway, the old text, approval and publish run all stay. The

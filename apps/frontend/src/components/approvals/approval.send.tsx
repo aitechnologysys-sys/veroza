@@ -8,7 +8,7 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 
 // Without the token the page is a plain preview, which cannot approve anything
 export const clientLink = (postId: string, token?: string | null) =>
-  `${window.location.origin}/p/${postId}${token ? `?a=${token}` : ''}`;
+  `${window.location.origin}/p/${postId}${token ? `?token=${token}` : ''}`;
 
 // Shown after a save that leaves posts waiting: nobody else tells the client.
 export const ApprovalSend: FC<{

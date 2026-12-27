@@ -415,6 +415,20 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
     );
   }
 
+  // A teammate looks at the page, but can't answer for the client
+  if (!approval.token && ['WAITING', 'CHANGES'].includes(status)) {
+    return (
+      <Message
+        title={t('approval_client_answers', 'Your client answers here')}
+      >
+        {t(
+          'approval_mark_hint',
+          'Use “Mark as approved” when they said yes somewhere else. The history will show your name.'
+        )}
+      </Message>
+    );
+  }
+
   if (status === 'WAITING') {
     return (
       <>
@@ -451,7 +465,9 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
 
   const late = status === 'MISSED';
   // Once its time has come it may already be on its way out
-  const canStillChange = state === 'DRAFT' || (state === 'QUEUE' && !passed);
+  const canStillChange =
+    !!approval.token &&
+    (state === 'DRAFT' || (state === 'QUEUE' && !passed));
   return changingMind ? (
     form('changes')
   ) : (

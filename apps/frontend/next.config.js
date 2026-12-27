@@ -1,8 +1,22 @@
 // @ts-check
 import { withSentryConfig } from '@sentry/nextjs';
 
+// `next dev` blocks dev resources (HMR, chunks) requested from any host other
+// than localhost. When the dev server is reached through a public hostname
+// (e.g. a Cloudflare Tunnel, needed to test TikTok PULL_FROM_URL locally),
+// allow FRONTEND_URL's host. Dev-only: ignored by `next build`/`next start`.
+const devOrigins = (() => {
+  try {
+    const host = new URL(process.env.FRONTEND_URL || '').hostname;
+    return host && host !== 'localhost' ? [host] : [];
+  } catch {
+    return [];
+  }
+})();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  allowedDevOrigins: devOrigins,
   experimental: {
     proxyTimeout: 90_000,
     // No upgrade reminders from `next dev`/`next build`: they stop the command

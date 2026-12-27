@@ -122,6 +122,19 @@ describe('PostsService with client approval', () => {
       expect(terminate).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+      ['DRAFT', 'Already posted', 0],
+      ['PUBLISHED', 'Already posted', 1],
+      ['DRAFT', 'Refresh channel needed', 1],
+    ])('a run that finds a %s post and reports "%s" writes %i errors', async (state, error, writes) => {
+      const { service, repository } = setup();
+      repository.getPost.mockResolvedValue({ state });
+
+      await service.changeState('post1', 'ERROR', error);
+
+      expect(repository.changeState).toHaveBeenCalledTimes(writes);
+    });
+
     it('still starts when the state cannot be read', async () => {
       const { service, repository, start } = setup();
       repository.getPost.mockRejectedValue(new Error('database went away'));

@@ -1631,6 +1631,14 @@ export class PostsService {
   }
 
   async changeState(id: string, state: State, err?: any, body?: any) {
+    // What a run says when its post is not on the schedule. One that started
+    // just before the post went back to draft must not turn the draft into an error
+    if (
+      err === 'Already posted' &&
+      (await this.storedState(id, state)) === 'DRAFT'
+    ) {
+      return;
+    }
     return this._postRepository.changeState(id, state, err, body);
   }
 

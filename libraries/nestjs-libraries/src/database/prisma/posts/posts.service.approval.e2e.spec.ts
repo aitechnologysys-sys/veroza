@@ -27,7 +27,8 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
   let prisma: PrismaClient;
   let posts: PostsService;
   let repository: PostsRepository;
-  const start = jest.fn(async (..._args: any[]) => undefined);
+  const start = jest.fn(async (..._args: any[]): Promise<any> => undefined);
+  let terminate: (runId?: string) => void = () => undefined;
 
   beforeAll(() => {
     prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
@@ -40,7 +41,7 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
       {} as any,
       {} as any,
       {} as any,
-      { client: { getRawClient: () => ({ workflow: { list: () => [], start } }) } } as any,
+      { client: { getRawClient: () => ({ workflow: { list: () => [], start, getHandle: (_id: string, runId?: string) => ({ terminate: async () => terminate(runId) }) } }) } } as any,
       {} as any,
       new PostApprovalService(new PostApprovalRepository(wrap, wrap, wrap), {
         getSubscription: async () => ({ subscriptionTier: 'TEAM' }),
@@ -426,7 +427,11 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
         [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
         true
       );
-      start.mockClear();
+      let running: string | undefined;
+      start.mockImplementation(async () => ({ firstExecutionRunId: (running = randomUUID()) }));
+      terminate = (runId) => {
+        if (!runId || runId === running) running = undefined;
+      };
 
       await Promise.allSettled([
         posts.approveAsTeam(orgId, TEAMMATE, postId, 1),
@@ -435,10 +440,10 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
 
       const { state, status } = await read(postId);
       expect([state, status]).toEqual(state === 'QUEUE' ? ['QUEUE', 'APPROVED'] : ['DRAFT', 'CHANGES']);
-      if (state === 'QUEUE') {
-        expect(start).toHaveBeenCalled();
-      }
+      expect(!!running).toBe(state === 'QUEUE');
     }
+    start.mockImplementation(async () => undefined);
+    terminate = () => undefined;
   });
 
   it('a past post that waits for someone stays in the list for a month, other past drafts do not', async () => {

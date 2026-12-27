@@ -33,7 +33,7 @@ export class ClientDecisionDto extends TeamApprovalDto {
   name: string;
 
   // Without it the team would not know what to change
-  @ValidateIf(({ decision, note }) => decision === 'changes' || note != null)
+  @ValidateIf(({ decision, note }) => decision === 'changes' || !!note)
   @IsString()
   @Matches(VISIBLE, { message: 'Write what should change' })
   @MaxLength(2000)

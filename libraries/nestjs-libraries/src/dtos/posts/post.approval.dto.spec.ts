@@ -16,6 +16,7 @@ describe('ClientDecisionDto', () => {
     { version: 2 ** 31 - 1 },
     { decision: 'changes', note: 'We open at 8' },
     { token: 'secret' },
+    { note: '' },
   ])('accepts a decision with a name (%j)', async (change) => {
     await expect(errorsFor({ ...valid, ...change })).resolves.toEqual([]);
   });

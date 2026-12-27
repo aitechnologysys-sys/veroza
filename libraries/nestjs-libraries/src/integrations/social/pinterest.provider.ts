@@ -22,11 +22,18 @@ import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 
-// Point at https://api-sandbox.pinterest.com to create Pins while the app only
-// has Trial access (e.g. for the Standard access demo video). Tokens only work
-// on the host that issued them, so reconnect Pinterest after switching.
-const pinterestApi = () =>
-  process.env.PINTEREST_API_BASE || 'https://api.pinterest.com';
+// Every API call must use this base; tokens only work on the host that issued them.
+export const PINTEREST_PRODUCTION_API = 'https://api.pinterest.com';
+export const pinterestApi = () =>
+  (process.env.PINTEREST_API_BASE || '').trim().replace(/\/+$/, '') ||
+  PINTEREST_PRODUCTION_API;
+
+// List boards is paginated with a bookmark and can answer an empty page that
+// still carries a bookmark, so a board can sit on a later page. Cap the walk
+// so a bookmark that never ends cannot loop forever. Pages go through
+// this.fetch: a 401 raises RefreshToken, and an error on any page fails the
+// whole call instead of returning a partial list.
+const MAX_BOARD_PAGES = 20;
 
 // Travels through the workflow history between postPending, checkPostStatus
 // and finalizePost - keep it small JSON (the media id and the pin content).
@@ -298,21 +305,35 @@ export class PinterestProvider
 
   @Tool({ description: 'List of boards', dataSchema: [] })
   async boards(accessToken: string) {
-    const { items } = await (
-      await fetch(`${pinterestApi()}/v5/boards?page_size=250`, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-    ).json();
+    const boards: { name: string; id: string }[] = [];
+    let bookmark: string | undefined;
 
-    return (
-      items?.map((item: any) => ({
-        name: item.name,
-        id: item.id,
-      })) || []
-    );
+    for (let page = 0; page < MAX_BOARD_PAGES; page++) {
+      const { items, bookmark: next } = await (
+        await this.fetch(
+          `${pinterestApi()}/v5/boards?page_size=250${
+            bookmark ? `&bookmark=${encodeURIComponent(bookmark)}` : ''
+          }`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
+        )
+      ).json();
+
+      for (const item of items || []) {
+        boards.push({ name: item.name, id: item.id });
+      }
+
+      if (!next || next === bookmark) {
+        break;
+      }
+      bookmark = next;
+    }
+
+    return boards;
   }
 
   async postPending(
@@ -471,7 +492,7 @@ export class PinterestProvider
       // Image pins make no API call before the create, so an expired token
       // would 401 there and the refresh retry would hit the armed state as a
       // false duplicate: probe the token read-only before arming instead.
-      await this.fetch('https://api.pinterest.com/v5/user_account', {
+      await this.fetch(`${pinterestApi()}/v5/user_account`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -610,7 +631,7 @@ export class PinterestProvider
     const {
       all: { daily_metrics },
     } = await (
-      await fetch(
+      await this.fetch(
         `${pinterestApi()}/v5/user_account/analytics?start_date=${since}&end_date=${until}`,
         {
           method: 'GET',

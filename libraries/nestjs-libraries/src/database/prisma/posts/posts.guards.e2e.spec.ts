@@ -148,9 +148,9 @@ describeDb('Posts that need the client (real Postgres)', () => {
     } as any);
 
     expect(list.posts.map((post) => [post.content, post.approval])).toEqual([
-      ['missed', { status: 'MISSED', version: 2, note: null }],
-      ['waiting', { status: 'WAITING', version: 2, note: null }],
-      ['changes', { status: 'CHANGES', version: 2, note: 'Saturday only?' }],
+      ['missed', { status: 'MISSED', version: 2, token: expect.any(String), note: null }],
+      ['waiting', { status: 'WAITING', version: 2, token: expect.any(String), note: null }],
+      ['changes', { status: 'CHANGES', version: 2, token: expect.any(String), note: 'Saturday only?' }],
     ]);
     expect(list.total).toBe(3);
   });

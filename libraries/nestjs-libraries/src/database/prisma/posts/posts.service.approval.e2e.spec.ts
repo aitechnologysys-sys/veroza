@@ -446,6 +446,25 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     terminate = () => undefined;
   });
 
+  it.each([
+    ['ERROR', 'WAITING'],
+    ['ERROR', 'CHANGES'],
+    ['DRAFT', 'SAVING'],
+    ['QUEUE', 'SAVING'],
+  ] as const)('scheduling a stuck post again (%s, %s) asks the client again', async (state, status) => {
+    const { orgId, channels } = await createChannels();
+    const post = { channel: channels[0], parts: [{ content: 'Stuck' }] };
+    const [{ postId }] = await save(orgId, 'schedule', [post], true);
+    const { group } = await read(postId);
+    await prisma.post.update({ where: { id: postId }, data: { state } });
+    await prisma.postApproval.update({ where: { postId }, data: { status } });
+
+    await save(orgId, 'schedule', [{ ...post, group, parts: [{ id: postId, content: 'Stuck' }] }], true);
+
+    await expect(read(postId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING' });
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it('a past post that waits for someone stays in the list for a month, other past drafts do not', async () => {
     const { orgId, channels } = await createChannels();
     const [{ postId: waiting }] = await save(

@@ -8,6 +8,8 @@ import {
   minifyPostsList,
 } from '@gitroom/helpers/utils/posts.list.minify';
 
+const DAY = 24 * 60 * 60 * 1000;
+
 const ask = async (query: any, approval: any = null) => {
   const findMany = jest.fn(async (_query: any) => [{ id: 'p1', approval }]);
   const repository = new PostsRepository(
@@ -23,18 +25,22 @@ const ask = async (query: any, approval: any = null) => {
 };
 
 describe('posts that need the client', () => {
-  it('are the drafts someone was asked about, past ones too, of this organization only', async () => {
+  it('are asked, refused or half saved, at most 60 days old, of this organization only', async () => {
     const { where } = await ask({ state: 'needs-client', customer: 'c1' });
 
     expect(where).toMatchObject({
       AND: [{ OR: [{ organizationId: 'org1' }] }],
-      state: 'DRAFT',
-      approval: { status: { in: ['WAITING', 'CHANGES', 'MISSED'] } },
+      OR: [
+        { state: 'DRAFT', approval: { status: { in: ['WAITING', 'CHANGES', 'MISSED'] } } },
+        { state: 'ERROR', approval: { status: { in: ['WAITING', 'CHANGES'] } } },
+        { state: { not: 'PUBLISHED' }, approval: { status: 'SAVING' } },
+      ],
       deletedAt: null,
       integration: { organizationId: 'org1', customerId: 'c1' },
     });
-    expect(where).not.toHaveProperty('OR');
-    expect(where).not.toHaveProperty('publishDate');
+    // no end date: every upcoming post is in the list
+    expect(where.publishDate).toEqual({ gte: expect.any(Date) });
+    expect((Date.now() - where.publishDate.gte) / DAY).toBeCloseTo(60, 3);
   });
 
   it('the other lists still start today, plus what needs the client', async () => {
@@ -50,6 +56,7 @@ describe('posts that need the client', () => {
         approval: { status: { in: ['WAITING', 'CHANGES', 'MISSED'] } },
       },
     ]);
+    expect((Date.now() - where.OR[1].publishDate.gte) / DAY).toBeCloseTo(30, 3);
   });
 
   it.each([

@@ -42,6 +42,8 @@ dayjs.extend(isSameOrAfter);
 dayjs.extend(utc);
 
 const OVERDUE_DAYS = 30;
+// Today asks again every few minutes, so it can't take every old post along
+const NEEDS_CLIENT_DAYS = 60;
 
 @Injectable()
 export class PostsRepository {
@@ -314,6 +316,28 @@ export class PostsRepository {
         },
       },
     };
+    const needsClientOrStuck = {
+      OR: [
+        needsClient,
+        // Refused by a publish run, because the client had not said yes
+        {
+          state: State.ERROR,
+          approval: {
+            status: {
+              in: [PostApprovalStatus.WAITING, PostApprovalStatus.CHANGES],
+            },
+          },
+        },
+        // Left behind by a save that failed halfway
+        {
+          state: { not: State.PUBLISHED },
+          approval: { status: PostApprovalStatus.SAVING },
+        },
+      ],
+      publishDate: {
+        gte: dayjs.utc().subtract(NEEDS_CLIENT_DAYS, 'day').toDate(),
+      },
+    };
     const stateAndDate =
       stateFilter === 'scheduled'
         ? {
@@ -324,7 +348,7 @@ export class PostsRepository {
         : stateFilter === 'published'
         ? { state: State.PUBLISHED }
         : stateFilter === 'needs-client'
-        ? needsClient
+        ? needsClientOrStuck
         : {
             state: {
               in: [State.QUEUE, State.DRAFT, State.PUBLISHED, State.ERROR],

@@ -29,6 +29,7 @@ jest.mock('react-country-flag', () => ({ __esModule: true, default: mockNone }))
 jest.mock('@mantine/core', () => ({}));
 
 import { StreakComponent } from '@gitroom/frontend/components/layout/streak.component';
+import ModeComponent from '@gitroom/frontend/components/layout/mode.component';
 import { InvoicesComponent } from '@gitroom/frontend/components/layout/invoices.component';
 import { LanguageComponent } from '@gitroom/frontend/components/layout/language.component';
 import { OrganizationSelector } from '@gitroom/frontend/components/layout/organization.selector';
@@ -57,7 +58,7 @@ describe('More menu rows', () => {
 
   it('billing history opens for those who may see it', () => {
     show(InvoicesComponent, { label: 'Billing History' });
-    fireEvent.click(screen.getByText('Billing History'));
+    fireEvent.click(screen.getByRole('button', { name: 'Billing History' }));
     expect(mockOpenModal).toHaveBeenCalledTimes(1);
   });
 
@@ -67,9 +68,16 @@ describe('More menu rows', () => {
     expect(document.body.textContent).toBe('');
   });
 
+  it('the theme switch is a button', () => {
+    show(ModeComponent);
+    fireEvent.click(screen.getByRole('button', { name: 'Light or dark' }));
+
+    expect(document.body.className).toBe('light');
+  });
+
   it('language opens the list of languages', () => {
     show(LanguageComponent, { label: 'Language' });
-    fireEvent.click(screen.getByText('Language'));
+    fireEvent.click(screen.getByRole('button', { name: 'Change Language' }));
 
     expect(mockOpenModal.mock.calls[0][0].title).toBe('Change Language');
   });

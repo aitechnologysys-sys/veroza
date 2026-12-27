@@ -26,7 +26,9 @@ export const InvoicesComponent: FC<{ label?: string }> = ({ label }) => {
   }
 
   return (
-    <div
+    <button
+      type="button"
+      aria-label={t('billing_history', 'Billing History')}
       className="hover:text-newTextColor cursor-pointer flex items-center gap-[12px]"
       data-tooltip-id="tooltip"
       data-tooltip-content={t('billing_history', 'Billing History')}
@@ -49,6 +51,6 @@ export const InvoicesComponent: FC<{ label?: string }> = ({ label }) => {
         <line x1="8" y1="17" x2="16" y2="17" />
       </svg>
       {label}
-    </div>
+    </button>
   );
 };

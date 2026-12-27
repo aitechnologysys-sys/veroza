@@ -1,9 +1,11 @@
 import dayjs from 'dayjs';
+import { isYouTubeTrendEnabled } from '@gitroom/helpers/utils/feature.flags';
 import { AnalyticsData } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 
 // Channels that return one number per day and let us read twice the longest range.
 // Confirm both on a live channel before adding one.
-export const TREND_PROVIDERS = ['youtube'];
+export const hasTrend = (provider: string) =>
+  provider === 'youtube' && isYouTubeTrendEnabled();
 
 // The range counts its first and its last day, so twice the days is one short
 export const daysForTrend = (days: number) => days * 2 + 1;
@@ -15,9 +17,9 @@ const sum = (data: AnalyticsData['data']) =>
 
 const percentageChange = (
   metric: AnalyticsData,
-  longer?: AnalyticsData
+  current: AnalyticsData['data'],
+  all: AnalyticsData['data']
 ): number => {
-  const current = metric.data || [];
   if (current.length < 2) {
     return 0;
   }
@@ -28,9 +30,7 @@ const percentageChange = (
     dayjs(current[current.length - 1].date).diff(firstDay, 'day') + 1;
   const from = firstDay.subtract(length, 'day').format(DATE);
   const until = firstDay.format(DATE);
-  const before = (longer?.data || []).filter(
-    ({ date }) => date >= from && date < until
-  );
+  const before = all.filter(({ date }) => date >= from && date < until);
 
   const previous = sum(before);
   if (before.length !== current.length || !previous) {
@@ -44,14 +44,19 @@ const percentageChange = (
     : (difference / previous) * 100;
 };
 
+// Takes the metrics of daysForTrend(days) and gives back those of the last days
 export const withTrends = (
   metrics: AnalyticsData[],
-  longerRange: AnalyticsData[]
-): AnalyticsData[] =>
-  metrics.map((metric) => ({
-    ...metric,
-    percentageChange: percentageChange(
-      metric,
-      longerRange.find(({ label }) => label === metric.label)
-    ),
-  }));
+  days: number
+): AnalyticsData[] => {
+  const firstDay = dayjs().subtract(days, 'day').format(DATE);
+  return metrics.map((metric) => {
+    const all = metric.data || [];
+    const data = all.filter(({ date }) => date >= firstDay);
+    return {
+      ...metric,
+      data,
+      percentageChange: percentageChange(metric, data, all),
+    };
+  });
+};

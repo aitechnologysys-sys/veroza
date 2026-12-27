@@ -89,12 +89,12 @@ const formatPoint = (item: AnalyticsDataItem, value: number) => {
 const totalOf = (item: AnalyticsDataItem) =>
   formatTotal(
     item,
-    (item.data.reduce(
-      // most providers send the numbers as text
-      (acc: number, curr: { total: number | string }) =>
-        acc + Number(curr.total),
+    item.data.reduce(
+      // most providers send the numbers as text, and some skip a day
+      (acc: number, curr: { total?: number | string }) =>
+        acc + (Number(curr.total) || 0),
       0
-    ) || 0) / (item.average ? item.data.length : 1)
+    ) / ((item.average && item.data.length) || 1)
   );
 
 // The first metric with days behind it is the large one, the rest are small

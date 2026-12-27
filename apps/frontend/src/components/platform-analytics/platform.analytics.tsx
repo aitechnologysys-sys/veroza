@@ -47,7 +47,7 @@ export const PlatformAnalytics = () => {
   const router = useRouter();
   const { disableXAnalytics } = useVariables();
 
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState<string>();
   const [key, setKey] = useState(7);
   const [refresh, setRefresh] = useState(false);
   const [collapseMenu, setCollapseMenu] = useCookie('collapseMenu', '0');
@@ -78,8 +78,13 @@ export const PlatformAnalytics = () => {
     [sortedIntegrations]
   );
   const currentIntegration = useMemo(() => {
-    return sortedIntegrations[current];
-  }, [current, sortedIntegrations]);
+    const shown = groups.flatMap(([, channels]) => channels);
+    return (
+      shown.find((p) => p.id === current) ||
+      shown.find((p) => !p.refreshNeeded) ||
+      shown[0]
+    );
+  }, [current, groups]);
   const options = useMemo(() => {
     if (!currentIntegration) {
       return [];
@@ -262,7 +267,7 @@ export const PlatformAnalytics = () => {
                     setTimeout(() => {
                       setRefresh(false);
                     }, 10);
-                    setCurrent(sortedIntegrations.indexOf(integration));
+                    setCurrent(integration.id);
                   }}
                   className={clsx(
                     'flex gap-[12px] items-center h-[48px] px-[8px] -mx-[8px] group-[.sidebar]:mx-0 group-[.sidebar]:justify-center mobile:mx-0 rounded-[14px] mobile:shrink-0 text-start transition-colors',

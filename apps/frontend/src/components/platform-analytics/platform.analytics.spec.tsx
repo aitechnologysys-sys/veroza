@@ -78,8 +78,27 @@ describe('Analytics page', () => {
     expect(screen.queryByLabelText('sky')).toBeNull();
   });
 
-  it('shows the first channel for 7 days, then what is picked', async () => {
+  it('opens the first channel in the list', async () => {
     show();
+
+    await waitFor(() => expect(text()).toContain('numbers of mine for 7 days'));
+  });
+
+  it('opens the first channel that is still connected', async () => {
+    show({
+      channels: [
+        channel('lost', 'facebook', 'A client', { refreshNeeded: true }),
+        channel('tube', 'youtube', 'B client'),
+      ],
+    });
+
+    await waitFor(() => expect(text()).toContain('numbers of tube for 7 days'));
+  });
+
+  it('shows a channel for 7 days, then what is picked', async () => {
+    show();
+    await screen.findByText('North Studio');
+    press('page');
     await waitFor(() => expect(text()).toContain('numbers of page for 7 days'));
     expect(screen.getByRole('button', { name: 'page' }).getAttribute('aria-pressed')).toBe('true');
 

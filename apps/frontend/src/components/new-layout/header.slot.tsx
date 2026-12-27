@@ -1,6 +1,6 @@
 'use client';
 
-import { FC, ReactNode, useEffect, useState } from 'react';
+import { FC, ReactNode, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 type Slot = 'tools' | 'sub';
@@ -23,7 +23,8 @@ export const HeaderSlot: FC<{ name: Slot; children: ReactNode }> = ({
   children,
 }) => {
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  useEffect(() => {
+  // before the first paint, so the header does not jump
+  useLayoutEffect(() => {
     setTarget(document.getElementById(slotId(name)));
   }, [name]);
   return target && createPortal(children, target);

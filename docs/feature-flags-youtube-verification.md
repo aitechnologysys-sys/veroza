@@ -15,6 +15,7 @@ unset.
 | `WEBHOOKS_ENABLED` | `/webhooks` routes unmounted, `sendWebhooks` sends nothing, no Webhooks tab | `feature.controllers.ts`, `post.activity.ts`, `settings.component.tsx` |
 | `REPEAT_POSTS_ENABLED` | New and edited posts get no repeat interval; a repeat chain stops at its next repeat (plugs still run); no virtual repeats on the calendar; the streak counts only real publishes; no Repeat control in the editor | `posts.service.ts`, `post.workflow.v1.1.2.ts` + `v1.0.5.ts` (`repeatPostsAllowed` behind `patched('repeat-posts-flag')`), `posts.repository.ts`, `organization.repository.ts`, `manage.modal.tsx`, `calendar.tsx` |
 | `CLIPPING_ENABLED` | Stays off for good: clipping downloads YouTube videos, which YouTube's terms forbid. `UploadFactory.clippingEnabled()` is false even with every RunPod key; `/clipping` and `/clipping-widget` unmounted; no clipping plan lines or usage row | `upload.factory.ts`, `feature.controllers.ts`, billing components |
+| `YOUTUBE_TREND_ENABLED` | Analytics shows YouTube's own numbers only, without our rise or fall against the days before. It is a number we calculate, and policy III.E.4.h wants permission or a clear note for that. **Before turning it on:** settle it with the Google review, and add a visible note beside it ("Calculated by Postaryx, not a YouTube metric") | `analytics.trend.ts` |
 
 Plugs (X, LinkedIn, Bluesky, Threads) and RSS Auto Post stay on: YouTube has no plug
 (`youtube.no-automation.spec.ts`), RSS only creates drafts and never for YouTube

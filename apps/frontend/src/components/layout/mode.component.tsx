@@ -4,6 +4,7 @@ import { FC, useCallback, useEffect } from 'react';
 import useCookie from 'react-use-cookie';
 import clsx from 'clsx';
 import EventEmitter from 'events';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 export const modeEmitter = new EventEmitter();
 
@@ -12,6 +13,7 @@ const ModeComponent: FC<{ label?: string; className?: string }> = ({
   label,
   className,
 }) => {
+  const t = useT();
   const [mode, setMode] = useCookie('mode', 'dark');
 
   const changeMode = useCallback(() => {
@@ -24,7 +26,9 @@ const ModeComponent: FC<{ label?: string; className?: string }> = ({
     document.body.classList.add(mode);
   }, [mode]);
   return (
-    <div
+    <button
+      type="button"
+      aria-label={t('light_or_dark', 'Light or dark')}
       onClick={changeMode}
       className={clsx(
         'select-none cursor-pointer',
@@ -66,7 +70,7 @@ const ModeComponent: FC<{ label?: string; className?: string }> = ({
         </svg>
       )}
       {label}
-    </div>
+    </button>
   );
 };
 export default ModeComponent;

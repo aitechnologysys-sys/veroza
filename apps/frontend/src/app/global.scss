@@ -968,6 +968,12 @@ select {
   --new-accent-text: #f7a37e;
 }
 
+.light .glass {
+  --new-warn-text: #65400d;
+  --new-ok-text: #24563a;
+  --new-accent-text: #8c2d06;
+}
+
 /* A page made of the solid surfaces: the page turns to glass, and the boxes
    and fields inside it to thinner and brighter panes. */
 .glass-page {
@@ -1049,9 +1055,10 @@ select {
   }
 }
 
+.glass-control:focus-visible,
 .glass-control :focus-visible,
 .glass button:focus-visible {
-  outline: 2px solid var(--new-btn-primary) !important;
+  outline: 2px solid var(--glass-focus) !important;
   outline-offset: 2px;
 }
 

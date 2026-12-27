@@ -24,16 +24,20 @@ jest.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
   },
 }));
 
+import dayjs from 'dayjs';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 
-const views = (totals: number[], first: number) => [
+const views = (...totals: number[]) => [
   {
     label: 'Views',
-    data: totals.map((total, i) => ({ total, date: `2026-12-0${first + i}` })),
+    data: totals.map((total, i) => ({
+      total,
+      date: dayjs().subtract(totals.length - 1 - i, 'day').format('YYYY-MM-DD'),
+    })),
   },
 ];
 
-const load = (providerIdentifier: string, analytics: jest.Mock) =>
+const load = (providerIdentifier: string, analytics: jest.Mock, days = '1') =>
   new IntegrationService(
     {
       getIntegrationById: async () => ({
@@ -50,65 +54,84 @@ const load = (providerIdentifier: string, analytics: jest.Mock) =>
     {} as any,
     {} as any,
     {} as any
-  ).checkAnalytics({ id: 'org-1' } as any, 'int-1', '2');
+  ).checkAnalytics({ id: 'org-1' } as any, 'int-1', days);
 
 describe('IntegrationService.checkAnalytics', () => {
+  const { NODE_ENV } = process.env;
   beforeEach(() => {
     mockGet.mockReset().mockResolvedValue(null);
     mockSet.mockReset();
   });
+  afterEach(() => {
+    process.env.NODE_ENV = NODE_ENV;
+    delete process.env.YOUTUBE_TREND_ENABLED;
+  });
 
-  it('loads other channels once and caches the answer as it came', async () => {
-    const analytics = jest.fn().mockResolvedValue(views([1, 2], 3));
+  it.each(['tiktok', 'youtube'])(
+    'asks %s once and keeps the answer as it came',
+    async (provider) => {
+      const analytics = jest.fn().mockResolvedValue(views(1, 2));
 
-    await expect(load('tiktok', analytics)).resolves.toEqual(views([1, 2], 3));
+      await expect(load(provider, analytics)).resolves.toEqual(views(1, 2));
 
-    expect(analytics.mock.calls).toEqual([['channel', 'access', 2]]);
-    expect(mockSet.mock.calls[0].slice(0, 2)).toEqual([
-      'integration:org-1:int-1:2',
-      JSON.stringify(views([1, 2], 3)),
-    ]);
+      expect(analytics.mock.calls).toEqual([['channel', 'access', 1]]);
+      expect(mockSet.mock.calls[0].slice(0, 2)).toEqual([
+        'integration:org-1:int-1:1',
+        JSON.stringify(views(1, 2)),
+      ]);
+    }
+  );
+
+  it.each([
+    [undefined, 3600],
+    ['production', 3600],
+    ['development', 1],
+  ])('with NODE_ENV %p it keeps the answer for %i seconds', async (env, seconds) => {
+    if (env) {
+      process.env.NODE_ENV = env;
+    } else {
+      delete process.env.NODE_ENV;
+    }
+    await load('tiktok', jest.fn().mockResolvedValue(views(1, 2)));
+
+    expect(mockSet.mock.calls[0].slice(2)).toEqual(['EX', seconds]);
   });
 
   it('answers from the cache without asking the provider', async () => {
-    mockGet.mockResolvedValue(JSON.stringify(views([1, 2], 3)));
+    mockGet.mockResolvedValue(JSON.stringify(views(1, 2)));
     const analytics = jest.fn();
 
-    await expect(load('youtube', analytics)).resolves.toEqual(views([1, 2], 3));
+    await expect(load('youtube', analytics)).resolves.toEqual(views(1, 2));
 
     expect(analytics).not.toHaveBeenCalled();
   });
 
-  it('adds the trend for YouTube and caches it too', async () => {
-    const analytics = jest.fn(async (_id: string, _token: string, days: number) =>
-      days === 2 ? views([20, 20], 3) : views([10, 10, 20, 20], 1)
-    );
+  it('with the trend on, one longer call gives the numbers and the trend', async () => {
+    process.env.YOUTUBE_TREND_ENABLED = 'true';
+    const analytics = jest.fn().mockResolvedValue(views(10, 10, 20, 20));
 
-    const result = await load('youtube', analytics as any);
+    const result = await load('youtube', analytics);
 
-    expect(analytics.mock.calls.map((call) => call[2])).toEqual([2, 5]);
-    expect(result).toEqual([
-      { ...views([20, 20], 3)[0], percentageChange: 100 },
-    ]);
+    expect(analytics.mock.calls).toEqual([['channel', 'access', 3]]);
+    expect(result).toEqual([{ ...views(20, 20)[0], percentageChange: 100 }]);
     expect(mockSet.mock.calls[0][1]).toBe(JSON.stringify(result));
   });
 
-  it('still shows the numbers when the days before cannot be loaded', async () => {
-    const analytics = jest
-      .fn()
-      .mockResolvedValueOnce(views([20, 20], 3))
-      .mockRejectedValueOnce(new Error('quota'));
+  it('does not remember that a channel gave nothing', async () => {
+    await expect(load('youtube', jest.fn().mockResolvedValue([]))).resolves.toEqual([]);
 
-    await expect(load('youtube', analytics)).resolves.toEqual(
-      views([20, 20], 3)
-    );
+    expect(mockSet).not.toHaveBeenCalled();
   });
 
-  it('does not ask twice when YouTube has nothing', async () => {
+  it.each([
+    ['90', 90],
+    ['100000', 365],
+    ['', 7],
+    ['soon', 7],
+  ])('a request for %p days loads %i', async (date, days) => {
     const analytics = jest.fn().mockResolvedValue([]);
+    await load('tiktok', analytics, date);
 
-    await expect(load('youtube', analytics)).resolves.toEqual([]);
-
-    expect(analytics).toHaveBeenCalledTimes(1);
+    expect(analytics.mock.calls[0][2]).toBe(days);
   });
 });

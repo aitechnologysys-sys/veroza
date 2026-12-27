@@ -34,7 +34,8 @@ name, so it is a record, not proof of identity.
   `/p/<post id>` is a plain preview with comments, so it can go to a colleague for
   feedback. The token stays the same for every version. A signed-in teammate who opens
   the page from the app (`?share=true`) sees the approval too, and "Share with a client"
-  copies the link with the token.
+  copies the link with the token. Tracking scripts report the address of a page, so they
+  don't load on `/p/` (`skip.on.preview.tsx`); wrap a new one in it too.
 - **All or nothing.** A save that asks the client again, or switches approval off, writes
   the post and its approval in one transaction (`PostApprovalService.save`). If it fails
   or the server restarts halfway, the old text, approval and publish run all stay. The

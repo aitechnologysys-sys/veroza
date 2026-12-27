@@ -14,6 +14,7 @@ import { Fragment } from 'react';
 import UtmSaver from '@gitroom/helpers/utils/utm.saver';
 import { DubAnalytics } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.component';
+import { SkipOnPreview } from '@gitroom/frontend/components/layout/skip.on.preview';
 import { GoogleTagManagerComponent } from '@gitroom/frontend/components/layout/gtm.component';
 import { cookies } from 'next/headers';
 import {
@@ -73,12 +74,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <head>
         <link rel="icon" href="/favicon.ico" sizes="any" />
         {!!process.env.DATAFAST_WEBSITE_ID && (
-          <Script
-            data-website-id={process.env.DATAFAST_WEBSITE_ID}
-            data-domain={analyticsHostname}
-            src="https://datafa.st/js/script.js"
-            strategy="afterInteractive"
-          />
+          <SkipOnPreview>
+            <Script
+              data-website-id={process.env.DATAFAST_WEBSITE_ID}
+              data-domain={analyticsHostname}
+              src="https://datafa.st/js/script.js"
+              strategy="afterInteractive"
+            />
+          </SkipOnPreview>
         )}
       </head>
       <ChangeDirClient />
@@ -143,8 +146,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <SentryComponent>
             <HtmlComponent />
             <DubAnalytics />
-            <FacebookComponent />
-            <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
+            <SkipOnPreview>
+              <FacebookComponent />
+              <GoogleTagManagerComponent
+                gtmId={process.env.NEXT_PUBLIC_GTM_ID}
+              />
+            </SkipOnPreview>
             <Plausible
               domain={analyticsHostname}
             >

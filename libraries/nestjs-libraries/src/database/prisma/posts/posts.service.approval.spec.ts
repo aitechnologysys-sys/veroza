@@ -41,9 +41,9 @@ const setup = (state: State = 'DRAFT') => {
     decide: jest.fn(async (..._args: any[]) => ({ id: 'post1', organizationId: 'org1', late: false })),
     getStatus: jest.fn(async (id: string) => ({ id })),
   };
-  const start = jest.fn(async (..._args: any[]) => undefined);
+  const start = jest.fn(async (..._args: any[]): Promise<any> => undefined);
   const terminate = jest.fn(async () => undefined);
-  const getHandle = jest.fn((_id: string) => ({ terminate }));
+  const getHandle = jest.fn((_id: string, _runId?: string) => ({ terminate }));
   const notify = jest.fn(async (..._args: any[]) => undefined);
   const service = new PostsService(
     repository as any,
@@ -85,6 +85,65 @@ const setup = (state: State = 'DRAFT') => {
 };
 
 describe('PostsService with client approval', () => {
+  describe('publish runs follow what is stored', () => {
+    const run = (service: PostsService, state: State) =>
+      service.startWorkflow('bluesky', 'post1', 'org1', state);
+
+    it('a post that is a draft by then gets no run', async () => {
+      const { service, repository, start } = setup();
+      repository.getPost.mockResolvedValue({ state: 'DRAFT' });
+
+      await run(service, 'QUEUE');
+
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it('a post that was approved by then gets one, whoever calls last', async () => {
+      const { service, repository, start } = setup();
+      repository.getPost.mockResolvedValue({ state: 'QUEUE' });
+
+      await run(service, 'DRAFT');
+
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it('a run that started while the post went back to draft is stopped, and only that one', async () => {
+      const { service, repository, start, getHandle, terminate } = setup();
+      repository.getPost
+        .mockResolvedValueOnce({ state: 'QUEUE' })
+        .mockResolvedValueOnce({ state: 'DRAFT' });
+      start.mockResolvedValue({ firstExecutionRunId: 'run1' });
+
+      await run(service, 'QUEUE');
+
+      expect(getHandle).toHaveBeenLastCalledWith('post_post1', 'run1');
+      expect(terminate).toHaveBeenCalledTimes(2);
+    });
+
+    it('still starts when the state cannot be read', async () => {
+      const { service, repository, start } = setup();
+      repository.getPost.mockRejectedValue(new Error('database went away'));
+
+      await run(service, 'QUEUE');
+
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('a client whose answer is saved is not told otherwise when the team cannot be notified', async () => {
+    const { service, notify } = setup();
+    jest.spyOn(service as any, 'verifyRecaptcha').mockResolvedValue(undefined);
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    notify.mockRejectedValue(new Error('database went away'));
+
+    await expect(
+      service.decideAsClient('post1', { decision: 'approve', version: 1, name: 'Maria' }, 'ip')
+    ).resolves.toEqual({ late: false });
+
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   describe('saving', () => {
     it('a held post is saved as a draft and starts no publish run', async () => {
       const { save, repository, approvals, start, terminate } = setup();

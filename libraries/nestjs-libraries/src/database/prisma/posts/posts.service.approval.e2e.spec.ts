@@ -45,7 +45,7 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
       new PostApprovalService(new PostApprovalRepository(wrap, wrap, wrap), {
         getSubscription: async () => ({ subscriptionTier: 'TEAM' }),
       } as any),
-      {} as any
+      { inAppNotification: async () => undefined } as any
     );
     jest.spyOn(posts, 'validatePosts').mockResolvedValue([
       { valid: true, errors: true, tooLong: false, emptyContent: false },
@@ -53,6 +53,9 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
   });
   beforeEach(() => start.mockClear());
   afterAll(() => prisma.$disconnect());
+
+  // A save does not wait for the publish run it starts
+  const inBackground = () => new Promise((resolve) => setTimeout(resolve, 200));
 
   const createChannels = async (count = 1) => {
     const { id: orgId } = await prisma.organization.create({
@@ -259,6 +262,7 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     ]);
 
     await expect(read(postId)).resolves.toMatchObject({ state: 'QUEUE', status: undefined });
+    await inBackground();
     expect(start).toHaveBeenCalledTimes(1);
   });
 
@@ -391,14 +395,38 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     await save(orgId, 'schedule', [
       { channel: channels[0], parts: [{ id: postId, content: 'Hello' }] },
     ]);
-    // The run of a save starts in the background
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await inBackground();
     start.mockImplementation(async () => undefined);
 
     expect(dates.map((date) => date.slice(0, 10))).toEqual(['2100-01-08', '2100-02-01']);
   });
 
-  it('a past post that waits for someone stays in the list, other past drafts do not', async () => {
+  it('approving and asking for changes at the same time leaves the post and its run in step', async () => {
+    jest.spyOn(posts as any, 'verifyRecaptcha').mockResolvedValue(undefined);
+    const { orgId, channels } = await createChannels();
+    for (let round = 0; round < 10; round++) {
+      const [{ postId }] = await save(
+        orgId,
+        'schedule',
+        [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+        true
+      );
+      start.mockClear();
+
+      await Promise.allSettled([
+        posts.approveAsTeam(orgId, TEAMMATE, postId, 1),
+        posts.decideAsClient(postId, { decision: 'changes', version: 1, name: 'Maria', note: 'No' }, 'ip'),
+      ]);
+
+      const { state, status } = await read(postId);
+      expect([state, status]).toEqual(state === 'QUEUE' ? ['QUEUE', 'APPROVED'] : ['DRAFT', 'CHANGES']);
+      if (state === 'QUEUE') {
+        expect(start).toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('a past post that waits for someone stays in the list for a month, other past drafts do not', async () => {
     const { orgId, channels } = await createChannels();
     const [{ postId: waiting }] = await save(
       orgId,
@@ -411,6 +439,16 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     ]);
     await prisma.post.updateMany({
       where: { id: { in: [waiting, plain] } },
+      data: { publishDate: new Date(Date.now() - 24 * 3600 * 1000) },
+    });
+    const [{ postId: forgotten }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Forgotten' }] }],
+      true
+    );
+    await prisma.post.update({
+      where: { id: forgotten },
       data: { publishDate: new Date('2020-01-01T10:00:00Z') },
     });
 

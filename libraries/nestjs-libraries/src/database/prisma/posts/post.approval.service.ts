@@ -31,6 +31,7 @@ const DECIDABLE: Record<ApprovalDecision, PostApprovalStatus[]> = {
 };
 
 interface PostToSave {
+  integration?: { id: string };
   group?: string;
   value: (PostPart & { id?: string })[];
   settings?: Record<string, any>;
@@ -63,7 +64,12 @@ export class PostApprovalService {
   async prepareSave(
     orgId: string,
     post: PostToSave,
-    save: { type: SaveType; needsApproval?: boolean; date: Date },
+    save: {
+      type: SaveType;
+      needsApproval?: boolean;
+      repeats?: boolean;
+      date: Date;
+    },
     current: Pick<Post, 'id' | 'state' | 'publishDate'> | null,
     isPublishable: () => Promise<boolean>
   ): Promise<PreparedSave> {
@@ -73,10 +79,16 @@ export class PostApprovalService {
         ? await this._repository.getByGroup(orgId, post.group)
         : null);
     const fingerprint = contentFingerprint(post.value, post.settings);
+    // A yes for one channel is not a yes for another
+    const sameChannel =
+      approval?.post.integrationId === post.integration?.id;
 
     const plan = planSave({
       ...save,
-      approval,
+      approval: approval && {
+        status: approval.status,
+        fingerprint: sameChannel ? approval.fingerprint : '',
+      },
       current,
       fingerprint,
       now: new Date(),

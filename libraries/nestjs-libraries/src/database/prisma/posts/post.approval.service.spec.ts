@@ -24,6 +24,7 @@ const setup = (
     status,
     version: 1,
     fingerprint: fingerprint || contentFingerprint(value, {}),
+    post: { integrationId: 'channel1' },
   };
   const repository: Record<string, jest.Mock> = {
     getByPost: jest.fn(async () => approval || null),
@@ -47,11 +48,16 @@ const setup = (
   );
   const save = (
     type: 'draft' | 'schedule' | 'update',
-    options: { needsApproval?: boolean; value?: any[]; date?: Date; publishable?: boolean; group?: string; current?: any } = {}
+    options: { needsApproval?: boolean; value?: any[]; date?: Date; publishable?: boolean; group?: string; current?: any; channel?: string } = {}
   ) =>
     service.prepareSave(
       'org1',
-      { value: options.value || value, settings: {}, group: options.group },
+      {
+        value: options.value || value,
+        settings: {},
+        group: options.group,
+        integration: { id: options.channel || 'channel1' },
+      },
       { type, needsApproval: options.needsApproval, date: options.date || FUTURE },
       options.current === undefined ? current : options.current,
       async () => options.publishable ?? true
@@ -143,6 +149,19 @@ describe('PostApprovalService', () => {
       expect.any(String)
     );
   });
+
+  it.each([{}, { current: null, group: 'group1' }])(
+    'the same text on another channel has to be approved again (%j)',
+    async (options) => {
+      const { save } = setup('APPROVED');
+
+      await expect(save('schedule', options)).resolves.toMatchObject({ status: 'APPROVED' });
+      await expect(save('schedule', { ...options, channel: 'channel2' })).resolves.toMatchObject({
+        saveAs: 'draft',
+        ask: 'WAITING',
+      });
+    }
+  );
 
   it('content the channel rejects never becomes waiting', async () => {
     const { save } = setup('WAITING', { fingerprint: 'old' });

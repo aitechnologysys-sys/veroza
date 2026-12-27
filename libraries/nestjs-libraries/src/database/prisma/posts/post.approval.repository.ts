@@ -53,7 +53,10 @@ export class PostApprovalRepository {
   }
 
   getByPost(postId: string) {
-    return this._approval.model.postApproval.findUnique({ where: { postId } });
+    return this._approval.model.postApproval.findUnique({
+      where: { postId },
+      include: { post: { select: { integrationId: true } } },
+    });
   }
 
   // The editor can give a post new ids; the group still leads to the old row.
@@ -63,6 +66,7 @@ export class PostApprovalRepository {
         organizationId,
         post: { group, organizationId, parentPostId: null, deletedAt: null },
       },
+      include: { post: { select: { integrationId: true } } },
     });
   }
 

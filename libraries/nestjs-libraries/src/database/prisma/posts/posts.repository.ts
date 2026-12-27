@@ -40,6 +40,8 @@ dayjs.extend(weekOfYear);
 dayjs.extend(isSameOrAfter);
 dayjs.extend(utc);
 
+const OVERDUE_DAYS = 30;
+
 @Injectable()
 export class PostsRepository {
   constructor(
@@ -334,9 +336,13 @@ export class PostsRepository {
         : {
             OR: [
               { publishDate: { gte: dayjs.utc().toDate() } },
-              // Still needs someone, although its time passed
+              // Still needs someone, although its time passed. Not forever, or
+              // forgotten drafts would push everything upcoming down
               {
                 state: State.DRAFT,
+                publishDate: {
+                  gte: dayjs.utc().subtract(OVERDUE_DAYS, 'day').toDate(),
+                },
                 approval: {
                   status: {
                     in: [

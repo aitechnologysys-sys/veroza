@@ -981,12 +981,14 @@ export class PostsService {
       }
     } catch (err) {}
 
-    if (state === 'DRAFT') {
+    // Two calls for one post can arrive here in either order, so what is stored
+    // counts, not what the caller saw
+    if ((await this.storedState(postId, state)) !== 'QUEUE') {
       return;
     }
 
     try {
-      await this._temporalService.client
+      const run = await this._temporalService.client
         .getRawClient()
         ?.workflow.start('postWorkflowV112', {
           workflowId: `post_${postId}`,
@@ -1010,7 +1012,23 @@ export class PostsService {
             },
           ]),
         });
+
+      // Back to draft while it started: stop this run, not a newer one
+      if ((await this.storedState(postId, 'QUEUE')) === 'DRAFT') {
+        await this._temporalService.client
+          .getRawClient()
+          ?.workflow.getHandle(`post_${postId}`, run?.firstExecutionRunId)
+          .terminate();
+      }
     } catch (err) {}
+  }
+
+  private async storedState(postId: string, fallback: State): Promise<State> {
+    try {
+      return (await this._postRepository.getPost(postId))?.state || fallback;
+    } catch (err) {
+      return fallback;
+    }
   }
 
   /**
@@ -1223,6 +1241,7 @@ export class PostsService {
         {
           type: body.type,
           needsApproval: body.needsApproval,
+          repeats: isRepeatPostsEnabled() && !!body.inter,
           date: dayjs(date).toDate(),
         },
         current,
@@ -1369,16 +1388,21 @@ export class PostsService {
         : late
         ? `Your client approved the post on ${name}, but its time had already passed. Pick a new time to publish it.`
         : `Your client approved the post on ${name}. It goes out at its scheduled time.`;
-    await this._notificationService.inAppNotification(
-      orgId,
-      body.decision === 'changes'
-        ? 'Your client asked for changes'
-        : 'Your client approved a post',
-      `${outcome} See it here: ${link}`,
-      true,
-      true,
-      body.decision === 'approve' && !late ? 'success' : 'info'
-    );
+    try {
+      await this._notificationService.inAppNotification(
+        orgId,
+        body.decision === 'changes'
+          ? 'Your client asked for changes'
+          : 'Your client approved a post',
+        `${outcome} See it here: ${link}`,
+        true,
+        true,
+        body.decision === 'approve' && !late ? 'success' : 'info'
+      );
+    } catch (err) {
+      // The answer is saved: the client must not hear that it was not
+      console.error('Could not notify the team of an approval', previewId, err);
+    }
     return { late };
   }
 

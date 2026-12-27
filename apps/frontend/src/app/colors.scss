@@ -206,11 +206,12 @@
     --glass-veil: linear-gradient(180deg, rgba(250, 248, 244, 0.72), rgba(250, 248, 244, 0.12) 180px);
     --chart-main: #c2410c;
     --chart-quiet: #8d8475;
-    --status-approved: #3f7d4e;
-    --status-scheduled: #5f5b52;
-    --status-waiting: #d1922f;
+    /* At least 3:1 on the darkest spot of the light glass */
+    --status-approved: #3c784a;
+    --status-scheduled: #38352f;
+    --status-waiting: #986100;
     --status-changes: #c2410c;
-    --status-published: #b8b0a2;
+    --status-published: #736c5e;
   }
 }
 

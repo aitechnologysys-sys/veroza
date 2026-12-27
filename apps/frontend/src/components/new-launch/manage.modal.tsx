@@ -157,7 +157,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     existingPosts.find((p) => p.integration === current) || existingData;
 
   // stays undefined until someone clicks it, so a save leaves the approval alone
-  const [approvalChoice, setApprovalChoice] = useState<boolean>();
+  const [approvalChoice, setApprovalChoice] = useState(props.needsApproval);
   const needsApproval =
     approvalChoice ??
     existingPosts.some((p) => {

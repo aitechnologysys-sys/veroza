@@ -76,12 +76,13 @@ describeDb('Posts of two organizations (real Postgres)', () => {
   const twoOrganizations = async () => {
     const mine = await organization();
     const theirs = await organization();
-    const group = randomUUID();
-    const posts = await theirs.save(group, [
+    const posts = await theirs.save(randomUUID(), [
       { content: 'Theirs' },
       { content: 'Their second part' },
     ]);
-    return { mine, theirs, group, posts, before: await stored(theirs.id) };
+    const before = await stored(theirs.id);
+    // Not the group they sent: a save stores the posts under a new one
+    return { mine, theirs, group: before[0].group, posts, before };
   };
 
   it("a save with another organization's post ids makes new posts", async () => {

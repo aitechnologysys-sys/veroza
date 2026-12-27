@@ -1,3 +1,4 @@
+import { escapeHtml } from '@gitroom/helpers/utils/escape.html';
 import {
   Body,
   Controller,
@@ -206,13 +207,4 @@ export class MetaController {
  */
 function backendPublicUrl() {
   return (process.env.NEXT_PUBLIC_BACKEND_URL || '').replace(/\/+$/, '');
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }

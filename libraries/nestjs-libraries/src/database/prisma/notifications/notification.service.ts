@@ -4,6 +4,7 @@ import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { TemporalService } from 'nestjs-temporal-core';
 import { TypedSearchAttributes } from '@temporalio/common';
+import { escapeHtml } from '@gitroom/helpers/utils/escape.html';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 
 export type NotificationType = 'success' | 'fail' | 'info';
@@ -50,6 +51,8 @@ export class NotificationService {
     if (!sendEmail) {
       return;
     }
+    // The message is plain text, with names of channels in it; an email is HTML
+    const html = escapeHtml(message);
 
     if (digest) {
       try {
@@ -62,7 +65,7 @@ export class NotificationService {
               [
                 {
                   title: subject,
-                  message,
+                  message: html,
                   type,
                 },
               ],
@@ -82,7 +85,7 @@ export class NotificationService {
       return;
     }
 
-    await this.sendEmailsToOrg(orgId, subject, message, type);
+    await this.sendEmailsToOrg(orgId, subject, html, type);
   }
 
   async sendEmailsToOrg(

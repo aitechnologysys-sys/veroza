@@ -481,7 +481,9 @@ provider at boot, so check that `EMAIL_PROVIDER` and its keys are set.
 The same logs must say `Email service provider: resend`. If they say `no provider`,
 no email goes out and new accounts skip email verification. Resend only sends when
 `FRONTEND_URL` is exactly `https://app.postaryx.com` (`email.service.ts`), so that a
-local or staging copy with the real key can't email anyone.
+local or staging copy with the real key can't email anyone. When it is off, the logs
+say `EMAIL IS OFF`. `EMAIL_SENDING_ENABLED=true` overrules the address; set it before
+the production address changes.
 
 **D2. From your laptop.**
 

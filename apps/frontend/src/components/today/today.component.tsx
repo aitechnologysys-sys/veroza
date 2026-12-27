@@ -13,7 +13,7 @@ import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validatio
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { HeaderSlot } from '@gitroom/frontend/components/new-layout/header.slot';
 import { PostStatus } from '@gitroom/frontend/components/approvals/post.status';
-import { previewLink } from '@gitroom/frontend/components/approvals/approval.send';
+import { clientLink } from '@gitroom/frontend/components/approvals/approval.send';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
 import { isUSCitizen } from '@gitroom/frontend/components/launches/helpers/isuscitizen.utils';
 import {
@@ -198,7 +198,7 @@ const WaitingPanel: FC<{ posts?: TodayPost[] }> = ({ posts }) => {
   const post = posts?.[index];
 
   const copyLink = useCallback(() => {
-    copy(previewLink(post!.id));
+    copy(clientLink(post!.id, post!.approval?.token));
     toaster.show(t('link_copied_to_clipboard', 'Link copied to clipboard'), 'success');
   }, [post]);
 

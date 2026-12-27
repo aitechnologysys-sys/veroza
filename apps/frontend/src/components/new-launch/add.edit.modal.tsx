@@ -30,6 +30,8 @@ export interface AddEditModalProps {
   mutate: () => void;
   padding?: string;
   customClose?: () => void;
+  // The approval switch a new post starts with
+  needsApproval?: boolean;
   onlyValues?: Array<{
     content: string;
     id?: string;

@@ -27,6 +27,9 @@ describe('ApprovalLabel', () => {
     ['CHANGES', 'DRAFT', FUTURE, 'Changes'],
     ['APPROVED', 'QUEUE', FUTURE, 'Approved'],
     ['MISSED', 'DRAFT', PAST, 'Missed'],
+    // Refused at its time, because the client had not approved it
+    ['WAITING', 'ERROR', PAST, 'No answer'],
+    ['CHANGES', 'ERROR', PAST, 'Changes'],
   ])('%s in state %s at %s reads "%s"', (status, state, date, text) => {
     render(<ApprovalLabel post={post(status, state, date)} />);
 
@@ -38,7 +41,8 @@ describe('ApprovalLabel', () => {
     ['OFF', 'QUEUE'],
     ['NOT_ASKED', 'DRAFT'],
     ['APPROVED', 'PUBLISHED'],
-    ['CHANGES', 'ERROR'],
+    ['APPROVED', 'ERROR'],
+    [undefined, 'ERROR'],
   ])('approval %s in state %s shows nothing', (status, state) => {
     const { container } = render(<ApprovalLabel post={post(status, state)} />);
 

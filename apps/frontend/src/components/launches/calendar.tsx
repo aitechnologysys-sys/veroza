@@ -221,6 +221,9 @@ export const usePostActions = (onMutate?: () => void) => {
                         content,
                       })
                     ),
+                    needsApproval:
+                      (data.posts[0].approval?.status || 'OFF') !== 'OFF' ||
+                      undefined,
                   }
                 : {})}
               allIntegrations={integrations.map((p) => ({ ...p }))}

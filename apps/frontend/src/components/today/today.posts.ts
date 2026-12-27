@@ -11,6 +11,7 @@ export type TodayPost = Post & {
   approval?: {
     status: PostApprovalStatus;
     version?: number;
+    token?: string | null;
     note?: string | null;
   } | null;
 };

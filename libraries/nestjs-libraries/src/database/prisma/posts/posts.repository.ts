@@ -8,6 +8,7 @@ import {
   State,
   PostApprovalEventType,
   PostApprovalStatus,
+  Prisma,
 } from '@prisma/client';
 import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto';
 import { GetPostsListDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.list.dto';
@@ -40,6 +41,8 @@ dayjs.extend(weekOfYear);
 dayjs.extend(isSameOrAfter);
 dayjs.extend(utc);
 
+const OVERDUE_DAYS = 30;
+
 @Injectable()
 export class PostsRepository {
   constructor(
@@ -50,6 +53,12 @@ export class PostsRepository {
     private _tagsPosts: PrismaRepository<'tagsPosts'>,
     private _errors: PrismaRepository<'errors'>
   ) {}
+
+  // The same queries, as part of a transaction that is already open
+  inTransaction(tx: Prisma.TransactionClient) {
+    const client = { model: tx } as any;
+    return new PostsRepository(client, client, client, client, client, client);
+  }
 
   searchForMissingThreeHoursPosts() {
     return this._post.model.post.findMany({
@@ -343,8 +352,14 @@ export class PostsRepository {
         : {
             OR: [
               { publishDate: { gte: dayjs.utc().toDate() } },
-              // Still needs someone, although its time passed
-              needsClient,
+              // Still needs someone, although its time passed. Not forever, or
+              // forgotten drafts would push everything upcoming down
+              {
+                ...needsClient,
+                publishDate: {
+                  gte: dayjs.utc().subtract(OVERDUE_DAYS, 'day').toDate(),
+                },
+              },
             ],
           }),
       deletedAt: null as Date | null,
@@ -389,6 +404,7 @@ export class PostsRepository {
             select: {
               status: true,
               version: true,
+              token: true,
               events: {
                 where: { type: PostApprovalEventType.CHANGES },
                 orderBy: { createdAt: 'desc' },
@@ -426,6 +442,7 @@ export class PostsRepository {
         approval: approval && {
           status: approval.status,
           version: approval.version,
+          token: approval.token,
           // answered since: the old wish no longer counts
           note:
             approval.status === PostApprovalStatus.CHANGES

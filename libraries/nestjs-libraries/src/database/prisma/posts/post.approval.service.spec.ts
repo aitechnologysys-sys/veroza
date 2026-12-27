@@ -12,6 +12,8 @@ const PAST = new Date('2020-01-08T17:00:00Z');
 const value = [{ id: 'post1', content: 'Hello', image: [] as any[] }];
 const current = { id: 'post1', state: 'DRAFT' as const, publishDate: FUTURE };
 
+const written = (id = 'post1') => async () => [{ id }];
+
 const setup = (
   status?: PostApprovalStatus,
   { tier, fingerprint }: { tier?: string; fingerprint?: string } = {}
@@ -21,9 +23,11 @@ const setup = (
     postId: 'post1',
     status,
     version: 1,
+    token: 'secret',
     fingerprint: fingerprint || contentFingerprint(value, {}),
+    post: { integrationId: 'channel1' },
   };
-  const repository = {
+  const repository: Record<string, jest.Mock> = {
     getByPost: jest.fn(async () => approval || null),
     getByGroup: jest.fn(async () => approval || null),
     getHistory: jest.fn(async () => [
@@ -37,6 +41,7 @@ const setup = (
     setStatus: jest.fn(async (..._args: any[]) => true),
     addEvent: jest.fn(),
     decide: jest.fn(async (..._args: any[]): Promise<any> => ({ id: 'post1', late: false })),
+    transaction: jest.fn((run: any): Promise<any> => run(repository, 'tx')),
   };
   const service = new PostApprovalService(
     repository as any,
@@ -44,11 +49,16 @@ const setup = (
   );
   const save = (
     type: 'draft' | 'schedule' | 'update',
-    options: { needsApproval?: boolean; value?: any[]; date?: Date; publishable?: boolean; group?: string; current?: any } = {}
+    options: { needsApproval?: boolean; value?: any[]; date?: Date; publishable?: boolean; group?: string; current?: any; channel?: string } = {}
   ) =>
     service.prepareSave(
       'org1',
-      { value: options.value || value, settings: {}, group: options.group },
+      {
+        value: options.value || value,
+        settings: {},
+        group: options.group,
+        integration: { id: options.channel || 'channel1' },
+      },
       { type, needsApproval: options.needsApproval, date: options.date || FUTURE },
       options.current === undefined ? current : options.current,
       async () => options.publishable ?? true
@@ -106,8 +116,8 @@ describe('PostApprovalService', () => {
     const { service, repository, save } = setup(undefined, { tier: 'TEAM' });
 
     const prepared = await save('schedule', { needsApproval: true, current: null });
+    await service.save('org1', prepared, written());
     expect(repository.startSaving).not.toHaveBeenCalled();
-    await service.finishSave('org1', 'post1', prepared);
 
     expect(repository.ask).toHaveBeenCalledWith(
       'org1',
@@ -122,10 +132,15 @@ describe('PostApprovalService', () => {
     const { service, repository, save } = setup('APPROVED');
 
     const prepared = await save('update', { value: [{ ...value[0], content: 'Edited' }] });
-    expect(repository.startSaving).toHaveBeenCalledWith('approval1');
-    expect(repository.askAgain).not.toHaveBeenCalled();
-    await service.finishSave('org1', 'post1', prepared);
+    expect(repository.startSaving).not.toHaveBeenCalled();
+    const write = jest.fn(async (_tx?: any) => {
+      expect(repository.startSaving).toHaveBeenCalledWith('approval1');
+      expect(repository.askAgain).not.toHaveBeenCalled();
+      return [{ id: 'post1' }];
+    });
+    await expect(service.save('org1', prepared, write)).resolves.toEqual({ posts: [{ id: 'post1' }] });
 
+    expect(write).toHaveBeenCalledWith('tx');
     expect(repository.askAgain).toHaveBeenCalledWith(
       'approval1',
       2,
@@ -135,6 +150,19 @@ describe('PostApprovalService', () => {
       expect.any(String)
     );
   });
+
+  it.each([{}, { current: null, group: 'group1' }])(
+    'the same text on another channel has to be approved again (%j)',
+    async (options) => {
+      const { save } = setup('APPROVED');
+
+      await expect(save('schedule', options)).resolves.toMatchObject({ status: 'APPROVED' });
+      await expect(save('schedule', { ...options, channel: 'channel2' })).resolves.toMatchObject({
+        saveAs: 'draft',
+        ask: 'WAITING',
+      });
+    }
+  );
 
   it('content the channel rejects never becomes waiting', async () => {
     const { save } = setup('WAITING', { fingerprint: 'old' });
@@ -149,7 +177,7 @@ describe('PostApprovalService', () => {
     const { service, repository, save } = setup('APPROVED');
 
     const prepared = await save('schedule', { current: null, group: 'group1' });
-    await service.finishSave('org1', 'post2', prepared);
+    await service.save('org1', prepared, written('post2'));
 
     expect(repository.getByGroup).toHaveBeenCalledWith('org1', 'group1');
     expect(repository.moveToPost).toHaveBeenCalledWith('approval1', 'post2');
@@ -159,8 +187,13 @@ describe('PostApprovalService', () => {
   it('turning the switch off is kept in the history', async () => {
     const { service, repository, save } = setup('WAITING');
 
-    await service.finishSave('org1', 'post1', await save('schedule', { needsApproval: false }));
+    const write = jest.fn(async () => {
+      expect(repository.setStatus).toHaveBeenCalled();
+      return [{ id: 'post1' }];
+    });
+    await service.save('org1', await save('schedule', { needsApproval: false }), write);
 
+    expect(write).toHaveBeenCalledWith('tx');
     expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'OFF');
     expect(repository.addEvent).toHaveBeenCalledWith('approval1', 'OFF', 1);
   });
@@ -171,8 +204,8 @@ describe('PostApprovalService', () => {
 
     // The client approved in the meantime: that stands
     await expect(
-      service.finishSave('org1', 'post1', await save('schedule'))
-    ).resolves.toBe(true);
+      service.save('org1', await save('schedule'), written())
+    ).resolves.toMatchObject({ takenBack: false });
     expect(repository.setStatus).toHaveBeenCalledWith('approval1', 'WAITING', 'CHANGES');
   });
 
@@ -181,14 +214,48 @@ describe('PostApprovalService', () => {
     repository.setStatus.mockResolvedValue(false);
 
     await expect(
-      service.finishSave('org1', 'post1', await save('schedule'))
-    ).resolves.toBe(false);
+      service.save('org1', await save('schedule'), written())
+    ).resolves.toMatchObject({ takenBack: true });
+  });
+
+  it('says when the client approved while the post was saved', async () => {
+    const { service, repository, save } = setup('WAITING');
+    const prepared = await save('update');
+    repository.getByPost.mockResolvedValue({ status: 'APPROVED' } as any);
+
+    await expect(service.save('org1', prepared, written())).resolves.toMatchObject({ approvedMeanwhile: true });
+  });
+
+  it.each([{}, { value: [{ ...value[0], content: 'Edited' }] }])(
+    'a save that writes no post leaves the approval alone (%j)',
+    async (options) => {
+      const { service, repository, save } = setup('WAITING');
+
+      await expect(
+        service.save('org1', await save('schedule', options), async () => [])
+      ).resolves.toEqual({ posts: [] });
+
+      expect(repository.askAgain).not.toHaveBeenCalled();
+      expect(repository.setStatus).not.toHaveBeenCalled();
+    }
+  );
+
+  it('a write that fails is passed on', async () => {
+    const { service, repository, save } = setup('APPROVED');
+    const prepared = await save('schedule', { value: [{ ...value[0], content: 'Edited' }] });
+
+    await expect(
+      service.save('org1', prepared, async () => {
+        throw new Error('database went away');
+      })
+    ).rejects.toThrow('database went away');
+    expect(repository.askAgain).not.toHaveBeenCalled();
   });
 
   it('a post without approval writes nothing', async () => {
     const { service, repository, save } = setup();
 
-    await service.finishSave('org1', 'post1', await save('schedule'));
+    await service.save('org1', await save('schedule'), written());
 
     for (const write of ['ask', 'askAgain', 'moveToPost', 'setStatus', 'addEvent'] as const) {
       expect(repository[write]).not.toHaveBeenCalled();
@@ -198,10 +265,10 @@ describe('PostApprovalService', () => {
   it('a new time in the editor is noted and keeps the approval', async () => {
     const { service, repository, save } = setup('APPROVED');
 
-    await service.finishSave(
+    await service.save(
       'org1',
-      'post1',
-      await save('schedule', { date: new Date('2100-02-01T10:00:00Z') })
+      await save('schedule', { date: new Date('2100-02-01T10:00:00Z') }),
+      written()
     );
 
     expect(repository.addEvent).toHaveBeenCalledWith('approval1', 'MOVED', 1);
@@ -290,6 +357,41 @@ describe('PostApprovalService', () => {
     await expect(setup().service.decide('post1', 1, 'approve', {})).rejects.toThrow(
       'changed since'
     );
+  });
+
+  it.each([
+    ['WAITING', 'secret', true],
+    ['WAITING', 'guess', false],
+    ['WAITING', '', false],
+    ['WAITING', undefined, false],
+    [undefined, 'secret', false],
+  ] as [PostApprovalStatus | undefined, string | undefined, boolean][])(
+    'approval %s opened with %s: is the link of the client %s',
+    async (status, token, expected) => {
+      await expect(setup(status).service.isClientLink('post1', token)).resolves.toBe(expected);
+    }
+  );
+
+  it('an approval that has no token yet cannot be opened by a link', async () => {
+    const { service, repository } = setup();
+    repository.getByPost.mockResolvedValue({ status: 'WAITING', token: null });
+
+    await expect(service.isClientLink('post1', 'null')).resolves.toBe(false);
+  });
+
+  it('the client sees neither the token nor who in the team approved', async () => {
+    const { service, repository } = setup('APPROVED');
+    repository.getHistory.mockResolvedValue([
+      { id: 'e1', type: 'CHANGES', version: 1, userId: null, name: 'Maria' },
+      { id: 'e2', type: 'APPROVED', version: 1, userId: 'user1', name: 'Dana Lee' },
+    ]);
+
+    const forClient = await service.getClientStatus('post1');
+
+    expect(forClient!.history.map((event) => event.name)).toEqual(['Maria', null]);
+    expect(Object.keys(forClient!).sort()).toEqual(['history', 'status', 'version']);
+    await expect(service.getStatus('post1')).resolves.toMatchObject({ token: 'secret' });
+    await expect(setup().service.getClientStatus('post1')).resolves.toBeNull();
   });
 
   it('the history tells the team from the client without giving out user ids', async () => {

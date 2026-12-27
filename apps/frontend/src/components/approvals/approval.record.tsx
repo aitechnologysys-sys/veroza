@@ -12,13 +12,14 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import {
   Approval,
   ApprovalHistory,
+  isHeldBack,
   useTimeLabel,
 } from '@gitroom/frontend/components/approvals/approval.history';
 import {
   ApprovalLabel,
   PostWithApproval,
 } from '@gitroom/frontend/components/approvals/approval.label';
-import { previewLink } from '@gitroom/frontend/components/approvals/approval.send';
+import { clientLink } from '@gitroom/frontend/components/approvals/approval.send';
 import { RenderPreviewDateClient } from '@gitroom/frontend/components/preview/render.preview.date.client';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
 
@@ -110,15 +111,23 @@ export const ApprovalRecord: FC<{
   }
 
   const passed = !dayjs.utc(approval.publishDate).isAfter(dayjs());
+  const heldBack = isHeldBack(approval);
   const canApprove =
-    approval.status === 'WAITING' || approval.status === 'CHANGES';
+    !heldBack &&
+    (approval.status === 'WAITING' || approval.status === 'CHANGES');
   const missed = approval.status === 'MISSED';
-  const editFirst = approval.status === 'CHANGES';
-  const timeFirst = missed || (approval.status === 'WAITING' && passed);
+  const editFirst = heldBack || approval.status === 'CHANGES';
+  const timeFirst =
+    !heldBack && (missed || (approval.status === 'WAITING' && passed));
   const scheduleFirst =
     approval.status === 'APPROVED' && approval.state === 'DRAFT';
   const teamIsNext = editFirst || timeFirst || scheduleFirst;
-  const explanation = missed
+  const explanation = heldBack
+    ? t(
+        'approval_record_error',
+        'It did not go out, because your client had not approved it. Edit it, schedule it again and send your client the link.'
+      )
+    : missed
     ? t(
         'approval_record_missed',
         'Your client said yes after its time had passed. Pick a new time on the calendar and it goes out.'
@@ -187,7 +196,7 @@ export const ApprovalRecord: FC<{
         <Button
           secondary={teamIsNext || !canApprove}
           onClick={() => {
-            copy(previewLink(postId));
+            copy(clientLink(postId, approval.token));
             toaster.show(
               t('link_copied_to_clipboard', 'Link copied to clipboard'),
               'success'

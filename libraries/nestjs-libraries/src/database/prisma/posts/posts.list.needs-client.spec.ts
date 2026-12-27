@@ -44,7 +44,11 @@ describe('posts that need the client', () => {
     expect(where).not.toHaveProperty('approval');
     expect(where.OR).toEqual([
       { publishDate: { gte: expect.any(Date) } },
-      { state: 'DRAFT', approval: { status: { in: ['WAITING', 'CHANGES', 'MISSED'] } } },
+      {
+        state: 'DRAFT',
+        publishDate: { gte: expect.any(Date) },
+        approval: { status: { in: ['WAITING', 'CHANGES', 'MISSED'] } },
+      },
     ]);
   });
 
@@ -55,10 +59,10 @@ describe('posts that need the client', () => {
     // asked again after the change: the old wish is done
     ['WAITING', [{ note: 'Saturday only?' }], null],
   ])('%s with %j carries the note %p', async (status, events, note) => {
-    const { list } = await ask({}, { status, version: 2, events });
+    const { list } = await ask({}, { status, version: 2, token: 'secret', events });
     const sent = expandPostsList(JSON.parse(JSON.stringify(minifyPostsList(list))));
 
-    expect(sent.posts[0].approval).toEqual({ status, version: 2, note });
+    expect(sent.posts[0].approval).toEqual({ status, version: 2, token: 'secret', note });
   });
 
   it('a post nobody was asked about has no approval', async () => {

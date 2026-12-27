@@ -85,7 +85,7 @@ const post = (id: string, publishDate: string, state = 'QUEUE', approval: any = 
   integration: { id: 'tube', name: 'North film', providerIdentifier: 'youtube', picture: '' },
 });
 const asked = [
-  post('Shaping a baguette', at(2), 'DRAFT', { status: 'WAITING', version: 3 }),
+  post('Shaping a baguette', at(2), 'DRAFT', { status: 'WAITING', version: 3, token: 'secret' }),
   post('Pre-orders are open', at(3), 'DRAFT', { status: 'CHANGES', version: 1, note: 'Saturday only?' }),
   post('Mondays', at(-9), 'DRAFT', { status: 'MISSED', version: 1, note: null }),
 ];
@@ -153,7 +153,7 @@ describe('Today', () => {
     expect(hot.getByText('Shaping a baguette')).toBeTruthy();
 
     fireEvent.click(hot.getByText('Copy the client link'));
-    expect(mockCopy.mock.calls[0][0]).toMatch(/\/p\/Shaping a baguette$/);
+    expect(mockCopy.mock.calls[0][0]).toMatch(/\/p\/Shaping a baguette\?a=secret$/);
     expect(mockToast).toHaveBeenCalledWith('Link copied to clipboard', 'success');
   });
 

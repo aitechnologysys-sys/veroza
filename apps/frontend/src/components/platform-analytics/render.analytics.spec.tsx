@@ -87,10 +87,20 @@ describe('RenderAnalytics', () => {
     expect(card.textContent).toContain(text);
   });
 
-  it('a metric without any days shows 0 and no chart', async () => {
-    const card = await show({ data: undefined });
+  it.each([
+    [{}, 'Metric0'],
+    [{ average: true }, 'Metric0.00%'],
+    [{ average: true, unit: 'seconds' }, 'Metric0s'],
+  ])('a metric without any days (%p) shows zero and no chart', async (metric, text) => {
+    const card = await show({ ...metric, data: undefined });
 
-    expect(card.textContent).toBe('Metric0');
+    expect(card.textContent).toBe(text);
+  });
+
+  it('a day without a number does not empty the total', async () => {
+    const card = await show({ data: [...days(1000, 234), { date: '2026-12-03' }] });
+
+    expect(card.textContent).toContain('1,234');
   });
 
   it('shows the average of a percentage', async () => {

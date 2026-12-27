@@ -241,12 +241,12 @@ export const RenderAnalytics: FC<{
     return data?.map((p: AnalyticsDataItem) =>
       formatTotal(
         p,
-        (p?.data.reduce(
-          // most providers send the numbers as text
-          (acc: number, curr: { total: number | string }) =>
-            acc + Number(curr.total),
+        p.data.reduce(
+          // most providers send the numbers as text, and some skip a day
+          (acc: number, curr: { total?: number | string }) =>
+            acc + (Number(curr.total) || 0),
           0
-        ) || 0) / (p.average ? p.data.length : 1)
+        ) / ((p.average && p.data.length) || 1)
       )
     );
   }, [data]);

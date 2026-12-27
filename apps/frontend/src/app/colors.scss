@@ -107,7 +107,8 @@
     --glass-on: #f7f3ec;
     --glass-on-text: #191712;
     --glass-strip: rgba(255, 255, 255, 0.035);
-    --glass-veil: linear-gradient(180deg, rgba(20, 18, 14, 0.66), rgba(20, 18, 14, 0.36) 180px);
+    --glass-veil: linear-gradient(180deg, rgba(20, 18, 14, 0.7) 140px, rgba(20, 18, 14, 0.36) 260px);
+    --glass-focus: #f7f3ec;
     --chart-main: #f0915f;
     --chart-quiet: #d9cfbf;
   }
@@ -196,6 +197,7 @@
     --glass-on: #191712;
     --glass-on-text: #f7f3ec;
     --glass-strip: rgba(25, 23, 18, 0.03);
+    --glass-focus: #c2410c;
     --glass-veil: linear-gradient(180deg, rgba(250, 248, 244, 0.72), rgba(250, 248, 244, 0.12) 180px);
     --chart-main: #c2410c;
     --chart-quiet: #8d8475;

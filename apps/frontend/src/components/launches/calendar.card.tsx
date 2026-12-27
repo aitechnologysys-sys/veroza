@@ -22,12 +22,14 @@ import {
 } from '@gitroom/react/helpers/variable.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
-const Action: FC<{ onClick: () => void; children: ReactNode }> = ({
-  onClick,
-  children,
-}) => (
+const Action: FC<{
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}> = ({ label, onClick, children }) => (
   <button
     type="button"
+    aria-label={label}
     onClick={onClick}
     className="p-[3px] rounded-full hover:bg-btnPrimary hover:text-white"
   >
@@ -148,6 +150,8 @@ export const CalendarItem: FC<{
           <img
             src={post.picture}
             alt=""
+            loading="lazy"
+            decoding="async"
             draggable={false}
             className={clsx(
               'object-cover',
@@ -187,22 +191,25 @@ export const CalendarItem: FC<{
             isMonth && 'mobile:hidden'
           )}
         >
-          <div
-            className={clsx(
-              'break-words',
-              isWide
-                ? 'line-clamp-1 text-[14px] leading-[20px]'
-                : 'text-[13px] leading-[18px]',
-              !isWide && (isMonth ? 'line-clamp-1' : 'line-clamp-2')
-            )}
-          >
-            {/* Approved, but nobody scheduled it */}
-            {approvalLabel === 'approved' &&
-              state === 'DRAFT' &&
-              t('draft', 'Draft') + ': '}
-            {stripHtmlValidation('none', post.content, false, true, false) ||
-              t('no_content', 'no content')}
-          </div>
+          {/* for the keyboard: its click reaches the card, which opens the post */}
+          <button type="button" className="w-full min-w-0 text-start">
+            <span
+              className={clsx(
+                'break-words',
+                isWide
+                  ? 'line-clamp-1 text-[14px] leading-[20px]'
+                  : 'text-[13px] leading-[18px]',
+                !isWide && (isMonth ? 'line-clamp-1' : 'line-clamp-2')
+              )}
+            >
+              {/* Approved, but nobody scheduled it */}
+              {approvalLabel === 'approved' &&
+                state === 'DRAFT' &&
+                t('draft', 'Draft') + ': '}
+              {stripHtmlValidation('none', post.content, false, true, false) ||
+                t('no_content', 'no content')}
+            </span>
+          </button>
           {!!post.tags.length && (
             <div className="flex items-center gap-[6px] text-[12px] leading-[16px] text-glassMuted">
               <span
@@ -232,29 +239,38 @@ export const CalendarItem: FC<{
         )}
       >
         {copyDebugJson && (
-          <Action onClick={copyDebugJson}>
+          <Action
+            label={t('copy_debug_json', 'Copy Debug JSON')}
+            onClick={copyDebugJson}
+          >
             <CopyDebug />
           </Action>
         )}
         {hasLink && (
-          <Action onClick={openPost}>
+          <Action label={t('open_post', 'Open Post')} onClick={openPost}>
             <OpenPost />
           </Action>
         )}
         {hasStatistics && (post.releaseId !== 'missing' || missingRelease) && (
           <Action
-            onClick={post.releaseId === 'missing' ? missingRelease! : statistics}
+            label={t('post_statistics', 'Post Statistics')}
+            onClick={
+              post.releaseId === 'missing' ? missingRelease! : statistics
+            }
           >
             <Statistics />
           </Action>
         )}
-        <Action onClick={preview}>
+        <Action label={t('preview_post', 'Preview Post')} onClick={preview}>
           <Preview />
         </Action>
-        <Action onClick={duplicatePost}>
+        <Action
+          label={t('duplicate_post', 'Duplicate Post')}
+          onClick={duplicatePost}
+        >
           <Duplicate />
         </Action>
-        <Action onClick={deletePost}>
+        <Action label={t('delete_post', 'Delete Post')} onClick={deletePost}>
           <DeletePost />
         </Action>
       </div>

@@ -140,6 +140,16 @@ describe('app frame', () => {
     expect(rest.className).toContain('!hidden');
   });
 
+  it('Escape closes the More menu and goes back to its button', () => {
+    show();
+    const button = screen.getByLabelText('More options');
+    fireEvent.click(button);
+    fireEvent.keyDown(screen.getByTestId('language'), { key: 'Escape' });
+
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+  });
+
   it('a page puts its own controls in the top bar', () => {
     mockState.user = { id: 'u', orgId: 'o', tier: 'PRO' };
     render(createElement(LayoutComponent, null, createElement(HeaderSlot, { name: 'tools' }, 'week or month')));

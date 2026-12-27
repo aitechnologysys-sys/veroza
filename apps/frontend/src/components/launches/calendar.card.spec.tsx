@@ -126,6 +126,16 @@ describe('calendar card', () => {
     expect(mockOpenModal.mock.calls[0][0].id).toBe('add-edit-modal');
   });
 
+  it('the keyboard reaches the post and its actions by name', async () => {
+    show();
+    const names = screen.getAllByRole('button').map((p) => p.getAttribute('aria-label') || p.textContent);
+    expect(names).toEqual(expect.arrayContaining(['Spring launch', 'Preview Post', 'Duplicate Post', 'Delete Post']));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Spring launch' }));
+    await settle();
+    expect(mockOpenModal).toHaveBeenCalledTimes(1);
+  });
+
   it('the preview opens the page the client sees', () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
     fireEvent.click(action(show(), 'Preview Post')!);

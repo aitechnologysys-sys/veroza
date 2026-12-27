@@ -133,7 +133,9 @@ export const LanguageComponent = ({ label }: { label?: string }) => {
     });
   };
   return (
-    <div
+    <button
+      type="button"
+      aria-label={t('change_language', 'Change Language')}
       onClick={openModal}
       className="flex items-center gap-[12px] cursor-pointer hover:text-newTextColor"
     >
@@ -154,6 +156,6 @@ export const LanguageComponent = ({ label }: { label?: string }) => {
       />
       </div>
       {label}
-    </div>
+    </button>
   );
 };

@@ -23,6 +23,26 @@ export const metadata: Metadata = {
   title: `${isGeneralServerSide() ? 'Postaryx' : 'Postaryx'} Preview`,
   description: '',
 };
+// Only the link the team sends to the client carries the token. The team itself
+// opens the page with `share`, and is recognised by its login.
+const readApproval = async (
+  id: string,
+  { a: token, share }: { a?: string; share?: string } = {}
+) => {
+  if (token) {
+    const response = await internalFetch(
+      `/public/posts/${id}/approval?a=${encodeURIComponent(token)}`
+    );
+    const { approval } = await response.json();
+    return approval ? { ...approval, token } : null;
+  }
+  if (share) {
+    const response = await internalFetch(`/posts/${id}/approval`);
+    return response.ok ? (await response.json()).approval : null;
+  }
+  return null;
+};
+
 export default async function Auth(
   props: {
     params: Promise<{
@@ -30,6 +50,7 @@ export default async function Auth(
     }>;
     searchParams?: Promise<{
       share?: string;
+      a?: string;
     }>;
   }
 ) {
@@ -42,9 +63,7 @@ export default async function Auth(
 
   // Read before the post: if it is edited in between, approving is refused
   // instead of counting for a version nobody saw
-  const { approval } = await (
-    await internalFetch(`/public/posts/${id}/approval`)
-  ).json();
+  const approval = await readApproval(id, searchParams);
   const post = await (await internalFetch(`/public/posts/${id}`)).json();
   const t = await getT();
   const logo = (
@@ -180,7 +199,7 @@ export default async function Auth(
             {!!searchParams?.share && (
               <>
                 <div className="w-[1px] h-[20px] bg-blockSeparator" />
-                <CopyClient />
+                <CopyClient token={approval?.token} />
               </>
             )}
           </div>

@@ -1295,12 +1295,19 @@ export class PostsService {
       }
 
       Sentry.metrics.count('post_created', 1);
+      const waitingForClient =
+        save.ask === 'WAITING' ||
+        (save.status === 'WAITING' && !approvedMeanwhile);
       postList.push({
         postId: posts[0].id,
         integration: post.integration.id,
-        ...(save.ask === 'WAITING' ||
-        (save.status === 'WAITING' && !approvedMeanwhile)
-          ? { waitingForClient: true }
+        ...(waitingForClient
+          ? {
+              waitingForClient,
+              approvalToken: (
+                await this._postApprovalService.getStatus(posts[0].id)
+              )?.token,
+            }
           : {}),
       });
     }
@@ -1324,13 +1331,27 @@ export class PostsService {
     return post?.parentPostId ? this.getRootPostId(post.parentPostId) : id;
   }
 
-  async getApproval(id: string, orgId?: string) {
+  async getApproval(id: string, orgId: string) {
     const rootId = await this.getRootPostId(id);
-    if (orgId && !(await this._postRepository.getPostById(rootId, orgId))) {
+    if (!(await this._postRepository.getPostById(rootId, orgId))) {
       throw new NotFoundException('Post not found');
     }
     const post = await this._postRepository.getPost(rootId);
     const approval = post && (await this._postApprovalService.getStatus(rootId));
+    return approval
+      ? { ...approval, state: post.state, publishDate: post.publishDate }
+      : null;
+  }
+
+  // Null without the secret part of the link: then it is only a preview.
+  async getClientApproval(id: string, token?: string) {
+    const rootId = await this.getRootPostId(id);
+    if (!(await this._postApprovalService.isClientLink(rootId, token))) {
+      return null;
+    }
+    const post = await this._postRepository.getPost(rootId);
+    const approval =
+      post && (await this._postApprovalService.getClientStatus(rootId));
     return approval
       ? { ...approval, state: post.state, publishDate: post.publishDate }
       : null;
@@ -1369,6 +1390,12 @@ export class PostsService {
   }
 
   async decideAsClient(previewId: string, body: ClientDecisionDto, ip: string) {
+    const rootId = await this.getRootPostId(previewId);
+    if (!(await this._postApprovalService.isClientLink(rootId, body.token))) {
+      throw new BadRequestException(
+        'This link cannot approve the post. Ask the person who sent it to you for a new one.'
+      );
+    }
     await this.verifyRecaptcha(
       body.recaptchaToken,
       ip,

@@ -5,7 +5,7 @@ import copy from 'copy-to-clipboard';
 import { useCallback } from 'react';
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
-export const CopyClient = () => {
+export const CopyClient = ({ token }: { token?: string | null }) => {
   const toast = useToaster();
   const t = useT();
   const copyToClipboard = useCallback(() => {
@@ -13,8 +13,9 @@ export const CopyClient = () => {
       t('link_copied_to_clipboard', 'Link copied to clipboard'),
       'success'
     );
-    copy(window.location.href.split?.('?')?.shift()!);
-  }, []);
+    const link = window.location.href.split('?')[0];
+    copy(token ? `${link}?a=${token}` : link);
+  }, [token]);
   return (
     <Button onClick={copyToClipboard}>
       {t('share_with_a_client', 'Share with a client')}

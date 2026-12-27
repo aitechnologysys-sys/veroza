@@ -10,7 +10,7 @@ import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/thrott
 describe('PublicController, client preview', () => {
   const postsService = {
     getPublicPreview: jest.fn(async () => [{ id: 'post1' }]),
-    getApproval: jest.fn(async (..._args: any[]) => null),
+    getClientApproval: jest.fn(async (..._args: any[]) => null),
     decideAsClient: jest.fn(async () => ({ late: false })),
   };
   const controller = new PublicController(
@@ -26,9 +26,13 @@ describe('PublicController, client preview', () => {
     expect(postsService.getPublicPreview).toHaveBeenCalledWith('post1');
   });
 
-  it('a post that needs no approval says so', async () => {
-    await expect(controller.getApproval('post1')).resolves.toEqual({ approval: null });
-    expect(postsService.getApproval).toHaveBeenCalledWith('post1');
+  it.each([
+    ['secret', 'secret'],
+    [undefined, undefined],
+    [['a', 'b'], undefined],
+  ])('the approval is only looked up with the token of the link (%j)', async (token, passed) => {
+    await expect(controller.getApproval('post1', token as any)).resolves.toEqual({ approval: null });
+    expect(postsService.getClientApproval).toHaveBeenLastCalledWith('post1', passed);
   });
 
   it('passes the decision on with the address for the captcha check', async () => {

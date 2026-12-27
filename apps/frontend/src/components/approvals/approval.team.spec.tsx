@@ -69,12 +69,12 @@ describe('ApprovalSwitch', () => {
 
 describe('ApprovalSend', () => {
   it('one post: copies a ready message, or only the link', () => {
-    render(<ApprovalSend posts={[{ postId: 'post1', channel: 'Crumb & Co' }]} />);
+    render(<ApprovalSend posts={[{ postId: 'post1', channel: 'Crumb & Co', token: 'secret' }]} />);
 
     fireEvent.click(screen.getByText('Copy message'));
     fireEvent.click(screen.getByText('Copy link only'));
 
-    const link = `${window.location.origin}/p/post1`;
+    const link = `${window.location.origin}/p/post1?a=secret`;
     expect(mockCopy.mock.calls[0][0]).toContain('Crumb & Co');
     expect(mockCopy.mock.calls[0][0]).toContain(link);
     expect(mockCopy.mock.calls[1][0]).toBe(link);
@@ -84,15 +84,15 @@ describe('ApprovalSend', () => {
     render(
       <ApprovalSend
         posts={[
-          { postId: 'post1', channel: 'Bakery on X' },
-          { postId: 'post2', channel: 'Bakery on YouTube' },
+          { postId: 'post1', channel: 'Bakery on X', token: 't1' },
+          { postId: 'post2', channel: 'Bakery on YouTube', token: 't2' },
         ]}
       />
     );
 
     fireEvent.click(screen.getByText('Copy message'));
 
-    expect(mockCopy.mock.calls[0][0]).toMatch(/Bakery on X: .*\/p\/post1\nBakery on YouTube: .*\/p\/post2$/);
+    expect(mockCopy.mock.calls[0][0]).toMatch(/Bakery on X: .*\/p\/post1\?a=t1\nBakery on YouTube: .*\/p\/post2\?a=t2$/);
     expect(screen.queryByText('Copy link only')).toBeNull();
   });
 });
@@ -101,6 +101,7 @@ describe('ApprovalRecord', () => {
   const approval = (extra: Record<string, any> = {}) => ({
     status: 'WAITING',
     version: 2,
+    token: 'secret',
     state: 'DRAFT',
     publishDate: '2100-01-08T17:00:00.000Z',
     history: [
@@ -188,7 +189,7 @@ describe('ApprovalRecord', () => {
                 ? {
                     status: 'APPROVED',
                     history: [
-                      { type: 'APPROVED', version: 2, byTeam: true, createdAt: '2027-01-03T10:00:00.000Z' },
+                      { type: 'APPROVED', version: 2, byTeam: true, name: 'Dana', createdAt: '2027-01-03T10:00:00.000Z' },
                     ],
                   }
                 : {}
@@ -199,7 +200,7 @@ describe('ApprovalRecord', () => {
 
     fireEvent.click(await screen.findByText('Mark as approved'));
 
-    expect(await screen.findByText('Someone marked version 2 as approved')).toBeTruthy();
+    expect(await screen.findByText('Dana marked version 2 as approved')).toBeTruthy();
     const [url, options] = mockFetch.mock.calls.find(([, o]) => o)!;
     expect([url, options.method, options.body]).toEqual(['/posts/post1/approval', 'POST', '{"version":2}']);
     await waitFor(() => expect(onChange).toHaveBeenCalled());
@@ -227,6 +228,7 @@ describe('ApprovalRecord', () => {
     [{ publishDate: '2020-01-08T17:00:00.000Z' }, 'without an answer'],
     [{ status: 'MISSED' }, 'said yes after'],
     [{ status: 'APPROVED' }, 'saved as a draft'],
+    [{ state: 'ERROR', publishDate: '2020-01-08T17:00:00.000Z' }, 'did not go out, because your client'],
   ])('says what to do next (%j)', async (extra, text) => {
     mockFetch.mockResolvedValue(answer({ approval: approval(extra) }));
     open();
@@ -237,6 +239,7 @@ describe('ApprovalRecord', () => {
   it.each([
     [{ status: 'CHANGES' }, 'Edit post'],
     [{ status: 'APPROVED' }, 'Edit post'],
+    [{ state: 'ERROR', publishDate: '2020-01-08T17:00:00.000Z' }, 'Edit post'],
     [{ status: 'MISSED' }, 'Pick a new time'],
     [{ publishDate: '2020-01-08T17:00:00.000Z' }, 'Pick a new time'],
   ])('when the team is next, the first button opens the editor (%j)', async (extra, name) => {
@@ -248,6 +251,14 @@ describe('ApprovalRecord', () => {
     fireEvent.click(screen.getAllByRole('button').find((b) => b.textContent === name)!);
 
     expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('a post that was refused at its time cannot be marked as approved', async () => {
+    mockFetch.mockResolvedValue(answer({ approval: approval({ state: 'ERROR' }) }));
+    open();
+    await screen.findByText('Edit post');
+
+    expect(screen.queryByText('Mark as approved')).toBeNull();
   });
 
   it('while the client is next, or it is on the schedule, there is nothing to edit', async () => {
@@ -265,7 +276,7 @@ describe('ApprovalRecord', () => {
 
     fireEvent.click(await screen.findByText('Copy the client link'));
 
-    expect(mockCopy).toHaveBeenCalledWith(`${window.location.origin}/p/post1`);
+    expect(mockCopy).toHaveBeenCalledWith(`${window.location.origin}/p/post1?a=secret`);
   });
 
   it('a failed load can be tried again', async () => {

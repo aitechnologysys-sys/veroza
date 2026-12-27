@@ -152,7 +152,7 @@ describe('editor client approval', () => {
   });
 
   it('offers the link for each post that waits for the client', async () => {
-    open({}, [{ postId: 'post1', integration: 'channel1', waitingForClient: true }]);
+    open({}, [{ postId: 'post1', integration: 'channel1', waitingForClient: true, approvalToken: 'secret' }]);
 
     fireEvent.click(screen.getByRole('switch'));
     press('Add to calendar');
@@ -160,7 +160,7 @@ describe('editor client approval', () => {
     expect(await request()).toMatchObject({ type: 'schedule', needsApproval: true });
     await waitFor(() => expect(mockOpenModal).toHaveBeenCalledTimes(1));
     expect(mockOpenModal.mock.calls[0][0].children.props.posts).toEqual([
-      { postId: 'post1', channel: 'Crumb & Co' },
+      { postId: 'post1', channel: 'Crumb & Co', token: 'secret' },
     ]);
   });
 

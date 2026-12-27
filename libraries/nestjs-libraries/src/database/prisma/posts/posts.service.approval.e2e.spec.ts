@@ -266,6 +266,21 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  it('the link keeps working for the next version, and is different for every post', async () => {
+    const { orgId, channels } = await createChannels();
+    const item = (id?: string, content = 'Hello') => [{ channel: channels[0], parts: [{ id, content }] }];
+    const [first] = await save(orgId, 'schedule', item(), true);
+    const [other] = await save(orgId, 'schedule', item(), true);
+
+    const [again] = await save(orgId, 'schedule', item(first.postId, 'Edited'));
+
+    expect(again).toMatchObject({ postId: first.postId, approvalToken: first.approvalToken });
+    expect(first.approvalToken).toHaveLength(36);
+    expect(other.approvalToken).not.toBe(first.approvalToken);
+    await expect(posts.getClientApproval(first.postId, first.approvalToken)).resolves.toMatchObject({ version: 2 });
+    await expect(posts.getClientApproval(first.postId, other.approvalToken)).resolves.toBeNull();
+  });
+
   it('another organization cannot approve', async () => {
     const { orgId, channels } = await createChannels();
     const other = await createChannels();
@@ -405,7 +420,7 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     jest.spyOn(posts as any, 'verifyRecaptcha').mockResolvedValue(undefined);
     const { orgId, channels } = await createChannels();
     for (let round = 0; round < 10; round++) {
-      const [{ postId }] = await save(
+      const [{ postId, approvalToken }] = await save(
         orgId,
         'schedule',
         [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
@@ -415,7 +430,7 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
 
       await Promise.allSettled([
         posts.approveAsTeam(orgId, TEAMMATE, postId, 1),
-        posts.decideAsClient(postId, { decision: 'changes', version: 1, name: 'Maria', note: 'No' }, 'ip'),
+        posts.decideAsClient(postId, { decision: 'changes', version: 1, name: 'Maria', note: 'No', token: approvalToken }, 'ip'),
       ]);
 
       const { state, status } = await read(postId);

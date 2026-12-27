@@ -39,7 +39,9 @@ const setup = (state: State = 'DRAFT') => {
     isHeld: jest.fn(async () => false),
     beforeMove: jest.fn(async (): Promise<'DRAFT' | 'QUEUE' | null> => null),
     decide: jest.fn(async (..._args: any[]) => ({ id: 'post1', organizationId: 'org1', late: false })),
-    getStatus: jest.fn(async (id: string) => ({ id })),
+    getStatus: jest.fn(async (id: string) => ({ id, token: 'secret' })),
+    getClientStatus: jest.fn(async (id: string) => ({ id })),
+    isClientLink: jest.fn(async (_id: string, token?: string) => token === 'secret'),
   };
   const start = jest.fn(async (..._args: any[]): Promise<any> => undefined);
   const terminate = jest.fn(async () => undefined);
@@ -137,7 +139,7 @@ describe('PostsService with client approval', () => {
     notify.mockRejectedValue(new Error('database went away'));
 
     await expect(
-      service.decideAsClient('post1', { decision: 'approve', version: 1, name: 'Maria' }, 'ip')
+      service.decideAsClient('post1', { decision: 'approve', version: 1, name: 'Maria', token: 'secret' }, 'ip')
     ).resolves.toEqual({ late: false });
 
     expect(log).toHaveBeenCalled();
@@ -157,7 +159,7 @@ describe('PostsService with client approval', () => {
       expect(repository.createOrUpdatePost.mock.calls[0][0]).toBe('draft');
       expect(terminate).toHaveBeenCalled();
       expect(start).not.toHaveBeenCalled();
-      expect(result).toMatchObject({ postId: 'post1', waitingForClient: true });
+      expect(result).toMatchObject({ postId: 'post1', waitingForClient: true, approvalToken: 'secret' });
     });
 
     it('content the client has to look at is written in the transaction of its approval', async () => {
@@ -347,7 +349,7 @@ describe('PostsService with client approval', () => {
       else process.env.RECAPTCHA_SECRET_KEY = secret;
     });
     const body = (extra: Record<string, any> = {}) =>
-      ({ decision: 'approve', version: 1, name: ' Maria ', recaptchaToken: 'token', ...extra } as any);
+      ({ decision: 'approve', version: 1, name: ' Maria ', recaptchaToken: 'token', token: 'secret', ...extra } as any);
 
     it('approving starts the publish run and tells the team in the digest', async () => {
       captcha(true);
@@ -359,6 +361,19 @@ describe('PostsService with client approval', () => {
       expect(start).toHaveBeenCalledTimes(1);
       const [orgId, , , sendEmail, digest, type] = notify.mock.calls[0];
       expect([orgId, sendEmail, digest, type]).toEqual(['org1', true, true, 'success']);
+    });
+
+    it.each([undefined, 'guess'])('a preview link cannot answer (token %s)', async (token) => {
+      captcha(true);
+      const { service, approvals } = setup();
+
+      await expect(service.decideAsClient('part2', body({ token }), 'ip')).rejects.toThrow('cannot approve');
+      await expect(service.getClientApproval('part2', token)).resolves.toBeNull();
+
+      expect(approvals.isClientLink).toHaveBeenCalledWith('post1', token);
+      // captcha answers are single use, so it is not spent on a wrong link
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(approvals.decide).not.toHaveBeenCalled();
     });
 
     it('a late approval starts nothing and asks the team for a new time', async () => {
@@ -443,14 +458,16 @@ describe('PostsService with client approval', () => {
     it('the status of a thread part is the status of the thread', async () => {
       const { service } = setup();
 
-      await expect(service.getApproval('part2')).resolves.toMatchObject({ id: 'post1' });
+      await expect(service.getApproval('part2', 'org1')).resolves.toMatchObject({ id: 'post1', token: 'secret' });
+      await expect(service.getClientApproval('part2', 'secret')).resolves.toMatchObject({ id: 'post1' });
     });
 
     it('a deleted post has no approval to show', async () => {
       const { service, repository } = setup();
       repository.getPost.mockResolvedValue(null);
 
-      await expect(service.getApproval('post1')).resolves.toBeNull();
+      await expect(service.getApproval('post1', 'org1')).resolves.toBeNull();
+      await expect(service.getClientApproval('post1', 'secret')).resolves.toBeNull();
     });
   });
 

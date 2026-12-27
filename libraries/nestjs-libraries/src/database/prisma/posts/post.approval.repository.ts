@@ -75,6 +75,7 @@ export class PostApprovalRepository {
       where: { approvalId },
       orderBy: { createdAt: 'asc' },
       select: {
+        id: true,
         type: true,
         version: true,
         userId: true,

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -21,6 +22,11 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/posts/post.approval.rules';
 import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
+
+const sameSecret = (a: string, b: string) => {
+  const [x, y] = [a, b].map((s) => createHash('sha256').update(s).digest());
+  return timingSafeEqual(x, y);
+};
 
 const HELD: PostApprovalStatus[] = ['NOT_ASKED', 'SAVING', 'WAITING', 'CHANGES'];
 
@@ -300,6 +306,13 @@ export class PostApprovalService {
     return decided;
   }
 
+  // Only the link the team sent to the client may show the approval or answer.
+  async isClientLink(postId: string, token?: string) {
+    const approval = await this._repository.getByPost(postId);
+    return !!approval?.token && !!token && sameSecret(approval.token, token);
+  }
+
+  // For the team. `getClientStatus` is what may leave the organization.
   async getStatus(postId: string) {
     const approval = await this._repository.getByPost(postId);
     if (!approval) {
@@ -309,11 +322,26 @@ export class PostApprovalService {
     return {
       status: approval.status,
       version: approval.version,
+      token: approval.token,
       history: history.map(({ userId, ...event }) => ({
         ...event,
         byTeam: !!userId,
       })),
     };
+  }
+
+  async getClientStatus(postId: string) {
+    const approval = await this.getStatus(postId);
+    return (
+      approval && {
+        status: approval.status,
+        version: approval.version,
+        history: approval.history.map((event) => ({
+          ...event,
+          name: event.byTeam ? null : event.name,
+        })),
+      }
+    );
   }
 
   private async assertPlanAllows(orgId: string) {

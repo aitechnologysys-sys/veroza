@@ -84,6 +84,33 @@ describe('ProofSheet', () => {
     expect(localStorage.getItem('preview-reviewer-name')).toBe('Maria');
   });
 
+  it('sends the secret part of the link along', async () => {
+    render(sheet({ token: 'secret' }));
+    type('Your name', 'Maria');
+
+    press('Approve');
+
+    await waitFor(() => expect(sent()[0][1]).toMatchObject({ token: 'secret' }));
+  });
+
+  it('pressing Enter again while it is sent does not send it twice', async () => {
+    let finish = (_response: any) => {};
+    mockFetch.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    render(sheet());
+    type('Your name', 'Maria');
+    const enter = () => fireEvent.submit(screen.getByLabelText('Your name').closest('form')!);
+
+    enter();
+    enter();
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    enter();
+    finish({ ok: true, status: 200, json: async () => ({}) });
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Your answer was not saved')).toBeNull();
+  });
+
   it('asks for changes with a note', async () => {
     localStorage.setItem('preview-reviewer-name', 'Maria');
     render(sheet());
@@ -232,11 +259,16 @@ describe('ProofSheet', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it.each([
-    [{ status: 'SAVING' }],
-    [{ status: 'WAITING', state: 'ERROR' }],
-  ])('while there is nothing to answer it can only be reloaded (%j)', (approval) => {
-    render(sheet(approval));
+  it.each(['WAITING', 'CHANGES', 'SAVING'])('%s and refused at its time: says it did not go out', (status) => {
+    render(sheet({ status, state: 'ERROR', publishDate: PAST }));
+
+    expect(screen.getByText('This post did not go out')).toBeTruthy();
+    expect(screen.queryByText('Can this go out?')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('while there is nothing to answer it can only be reloaded', () => {
+    render(sheet({ status: 'SAVING' }));
 
     expect(screen.getByText('This post is being changed')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Show the latest']);

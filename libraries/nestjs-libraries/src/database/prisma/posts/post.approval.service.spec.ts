@@ -23,6 +23,7 @@ const setup = (
     postId: 'post1',
     status,
     version: 1,
+    token: 'secret',
     fingerprint: fingerprint || contentFingerprint(value, {}),
     post: { integrationId: 'channel1' },
   };
@@ -356,6 +357,41 @@ describe('PostApprovalService', () => {
     await expect(setup().service.decide('post1', 1, 'approve', {})).rejects.toThrow(
       'changed since'
     );
+  });
+
+  it.each([
+    ['WAITING', 'secret', true],
+    ['WAITING', 'guess', false],
+    ['WAITING', '', false],
+    ['WAITING', undefined, false],
+    [undefined, 'secret', false],
+  ] as [PostApprovalStatus | undefined, string | undefined, boolean][])(
+    'approval %s opened with %s: is the link of the client %s',
+    async (status, token, expected) => {
+      await expect(setup(status).service.isClientLink('post1', token)).resolves.toBe(expected);
+    }
+  );
+
+  it('an approval that has no token yet cannot be opened by a link', async () => {
+    const { service, repository } = setup();
+    repository.getByPost.mockResolvedValue({ status: 'WAITING', token: null });
+
+    await expect(service.isClientLink('post1', 'null')).resolves.toBe(false);
+  });
+
+  it('the client sees neither the token nor who in the team approved', async () => {
+    const { service, repository } = setup('APPROVED');
+    repository.getHistory.mockResolvedValue([
+      { id: 'e1', type: 'CHANGES', version: 1, userId: null, name: 'Maria' },
+      { id: 'e2', type: 'APPROVED', version: 1, userId: 'user1', name: 'Dana Lee' },
+    ]);
+
+    const forClient = await service.getClientStatus('post1');
+
+    expect(forClient!.history.map((event) => event.name)).toEqual(['Maria', null]);
+    expect(Object.keys(forClient!).sort()).toEqual(['history', 'status', 'version']);
+    await expect(service.getStatus('post1')).resolves.toMatchObject({ token: 'secret' });
+    await expect(setup().service.getClientStatus('post1')).resolves.toBeNull();
   });
 
   it('the history tells the team from the client without giving out user ids', async () => {

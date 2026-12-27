@@ -10,6 +10,7 @@ import { RenderPreviewDateClient } from '@gitroom/frontend/components/preview/re
 dayjs.extend(utc);
 
 export interface ApprovalEvent {
+  id: string;
   type: PostApprovalEventType;
   version: number;
   name?: string | null;
@@ -24,7 +25,13 @@ export interface Approval {
   state: State;
   publishDate: string;
   history: ApprovalEvent[];
+  // The secret part of the client's link
+  token?: string | null;
 }
+
+// It did not go out, because the client had not said yes by then
+export const isHeldBack = ({ status, state }: Pick<Approval, 'status' | 'state'>) =>
+  state === 'ERROR' && ['SAVING', 'WAITING', 'CHANGES'].includes(status);
 
 // A post on hold must not say that it goes out
 export const useTimeLabel = () => {
@@ -61,7 +68,14 @@ const useEventText = () => {
           version,
         });
       case 'APPROVED':
-        return byTeam
+        // The client does not get the names of the team
+        return byTeam && !name
+          ? t(
+              'approval_event_marked_team',
+              'The team marked version {{version}} as approved',
+              { version }
+            )
+          : byTeam
           ? t(
               'approval_event_marked',
               '{{name}} marked version {{version}} as approved',
@@ -94,7 +108,7 @@ export const ApprovalHistory: FC<{ history: ApprovalEvent[] }> = ({
     <ol className="flex flex-col">
       {[...history].reverse().map((event) => (
         <li
-          key={event.createdAt + event.type}
+          key={event.id}
           className="flex gap-[8px] border-t border-newTextColor/15 py-[10px] text-[14px] leading-[20px] last:pb-0"
         >
           <time

@@ -18,7 +18,9 @@ jest.mock('@gitroom/frontend/components/preview/preview.comments.context', () =>
 jest.mock('@gitroom/frontend/components/preview/post.content.client', () => ({
   PostContentClient: ({ html }: { html: string }) => html,
 }));
-jest.mock('@gitroom/frontend/components/preview/copy.client', () => ({ CopyClient: () => 'copy link' }));
+jest.mock('@gitroom/frontend/components/preview/copy.client', () => ({
+  CopyClient: ({ token }: { token?: string }) => `copy link ${token || ''}`,
+}));
 jest.mock('@gitroom/frontend/components/preview/render.preview.date.client', () => ({
   RenderPreviewDateClient: ({ date }: { date: string }) => date,
 }));
@@ -44,12 +46,18 @@ const part = (id: string, content: string, image = '[]') => ({
 });
 const thread = [part('post1', 'Fresh bread', JSON.stringify([{ name: 'loaf', path: '/loaf.png' }])), part('part2', 'From 8am')];
 
-const open = async (approval: any, post: any[] = thread, share?: string) => {
+const open = async (
+  approval: any,
+  post: any[] = thread,
+  search: { a?: string; share?: string } = { a: 'secret' },
+  ok = true
+) => {
   mockFetch.mockImplementation(async (path: string) => ({
-    json: async () => (path.endsWith('/approval') ? { approval } : post),
+    ok,
+    json: async () => (path.includes('/approval') ? { approval } : post),
   }));
   return renderToStaticMarkup(
-    await Preview({ params: Promise.resolve({ id: 'post1' }), searchParams: Promise.resolve({ share }) })
+    await Preview({ params: Promise.resolve({ id: 'post1' }), searchParams: Promise.resolve(search) })
   );
 };
 
@@ -60,9 +68,33 @@ describe('client preview page', () => {
     await open(null);
 
     expect(mockFetch.mock.calls.map(([path]) => path)).toEqual([
-      '/public/posts/post1/approval',
+      '/public/posts/post1/approval?a=secret',
       '/public/posts/post1',
     ]);
+  });
+
+  it('without the token it is a plain preview, and nothing about the approval is asked', async () => {
+    const html = await open({ status: 'WAITING', version: 1 }, thread, {});
+
+    expect(mockSheet).not.toHaveBeenCalled();
+    expect(html).toContain('comments');
+    expect(mockFetch.mock.calls.map(([path]) => path)).toEqual(['/public/posts/post1']);
+  });
+
+  it('a signed-in teammate sees the approval, and shares the link that can answer', async () => {
+    const approval = { status: 'WAITING', version: 1, token: 'secret' };
+
+    const html = await open(approval, thread, { share: 'true' });
+
+    expect(mockFetch.mock.calls[0][0]).toBe('/posts/post1/approval');
+    expect(mockSheet.mock.calls[0][0]).toMatchObject({ approval });
+    expect(html).toContain('copy link secret');
+  });
+
+  it('anyone else with the address of a teammate gets the plain preview', async () => {
+    await open({ status: 'WAITING', version: 1 }, thread, { share: 'true' }, false);
+
+    expect(mockSheet).not.toHaveBeenCalled();
   });
 
   it.each(['WAITING', 'CHANGES', 'APPROVED', 'MISSED', 'SAVING'])('%s: shows the whole thread on the proof sheet', async (status) => {
@@ -75,7 +107,7 @@ describe('client preview page', () => {
     }
     expect(mockSheet.mock.calls[0][0]).toMatchObject({
       previewId: 'post1',
-      approval,
+      approval: { ...approval, token: 'secret' },
       channel: { name: 'Crumb & Co' },
       extras: ['Sourdough Saturday'],
     });
@@ -92,7 +124,7 @@ describe('client preview page', () => {
 
   it('offers to copy the link only to the person who shares it', async () => {
     expect(await open(null)).not.toContain('copy link');
-    expect(await open(null, thread, 'true')).toContain('copy link');
+    expect(await open(null, thread, { share: 'true' })).toContain('copy link');
   });
 
   it('a link that leads nowhere says what to do', async () => {

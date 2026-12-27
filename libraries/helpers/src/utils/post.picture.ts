@@ -1,5 +1,7 @@
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 
+const VIDEOS = ['mp4', 'mov', 'webm', 'mpeg', 'mpg', 'm4v'];
+
 type SavedMedia = { path?: string; thumbnail?: string };
 
 const parse = (media?: string | null): SavedMedia[] => {
@@ -18,7 +20,7 @@ export const getPostPicture = (media?: string | null): string | null => {
     if (item?.thumbnail) {
       return item.thumbnail;
     }
-    if (item?.path && !hasExtension(item.path, 'mp4')) {
+    if (item?.path && !VIDEOS.some((type) => hasExtension(item.path, type))) {
       return item.path;
     }
   }

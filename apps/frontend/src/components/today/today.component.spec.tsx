@@ -18,7 +18,7 @@ jest.mock('@gitroom/helpers/utils/strip.html.validation', () => ({
 }));
 jest.mock('@gitroom/react/toaster/toaster', () => ({ useToaster: () => ({ show: mockToast }) }));
 jest.mock('@gitroom/react/helpers/variable.context', () => ({
-  useVariables: () => ({ billingEnabled: true, disableXAnalytics: false }),
+  useVariables: () => ({ billingEnabled: mockState.billing, disableXAnalytics: false }),
 }));
 jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string) => fallback,
@@ -93,6 +93,7 @@ const asked = [
 const show = (state: any = {}) => {
   Object.assign(mockState, {
     us: false,
+    billing: true,
     loading: false,
     now: undefined,
     pages: 1,
@@ -209,6 +210,44 @@ describe('Today', () => {
     expect(text()).toContain('Going out today: 1');
   });
 
+  it.each([
+    ['ERROR', 'CHANGES', 'Did not go out, the client had not said yes.'],
+    ['DRAFT', 'SAVING', 'The last save did not finish.'],
+  ])('a post in %s with %s says what the team has to do', async (state, status, words) => {
+    const note = status === 'CHANGES' ? 'Saturday only?' : null;
+    show({ posts: [], asked: [post('Stuck', at(2), state, { status, version: 1, note })] });
+    await screen.findByText('Stuck');
+    const row = within(screen.getByText('Stuck').closest('li')!);
+
+    expect(row.getByText(new RegExp(words))).toBeTruthy();
+    expect(row.getByText('Error').getAttribute('data-tooltip-content')).toContain(words);
+    expect(row.queryByText('“Saturday only?”') !== null).toBe(!!note);
+    expect(screen.queryByText('Copy the client link')).toBeNull();
+  });
+
+  it('tells a screen reader the statuses of each day', async () => {
+    const { newDayjs } = jest.requireActual('@gitroom/frontend/components/layout/set.timezone');
+    show({ posts: [post('a', at(0)), post('b', at(0)), post('c', at(0), 'PUBLISHED')] });
+    await screen.findByText('a');
+    const days = screen.getAllByRole('listitem').map((p) => p.getAttribute('aria-label')).filter(Boolean);
+
+    expect(days).toHaveLength(7);
+    expect(days).toContain(`${newDayjs().format('dddd D MMMM')}: Scheduled 2, Published 1`);
+    expect(days.filter((label) => label!.endsWith(': 0'))).toHaveLength(6);
+  });
+
+  it.each([
+    ['a plan without approvals', true, false, false, false],
+    ['the same plan while a post still waits', true, false, true, true],
+    ['a plan with approvals', true, true, false, true],
+    ['billing off', false, false, false, true],
+  ])('counts the waiting posts at the top: %s', async (_name, billing, client_approvals, waits, shown) => {
+    show({ billing, asked: waits ? asked : [], user: { role: 'ADMIN', tier: { client_approvals } } });
+    await screen.findByText('Clasp');
+
+    expect(text().includes(`Waiting for a client: ${waits ? 1 : 0}`)).toBe(shown);
+  });
+
   it('writes the time the American way when that is the setting', async () => {
     show({ us: true });
 
@@ -240,7 +279,7 @@ describe('Today', () => {
     show({ posts: [], asked: [] });
     await waitFor(() => expect(text()).toContain('No post is waiting for a client.'));
 
-    for (const words of ['Nothing goes out today.', 'Nothing planned this week yet.', 'Nothing is planned after today']) {
+    for (const words of ['Nothing goes out today.', 'Nothing planned this week yet.', 'Nothing is scheduled after today']) {
       expect(text()).toContain(words);
     }
     expect(text()).not.toContain('Needs you');

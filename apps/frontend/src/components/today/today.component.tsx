@@ -25,6 +25,7 @@ import { usePostActions } from '@gitroom/frontend/components/launches/calendar';
 import { analyticsChannels } from '@gitroom/frontend/components/platform-analytics/platform.analytics';
 import { AnalyticsCard } from '@gitroom/frontend/components/platform-analytics/render.analytics';
 import {
+  getProblem,
   postDate,
   sortToday,
   Status,
@@ -59,6 +60,12 @@ const useText = () => {
   return (post: TodayPost) =>
     stripHtmlValidation('none', post.content, false, true, false) ||
     t('no_content', 'no content');
+};
+
+const usePlanHasNoApprovals = () => {
+  const user = useUser();
+  const { billingEnabled } = useVariables();
+  return billingEnabled && !user?.tier?.client_approvals;
 };
 
 const Panel: FC<{ title?: string; className?: string; children: ReactNode }> = ({
@@ -136,7 +143,21 @@ const Row: FC<{ post: TodayPost; note: ReactNode; time?: string }> = ({
   time,
 }) => {
   const { editPost, openApproval } = usePostActions();
+  const t = useT();
   const textOf = useText();
+  const problem = getProblem(post);
+  const problemText =
+    problem &&
+    {
+      'not-out': t(
+        'today_not_out',
+        'Did not go out, the client had not said yes. Open it, pick a new time and press “Update”.'
+      ),
+      'not-saved': t(
+        'today_not_saved',
+        'The last save did not finish. Open the post and save it again.'
+      ),
+    }[problem];
   return (
     <li className="flex items-center gap-[14px] min-h-[64px] border-t border-glassLine first:border-t-0">
       {time && (
@@ -153,11 +174,23 @@ const Row: FC<{ post: TodayPost; note: ReactNode; time?: string }> = ({
         <span className="block truncate text-[14px] leading-[20px] font-[500]">
           {textOf(post)}
         </span>
+        {problemText && (
+          <span className="block text-[13px] leading-[18px]">
+            {problemText}
+          </span>
+        )}
         <span className="block truncate text-[13px] leading-[18px] text-glassMuted">
           {note}
         </span>
       </button>
-      <PostStatus post={post} onApproval={openApproval(post)} />
+      {problemText ? (
+        // "Waiting" or "No answer" would be wrong here
+        <PostStatus
+          post={{ ...post, state: 'ERROR', approval: null, error: problemText }}
+        />
+      ) : (
+        <PostStatus post={post} onApproval={openApproval(post)} />
+      )}
     </li>
   );
 };
@@ -188,7 +221,7 @@ const WaitingPanel: FC<{ posts?: TodayPost[] }> = ({ posts }) => {
   const t = useT();
   const user = useUser();
   const toaster = useToaster();
-  const { billingEnabled } = useVariables();
+  const planHasNoApprovals = usePlanHasNoApprovals();
   const { editPost } = usePostActions();
   const textOf = useText();
   const title = t('today_waiting_title', 'Waiting for a yes');
@@ -213,7 +246,7 @@ const WaitingPanel: FC<{ posts?: TodayPost[] }> = ({ posts }) => {
   if (!post) {
     return (
       <Panel title={title}>
-        {billingEnabled && !user?.tier?.client_approvals ? (
+        {planHasNoApprovals ? (
           <Quiet>
             <span>
               {t(
@@ -276,7 +309,7 @@ const WaitingPanel: FC<{ posts?: TodayPost[] }> = ({ posts }) => {
       <p className="my-[16px] text-[14px] leading-[20px]">
         {t(
           'today_waiting_note',
-          'If nobody answers by then, the post stays here and does not go out.'
+          'If nobody answers by then, it does not go out and moves to “Needs you”.'
         )}
       </p>
       <div className="mt-auto flex flex-wrap gap-[8px] text-[14px] font-[500] child:h-[44px] child:px-[20px] child:rounded-full">
@@ -313,6 +346,13 @@ const WeekPanel: FC<{ week?: ReturnType<typeof sortToday>['week'] }> = ({
     error: t('error', 'Error'),
   };
   const all = week?.flatMap((p) => p.statuses) || [];
+  const inWords = (statuses: Status[]) =>
+    STATUSES.filter((status) => statuses.includes(status))
+      .map(
+        (status) =>
+          `${names[status]} ${statuses.filter((p) => p === status).length}`
+      )
+      .join(', ') || '0';
 
   return (
     <Panel title={t('this_week', 'This week')}>
@@ -324,7 +364,7 @@ const WeekPanel: FC<{ week?: ReturnType<typeof sortToday>['week'] }> = ({
             {week.map(({ day, isToday, statuses }) => (
               <li
                 key={day.format('YYYY-MM-DD')}
-                aria-label={`${day.format('dddd D MMMM')}: ${statuses.length}`}
+                aria-label={`${day.format('dddd D MMMM')}: ${inWords(statuses)}`}
                 aria-current={isToday ? 'date' : undefined}
               >
                 <div className="h-[140px] mb-[12px] flex flex-col justify-end items-center gap-[4px]">
@@ -434,6 +474,7 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
   const posts = useTodayPosts(customer);
   const needsClient = useNeedsClient(customer);
   const now = useNow();
+  const planHasNoApprovals = usePlanHasNoApprovals();
 
   const sorted = useMemo(
     () =>
@@ -485,9 +526,13 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
           <span className="mobile:hidden">
             {' · '}
             {t('today_going_out', 'Going out today')}: {sorted.today.length}
-            {' · '}
-            {t('today_waiting_count', 'Waiting for a client')}:{' '}
-            {sorted.waiting.length}
+            {(!planHasNoApprovals || !!sorted.waiting.length) && (
+              <>
+                {' · '}
+                {t('today_waiting_count', 'Waiting for a client')}:{' '}
+                {sorted.waiting.length}
+              </>
+            )}
           </span>
         )}
       </HeaderSlot>
@@ -558,7 +603,7 @@ const Today: FC<{ customer: string }> = ({ customer }) => {
             <Quiet>
               {t(
                 'today_nothing_next',
-                'Nothing is planned after today for the next two weeks.'
+                'Nothing is scheduled after today for the next two weeks.'
               )}
             </Quiet>
           )}

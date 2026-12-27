@@ -37,6 +37,14 @@ describe('sorting the posts of Today', () => {
     ['DRAFT', 'MISSED', 'changes'],
     ['PUBLISHED', 'APPROVED', 'published'],
     ['ERROR', undefined, 'error'],
+    ['ERROR', 'APPROVED', 'error'],
+    ['ERROR', 'WAITING', 'changes'],
+    ['ERROR', 'CHANGES', 'changes'],
+    ['DRAFT', 'SAVING', 'changes'],
+    ['QUEUE', 'SAVING', 'changes'],
+    ['PUBLISHED', 'SAVING', 'published'],
+    ['DRAFT', 'NOT_ASKED', 'draft'],
+    ['QUEUE', 'OFF', 'scheduled'],
   ])('%s with %s counts as %s', (state, status, expected) => {
     expect(postStatus(post('a', '2027-01-06T09:00:00', state, status))).toBe(expected);
   });
@@ -55,6 +63,18 @@ describe('sorting the posts of Today', () => {
 
     expect(ids(waiting)).toEqual(['soon', 'later']);
     expect(ids(changes)).toEqual(['missed', 'no answer', 'changes']);
+  });
+
+  it('a post the client cannot answer needs the team, whatever its time', () => {
+    const stuck = [
+      post('refused', '2027-01-05T09:00:00', 'ERROR', 'WAITING'),
+      post('failed early', '2027-01-06T09:00:00', 'ERROR', 'CHANGES'),
+      post('half saved', '2027-01-07T09:00:00', 'QUEUE', 'SAVING'),
+    ];
+    const { waiting, changes, today, next } = sort(stuck, stuck);
+
+    expect(ids(changes)).toEqual(['refused', 'failed early', 'half saved']);
+    expect([...waiting, ...today, ...next]).toEqual([]);
   });
 
   it("today is the user's day, drafts do not go out", () => {
@@ -82,16 +102,19 @@ describe('sorting the posts of Today', () => {
     expect(week.findIndex((p) => p.isToday)).toBe(1);
   });
 
-  it('next up starts tomorrow and leaves out drafts and changes', () => {
+  it('next up starts tomorrow and only has what really goes out', () => {
     const { next } = sort([
       post('waiting', '2027-01-07T09:00:00', 'DRAFT', 'WAITING'),
       post('today', '2027-01-05T12:00:00'),
       post('tomorrow', '2027-01-06T09:00:00'),
       post('draft', '2027-01-06T10:00:00', 'DRAFT'),
       post('changes', '2027-01-06T11:00:00', 'DRAFT', 'CHANGES'),
+      post('approved', '2027-01-06T12:00:00', 'QUEUE', 'APPROVED'),
+      post('approved draft', '2027-01-06T13:00:00', 'DRAFT', 'APPROVED'),
+      post('failed', '2027-01-06T14:00:00', 'ERROR'),
     ]);
 
-    expect(ids(next)).toEqual(['tomorrow', 'waiting']);
+    expect(ids(next)).toEqual(['tomorrow', 'approved']);
   });
 
   it('a repeating post counts on the day of each copy', () => {

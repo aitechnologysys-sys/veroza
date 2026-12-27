@@ -5,6 +5,7 @@ import {
   isPublicApiEnabled,
   isRepeatPostsEnabled,
   isWebhooksEnabled,
+  isYouTubeTrendEnabled,
 } from '@gitroom/helpers/utils/feature.flags';
 
 const FLAGS = {
@@ -13,6 +14,7 @@ const FLAGS = {
   WEBHOOKS_ENABLED: isWebhooksEnabled,
   REPEAT_POSTS_ENABLED: isRepeatPostsEnabled,
   CLIPPING_ENABLED: isClippingEnabled,
+  YOUTUBE_TREND_ENABLED: isYouTubeTrendEnabled,
 };
 
 describe('feature flags', () => {

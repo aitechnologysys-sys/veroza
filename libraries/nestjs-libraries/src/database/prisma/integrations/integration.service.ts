@@ -14,7 +14,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import {
   daysForTrend,
-  TREND_PROVIDERS,
+  hasTrend,
   withTrends,
 } from '@gitroom/nestjs-libraries/integrations/analytics.trend';
 import { Integration, Organization } from '@prisma/client';
@@ -552,7 +552,7 @@ export class IntegrationService {
     forceRefresh = false
   ): Promise<AnalyticsData[]> {
     // Days to load, missing or invalid on some public API calls (same default as the app)
-    const days = Number(date) > 0 ? Number(date) : 7;
+    const days = Math.min(Number(date) > 0 ? Number(date) : 7, 365);
     const getIntegration = await this.getIntegrationById(org.id, integration);
 
     // A deleted integration must not refill the analytics cache: deletion
@@ -608,24 +608,23 @@ export class IntegrationService {
 
     if (integrationProvider.analytics) {
       try {
-        const loadAnalytics = await this.addTrends(
-          integrationProvider,
-          getIntegration,
-          days,
-          await integrationProvider.analytics(
-            getIntegration.internalId,
-            getIntegration.token,
-            days
-          )
+        const trend = hasTrend(getIntegration.providerIdentifier);
+        const loaded = await integrationProvider.analytics(
+          getIntegration.internalId,
+          getIntegration.token,
+          trend ? daysForTrend(days) : days
         );
-        await ioRedis.set(
-          `integration:${org.id}:${integration}:${days}`,
-          JSON.stringify(loadAnalytics),
-          'EX',
-          !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
-            ? 1
-            : 3600
-        );
+        const loadAnalytics = trend ? withTrends(loaded, days) : loaded;
+        // Nothing usually means the channel failed: ask again next time.
+        // NODE_ENV is not set where production runs
+        if (loadAnalytics?.length) {
+          await ioRedis.set(
+            `integration:${org.id}:${integration}:${days}`,
+            JSON.stringify(loadAnalytics),
+            'EX',
+            process.env.NODE_ENV === 'development' ? 1 : 3600
+          );
+        }
         return loadAnalytics;
       } catch (e) {
         if (e instanceof RefreshToken) {
@@ -635,34 +634,6 @@ export class IntegrationService {
     }
 
     return [];
-  }
-
-  private async addTrends(
-    provider: SocialProvider,
-    integration: Integration,
-    days: number,
-    analytics: AnalyticsData[]
-  ): Promise<AnalyticsData[]> {
-    if (
-      !analytics.length ||
-      !TREND_PROVIDERS.includes(integration.providerIdentifier)
-    ) {
-      return analytics;
-    }
-
-    try {
-      return withTrends(
-        analytics,
-        await provider.analytics!(
-          integration.internalId,
-          integration.token,
-          daysForTrend(days)
-        )
-      );
-    } catch (err) {
-      // The numbers matter more than the trend
-      return analytics;
-    }
   }
 
   customers(orgId: string) {

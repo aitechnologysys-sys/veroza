@@ -131,7 +131,10 @@ describe('calendar card', () => {
     const names = screen.getAllByRole('button').map((p) => p.getAttribute('aria-label') || p.textContent);
     expect(names).toEqual(expect.arrayContaining(['Spring launch', 'Preview Post', 'Duplicate Post', 'Delete Post']));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Spring launch' }));
+    const text = screen.getByRole('button', { name: 'Spring launch' });
+    expect(text.tabIndex).toBe(0);
+    fireEvent.keyDown(text, { key: 'Tab' });
+    fireEvent.keyDown(text, { key: 'Enter' });
     await settle();
     expect(mockOpenModal).toHaveBeenCalledTimes(1);
   });

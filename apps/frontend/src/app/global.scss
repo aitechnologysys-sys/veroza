@@ -1057,7 +1057,8 @@ select {
 
 .glass-control:focus-visible,
 .glass-control :focus-visible,
-.glass button:focus-visible {
+.glass button:focus-visible,
+.glass [role='button']:focus-visible {
   outline: 2px solid var(--glass-focus) !important;
   outline-offset: 2px;
 }

@@ -94,7 +94,7 @@ what anyone with the link may see.
 
 ## Needs reCAPTCHA in production
 
-A client without an account can only answer (or comment) when `RECAPTCHA_SITE_KEY` and
+A client, also one signed in to an organization of their own, can only answer (or comment) when `RECAPTCHA_SITE_KEY` and
 `RECAPTCHA_SECRET_KEY` are set; without them the answer is refused. The team can still
 use "Mark as approved" for a yes that came some other way.
 

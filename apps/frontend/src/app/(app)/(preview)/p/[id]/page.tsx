@@ -4,7 +4,6 @@ export const dynamic = 'force-dynamic';
 import { Metadata } from 'next';
 import { isGeneralServerSide } from '@gitroom/helpers/utils/is.general.server.side';
 import SafeImage from '@gitroom/react/helpers/safe.image';
-import Link from 'next/link';
 import clsx from 'clsx';
 import { CommentsComponents } from '@gitroom/frontend/components/preview/comments.components';
 import { PreviewCommentsProvider } from '@gitroom/frontend/components/preview/preview.comments.context';
@@ -22,7 +21,29 @@ dayjs.extend(utc);
 export const metadata: Metadata = {
   title: `${isGeneralServerSide() ? 'Postaryx' : 'Postaryx'} Preview`,
   description: '',
+  // The address contains the secret of the client's link
+  referrer: 'strict-origin',
 };
+// Only the link the team sends to the client carries the token. The team itself
+// opens the page with `share`, and is recognised by its login.
+const readApproval = async (
+  id: string,
+  { token, share }: { token?: string; share?: string } = {}
+) => {
+  if (token) {
+    const response = await internalFetch(
+      `/public/posts/${id}/approval?token=${encodeURIComponent(token)}`
+    );
+    const { approval } = await response.json();
+    return approval ? { ...approval, token } : null;
+  }
+  if (share) {
+    const response = await internalFetch(`/posts/${id}/approval`);
+    return response.ok ? (await response.json()).approval : null;
+  }
+  return null;
+};
+
 export default async function Auth(
   props: {
     params: Promise<{
@@ -30,6 +51,7 @@ export default async function Auth(
     }>;
     searchParams?: Promise<{
       share?: string;
+      token?: string;
     }>;
   }
 ) {
@@ -42,13 +64,13 @@ export default async function Auth(
 
   // Read before the post: if it is edited in between, approving is refused
   // instead of counting for a version nobody saw
-  const { approval } = await (
-    await internalFetch(`/public/posts/${id}/approval`)
-  ).json();
+  const approval = await readApproval(id, searchParams);
   const post = await (await internalFetch(`/public/posts/${id}`)).json();
   const t = await getT();
   const logo = (
-    <Link
+    // Not a Link: tracking that starts on the next page would still run when the
+    // client goes back to this one
+    <a
       href="/"
       className="flex items-center gap-[10px] text-textColor"
     >
@@ -58,7 +80,7 @@ export default async function Auth(
         height={32}
         alt="Postaryx"
       />
-    </Link>
+    </a>
   );
   if (!post.length) {
     return (
@@ -180,7 +202,7 @@ export default async function Auth(
             {!!searchParams?.share && (
               <>
                 <div className="w-[1px] h-[20px] bg-blockSeparator" />
-                <CopyClient />
+                <CopyClient token={approval?.token} />
               </>
             )}
           </div>
@@ -189,7 +211,8 @@ export default async function Auth(
         {asksClient ? (
           <ProofSheet
             previewId={post[0].id}
-            approval={approval}
+            // Without the token the team sees the page, but can't answer for the client
+            approval={{ ...approval, token: searchParams?.token }}
             channel={post[0].integration}
             extras={post[0].shownSettings}
             comments={<CommentsComponents previewId={post[0].id} asksClient={true} />}
@@ -198,7 +221,17 @@ export default async function Auth(
           </ProofSheet>
         ) : (
           <div className="flex flex-col lg:flex-row gap-[8px]">
-            <div className="flex-1 flex flex-col gap-[8px]">{posts}</div>
+            <div className="flex-1 flex flex-col gap-[8px]">
+              {!approval && post[0].waitsForAnswer && (
+                <p className="rounded-[12px] bg-warnSoft px-[20px] py-[12px] text-[14px] leading-[20px] text-warnText">
+                  {t(
+                    'approval_only_preview',
+                    'This link only shows the post. To approve it or ask for changes, use the link your team sent you.'
+                  )}
+                </p>
+              )}
+              {posts}
+            </div>
             <div className="w-full lg:w-[380px] lg:flex-shrink-0">
               <div className="bg-newBgColorInner border border-newTableBorder rounded-[12px] p-[20px] lg:sticky lg:top-[12px]">
                 <CommentsComponents previewId={post[0].id} />

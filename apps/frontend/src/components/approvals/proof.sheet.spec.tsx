@@ -40,7 +40,7 @@ const approved = { ...asked, type: 'APPROVED', name: 'Maria', createdAt: '2027-0
 const sheet = (approval: Record<string, any> = {}) => (
   <ProofSheet
     previewId="post1"
-    approval={{ status: 'WAITING', version: 1, state: 'DRAFT', publishDate: FUTURE, history: [asked], ...approval } as any}
+    approval={{ status: 'WAITING', version: 1, state: 'DRAFT', publishDate: FUTURE, history: [asked], token: 'secret', ...approval } as any}
     channel={{ name: 'Crumb & Co', profile: 'crumbandco', network: 'Bluesky', providerIdentifier: 'bluesky' }}
     extras={['Sourdough Saturday']}
     comments={<div>comments</div>}
@@ -79,9 +79,52 @@ describe('ProofSheet', () => {
 
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
     expect(sent()).toEqual([
-      ['/public/posts/post1/approval', { decision: 'approve', version: 1, name: 'Maria', recaptchaToken: 'token' }],
+      ['/public/posts/post1/approval', { decision: 'approve', version: 1, name: 'Maria', token: 'secret', recaptchaToken: 'token' }],
     ]);
     expect(localStorage.getItem('preview-reviewer-name')).toBe('Maria');
+  });
+
+  it('sends the secret part of the link along', async () => {
+    render(sheet());
+    type('Your name', 'Maria');
+
+    press('Approve');
+
+    await waitFor(() => expect(sent()[0][1]).toMatchObject({ token: 'secret' }));
+  });
+
+  it.each([
+    ['WAITING', 'DRAFT', 'Your client answers here'],
+    ['CHANGES', 'DRAFT', 'Your client answers here'],
+    ['APPROVED', 'QUEUE', 'Approved. Thank you!'],
+    ['MISSED', 'DRAFT', 'Approved, but its time has passed'],
+    ['APPROVED', 'PUBLISHED', 'This post is live'],
+    ['WAITING', 'ERROR', 'This post did not go out'],
+  ])('%s in %s: a teammate reads "%s", and cannot answer for the client', (status, state, title) => {
+    render(sheet({ status, state, token: undefined }));
+
+    expect(screen.getByText('the post')).toBeTruthy();
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.queryByLabelText('Your name')).toBeNull();
+  });
+
+  it('pressing Enter again while it is sent does not send it twice', async () => {
+    let finish = (_response: any) => {};
+    mockFetch.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    render(sheet());
+    type('Your name', 'Maria');
+    const enter = () => fireEvent.submit(screen.getByLabelText('Your name').closest('form')!);
+
+    enter();
+    enter();
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    enter();
+    finish({ ok: true, status: 200, json: async () => ({}) });
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Your answer was not saved')).toBeNull();
   });
 
   it('asks for changes with a note', async () => {
@@ -232,11 +275,16 @@ describe('ProofSheet', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it.each([
-    [{ status: 'SAVING' }],
-    [{ status: 'WAITING', state: 'ERROR' }],
-  ])('while there is nothing to answer it can only be reloaded (%j)', (approval) => {
-    render(sheet(approval));
+  it.each(['WAITING', 'CHANGES', 'SAVING'])('%s and refused at its time: says it did not go out', (status) => {
+    render(sheet({ status, state: 'ERROR', publishDate: PAST }));
+
+    expect(screen.getByText('This post did not go out')).toBeTruthy();
+    expect(screen.queryByText('Can this go out?')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('while there is nothing to answer it can only be reloaded', () => {
+    render(sheet({ status: 'SAVING' }));
 
     expect(screen.getByText('This post is being changed')).toBeTruthy();
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Show the latest']);

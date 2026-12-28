@@ -7,12 +7,17 @@ import { SesProvider } from '@gitroom/nestjs-libraries/emails/ses.provider';
 import { TemporalService } from 'nestjs-temporal-core';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { randomUUID } from 'crypto';
+import { escapeHtml } from '@gitroom/helpers/utils/escape.html';
 
 // NODE_ENV is not set where production runs, the address is what tells it apart
 const PRODUCTION_URL = 'https://app.postaryx.com';
 
-const isProduction = () =>
-  process.env.FRONTEND_URL?.replace(/\/+$/, '') === PRODUCTION_URL;
+// EMAIL_SENDING_ENABLED decides when it is set, so a new domain can't silently
+// turn off email and, with it, the check of new accounts
+const maySend = () =>
+  process.env.EMAIL_SENDING_ENABLED
+    ? process.env.EMAIL_SENDING_ENABLED === 'true'
+    : process.env.FRONTEND_URL?.replace(/\/+$/, '') === PRODUCTION_URL;
 
 @Injectable()
 export class EmailService {
@@ -35,7 +40,13 @@ export class EmailService {
     switch (provider) {
       case 'resend':
         // A local or staging copy with the real key must not email anyone
-        return isProduction() ? new ResendProvider() : new EmptyProvider();
+        if (maySend()) {
+          return new ResendProvider();
+        }
+        console.warn(
+          `EMAIL IS OFF: nothing is sent and new accounts skip email verification. If this is production, set EMAIL_SENDING_ENABLED=true (FRONTEND_URL is not ${PRODUCTION_URL}).`
+        );
+        return new EmptyProvider();
       case 'nodemailer':
         return new NodeMailerProvider();
       case 'ses':
@@ -112,7 +123,7 @@ export class EmailService {
                 margin-bottom: 1.5rem;
                 text-align: left;
                 color: #1f2937;
-            ">${subject}</h1>
+            ">${escapeHtml(subject)}</h1>
             
             <div style="
                 margin-bottom: 2rem;

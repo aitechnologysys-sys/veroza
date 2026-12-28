@@ -82,7 +82,11 @@ const existing = (status?: string) => ({
   posts: [{ id: 'post1', state: 'DRAFT', approval: status ? { status } : null }],
 });
 
-const open = (data: any = {}, saved: any[] = [{ postId: 'post1', integration: 'channel1' }]) => {
+const open = (
+  data: any = {},
+  saved: any[] = [{ postId: 'post1', integration: 'channel1' }],
+  props: Record<string, any> = {}
+) => {
   mockExisting = data;
   useLaunchStore.setState({
     integrations: [integration],
@@ -98,7 +102,7 @@ const open = (data: any = {}, saved: any[] = [{ postId: 'post1', integration: 'c
         ? { ask: false }
         : saved,
   }));
-  render(createElement(ManageModal as any, { mutate: jest.fn(), onlyValues: [], allIntegrations: [] }));
+  render(createElement(ManageModal as any, { mutate: jest.fn(), onlyValues: [], allIntegrations: [], ...props }));
 };
 const phoneActions = () => mockTopBar.mock.calls[mockTopBar.mock.calls.length - 1][0].actions.map((a: any) => a.label);
 const request = async () => {
@@ -140,6 +144,15 @@ describe('editor client approval', () => {
     expect(await request()).not.toHaveProperty('needsApproval');
   });
 
+  it('a copy of a post that needs approval needs it too', async () => {
+    open({}, undefined, { needsApproval: true });
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+
+    press('Add to calendar');
+
+    expect(await request()).toMatchObject({ needsApproval: true });
+  });
+
   it('the last choice is sent', async () => {
     open(existing('WAITING'));
 
@@ -152,7 +165,7 @@ describe('editor client approval', () => {
   });
 
   it('offers the link for each post that waits for the client', async () => {
-    open({}, [{ postId: 'post1', integration: 'channel1', waitingForClient: true }]);
+    open({}, [{ postId: 'post1', integration: 'channel1', waitingForClient: true, approvalToken: 'secret' }]);
 
     fireEvent.click(screen.getByRole('switch'));
     press('Add to calendar');
@@ -160,7 +173,7 @@ describe('editor client approval', () => {
     expect(await request()).toMatchObject({ type: 'schedule', needsApproval: true });
     await waitFor(() => expect(mockOpenModal).toHaveBeenCalledTimes(1));
     expect(mockOpenModal.mock.calls[0][0].children.props.posts).toEqual([
-      { postId: 'post1', channel: 'Crumb & Co' },
+      { postId: 'post1', channel: 'Crumb & Co', token: 'secret' },
     ]);
   });
 

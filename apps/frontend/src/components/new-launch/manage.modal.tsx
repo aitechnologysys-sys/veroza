@@ -157,7 +157,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
     existingPosts.find((p) => p.integration === current) || existingData;
 
   // stays undefined until someone clicks it, so a save leaves the approval alone
-  const [approvalChoice, setApprovalChoice] = useState<boolean>();
+  const [approvalChoice, setApprovalChoice] = useState(props.needsApproval);
   const needsApproval =
     approvalChoice ??
     existingPosts.some((p) => {
@@ -763,7 +763,8 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
       }
 
       if (!dummy) {
-        const waiting: { postId: string; channel: string }[] = [];
+        const waiting: { postId: string; channel: string; token?: string }[] =
+          [];
         if (addEditSets) {
           addEditSets(data);
         } else {
@@ -808,6 +809,7 @@ export const ManageModal: FC<AddEditModalProps> = (props) => {
               if (post.waitingForClient) {
                 waiting.push({
                   postId: post.postId,
+                  token: post.approvalToken,
                   channel:
                     integrations.find((p) => p.id === post.integration)?.name ||
                     '',

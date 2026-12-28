@@ -627,7 +627,9 @@ export class IntegrationService {
         }
         return loadAnalytics;
       } catch (e) {
-        if (e instanceof RefreshToken) {
+        // Refresh and retry once; a token still refused after a refresh must
+        // not loop through refresh again.
+        if (e instanceof RefreshToken && !forceRefresh) {
           return this.checkAnalytics(org, integration, date, true);
         }
       }

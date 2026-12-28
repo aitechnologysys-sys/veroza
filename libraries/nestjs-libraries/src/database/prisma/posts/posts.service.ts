@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   ValidationPipe,
@@ -986,12 +987,14 @@ export class PostsService {
       }
     } catch (err) {}
 
-    if (state === 'DRAFT') {
+    // Two calls for one post can arrive here in either order, so what is stored
+    // counts, not what the caller saw
+    if ((await this.storedState(postId, state)) !== 'QUEUE') {
       return;
     }
 
     try {
-      await this._temporalService.client
+      const run = await this._temporalService.client
         .getRawClient()
         ?.workflow.start('postWorkflowV112', {
           workflowId: `post_${postId}`,
@@ -1015,7 +1018,23 @@ export class PostsService {
             },
           ]),
         });
+
+      // Back to draft while it started: stop this run, not a newer one
+      if ((await this.storedState(postId, 'QUEUE')) === 'DRAFT') {
+        await this._temporalService.client
+          .getRawClient()
+          ?.workflow.getHandle(`post_${postId}`, run?.firstExecutionRunId)
+          .terminate();
+      }
     } catch (err) {}
+  }
+
+  private async storedState(postId: string, fallback: State): Promise<State> {
+    try {
+      return (await this._postRepository.getPost(postId))?.state || fallback;
+    } catch (err) {
+      return fallback;
+    }
   }
 
   /**
@@ -1228,34 +1247,37 @@ export class PostsService {
         {
           type: body.type,
           needsApproval: body.needsApproval,
+          repeats: isRepeatPostsEnabled() && !!body.inter,
           date: dayjs(date).toDate(),
         },
         current,
         () => this.isPublishable(orgId, post)
       );
 
-      const { posts } = await this._postRepository.createOrUpdatePost(
-        save.saveAs,
-        orgId,
-        date,
-        post,
-        body.tags,
-        creationMethod,
-        // a post saved while repeats are off never gets a repeat interval
-        isRepeatPostsEnabled() ? body.inter : undefined,
-        keepGroup,
-        batchId
-      );
+      const { posts, takenBack, approvedMeanwhile } =
+        await this._postApprovalService.save(orgId, save, async (tx) => {
+          const repository = tx
+            ? this._postRepository.inTransaction(tx)
+            : this._postRepository;
+          const written = await repository.createOrUpdatePost(
+            save.saveAs,
+            orgId,
+            date,
+            post,
+            body.tags,
+            creationMethod,
+            // a post saved while repeats are off never gets a repeat interval
+            isRepeatPostsEnabled() ? body.inter : undefined,
+            keepGroup,
+            batchId
+          );
+          return written.posts;
+        });
 
       if (!posts?.length) {
         return [] as any[];
       }
-      const mayGoOut = await this._postApprovalService.finishSave(
-        orgId,
-        posts[0].id,
-        save
-      );
-      if (!mayGoOut) {
+      if (takenBack) {
         await this._postRepository.changeState(posts[0].id, 'DRAFT');
         posts[0].state = 'DRAFT';
       }
@@ -1265,12 +1287,12 @@ export class PostsService {
         posts.filter((p) => existingIds.includes(p.id))
       );
 
-      if (save.saveAs !== 'update') {
+      if (save.saveAs !== 'update' || approvedMeanwhile) {
         const run = this.startWorkflow(
           post.settings.__type.split('-')[0].toLowerCase(),
           posts[0].id,
           orgId,
-          posts[0].state
+          approvedMeanwhile ? 'QUEUE' : posts[0].state
         ).catch((err) => {});
         // Stopping the old run must not hit the one a quick approval starts
         if (save.ask) {
@@ -1279,11 +1301,19 @@ export class PostsService {
       }
 
       Sentry.metrics.count('post_created', 1);
+      const waitingForClient =
+        save.ask === 'WAITING' ||
+        (save.status === 'WAITING' && !approvedMeanwhile);
       postList.push({
         postId: posts[0].id,
         integration: post.integration.id,
-        ...(save.ask === 'WAITING' || save.status === 'WAITING'
-          ? { waitingForClient: true }
+        ...(waitingForClient
+          ? {
+              waitingForClient,
+              approvalToken: (
+                await this._postApprovalService.getStatus(posts[0].id)
+              )?.token,
+            }
           : {}),
       });
     }
@@ -1307,9 +1337,9 @@ export class PostsService {
     return post?.parentPostId ? this.getRootPostId(post.parentPostId) : id;
   }
 
-  async getApproval(id: string, orgId?: string) {
+  async getApproval(id: string, orgId: string) {
     const rootId = await this.getRootPostId(id);
-    if (orgId && !(await this._postRepository.getPostById(rootId, orgId))) {
+    if (!(await this._postRepository.getPostById(rootId, orgId))) {
       throw new NotFoundException('Post not found');
     }
     const post = await this._postRepository.getPost(rootId);
@@ -1319,15 +1349,30 @@ export class PostsService {
       : null;
   }
 
+  // Null without the secret part of the link: then it is only a preview.
+  async getClientApproval(id: string, token?: string) {
+    const rootId = await this.getRootPostId(id);
+    if (!(await this._postApprovalService.isClientLink(rootId, token))) {
+      return null;
+    }
+    const post = await this._postRepository.getPost(rootId);
+    const approval =
+      post && (await this._postApprovalService.getClientStatus(rootId));
+    return approval
+      ? { ...approval, state: post.state, publishDate: post.publishDate }
+      : null;
+  }
+
   // What anyone with the link may see. A fixed list, so that a new column on
   // the post never becomes public by itself.
   async getPublicPreview(id: string) {
-    const posts = await this.getPostsRecursively(
-      await this.getRootPostId(id),
-      true
-    );
+    const rootId = await this.getRootPostId(id);
+    const posts = await this.getPostsRecursively(rootId, true);
+    const waitsForAnswer =
+      await this._postApprovalService.waitsForAnswer(rootId);
     return posts.map((post) => ({
       id: post.id,
+      waitsForAnswer,
       content: post.content,
       image: post.image,
       publishDate: post.publishDate,
@@ -1352,6 +1397,12 @@ export class PostsService {
   }
 
   async decideAsClient(previewId: string, body: ClientDecisionDto, ip: string) {
+    const rootId = await this.getRootPostId(previewId);
+    if (!(await this._postApprovalService.isClientLink(rootId, body.token))) {
+      throw new BadRequestException(
+        'This link cannot approve the post. Ask the person who sent it to you for a new one.'
+      );
+    }
     await this.verifyRecaptcha(
       body.recaptchaToken,
       ip,
@@ -1371,16 +1422,21 @@ export class PostsService {
         : late
         ? `Your client approved the post on ${name}, but its time had already passed. Pick a new time to publish it.`
         : `Your client approved the post on ${name}. It goes out at its scheduled time.`;
-    await this._notificationService.inAppNotification(
-      orgId,
-      body.decision === 'changes'
-        ? 'Your client asked for changes'
-        : 'Your client approved a post',
-      `${outcome} See it here: ${link}`,
-      true,
-      true,
-      body.decision === 'approve' && !late ? 'success' : 'info'
-    );
+    try {
+      await this._notificationService.inAppNotification(
+        orgId,
+        body.decision === 'changes'
+          ? 'Your client asked for changes'
+          : 'Your client approved a post',
+        `${outcome} See it here: ${link}`,
+        true,
+        true,
+        body.decision === 'approve' && !late ? 'success' : 'info'
+      );
+    } catch (err) {
+      // The answer is saved: the client must not hear that it was not
+      console.error('Could not notify the team of an approval', previewId, err);
+    }
     return { late };
   }
 
@@ -1582,6 +1638,14 @@ export class PostsService {
   }
 
   async changeState(id: string, state: State, err?: any, body?: any) {
+    // What a run says when its post is not on the schedule. One that started
+    // just before the post went back to draft must not turn the draft into an error
+    if (
+      err === 'Already posted' &&
+      (await this.storedState(id, state)) === 'DRAFT'
+    ) {
+      return;
+    }
     return this._postRepository.changeState(id, state, err, body);
   }
 
@@ -1881,12 +1945,17 @@ export class PostsService {
   async createPublicComment(
     previewId: string,
     body: CreatePublicCommentDto,
-    userId: string | null,
+    member: { userId: string; orgId: string } | null,
     ip: string
   ) {
+    const userId = member?.userId || null;
     const posts = await this.getPostsRecursively(previewId, false);
     if (!posts.length) {
       throw new NotFoundException('Post not found');
+    }
+    // Everyone else is a guest: the public route, with its captcha and limit
+    if (member && posts[0].organizationId !== member.orgId) {
+      throw new ForbiddenException('Comment on this post as a guest');
     }
 
     let post = body.postId ? posts.find((p) => p.id === body.postId) : posts[0];
@@ -2035,10 +2104,20 @@ export class PostsService {
   }
 
   editTag(id: string, orgId: string, body: CreateTagDto) {
-    return this._postRepository.editTag(id, orgId, body);
+    return this._postRepository
+      .editTag(id, orgId, body)
+      .catch(this.tagNotFound);
   }
 
   deleteTag(id: string, orgId: string) {
-    return this._postRepository.deleteTag(id, orgId);
+    return this._postRepository.deleteTag(id, orgId).catch(this.tagNotFound);
+  }
+
+  private tagNotFound(err: any): never {
+    // Prisma: no such record, or it belongs to another organization
+    if (err?.code === 'P2025') {
+      throw new NotFoundException('Tag not found');
+    }
+    throw err;
   }
 }

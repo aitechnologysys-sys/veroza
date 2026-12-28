@@ -74,8 +74,14 @@ export class PublicController {
   }
 
   @Get('/posts/:id/approval')
-  async getApproval(@Param('id') id: string) {
-    return { approval: await this._postsService.getApproval(id) };
+  async getApproval(@Param('id') id: string, @Query('token') token?: string) {
+    return {
+      approval: await this._postsService.getClientApproval(
+        id,
+        // ?token=1&token=2 arrives as a list
+        typeof token === 'string' ? token : undefined
+      ),
+    };
   }
 
   // A client may go through a month of posts in one sitting

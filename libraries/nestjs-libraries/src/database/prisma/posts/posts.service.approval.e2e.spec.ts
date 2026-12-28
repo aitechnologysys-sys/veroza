@@ -27,7 +27,8 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
   let prisma: PrismaClient;
   let posts: PostsService;
   let repository: PostsRepository;
-  const start = jest.fn(async (..._args: any[]) => undefined);
+  const start = jest.fn(async (..._args: any[]): Promise<any> => undefined);
+  let terminate: (runId?: string) => void = () => undefined;
 
   beforeAll(() => {
     prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
@@ -40,12 +41,12 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
       {} as any,
       {} as any,
       {} as any,
-      { client: { getRawClient: () => ({ workflow: { list: () => [], start } }) } } as any,
+      { client: { getRawClient: () => ({ workflow: { list: () => [], start, getHandle: (_id: string, runId?: string) => ({ terminate: async () => terminate(runId) }) } }) } } as any,
       {} as any,
       new PostApprovalService(new PostApprovalRepository(wrap, wrap, wrap), {
         getSubscription: async () => ({ subscriptionTier: 'TEAM' }),
       } as any),
-      {} as any
+      { inAppNotification: async () => undefined } as any
     );
     jest.spyOn(posts, 'validatePosts').mockResolvedValue([
       { valid: true, errors: true, tooLong: false, emptyContent: false },
@@ -53,6 +54,9 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
   });
   beforeEach(() => start.mockClear());
   afterAll(() => prisma.$disconnect());
+
+  // A save does not wait for the publish run it starts
+  const inBackground = () => new Promise((resolve) => setTimeout(resolve, 200));
 
   const createChannels = async (count = 1) => {
     const { id: orgId } = await prisma.organization.create({
@@ -259,7 +263,23 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     ]);
 
     await expect(read(postId)).resolves.toMatchObject({ state: 'QUEUE', status: undefined });
+    await inBackground();
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('the link keeps working for the next version, and is different for every post', async () => {
+    const { orgId, channels } = await createChannels();
+    const item = (id?: string, content = 'Hello') => [{ channel: channels[0], parts: [{ id, content }] }];
+    const [first] = await save(orgId, 'schedule', item(), true);
+    const [other] = await save(orgId, 'schedule', item(), true);
+
+    const [again] = await save(orgId, 'schedule', item(first.postId, 'Edited'));
+
+    expect(again).toMatchObject({ postId: first.postId, approvalToken: first.approvalToken });
+    expect(first.approvalToken).toHaveLength(36);
+    expect(other.approvalToken).not.toBe(first.approvalToken);
+    await expect(posts.getClientApproval(first.postId, first.approvalToken)).resolves.toMatchObject({ version: 2 });
+    await expect(posts.getClientApproval(first.postId, other.approvalToken)).resolves.toBeNull();
   });
 
   it('another organization cannot approve', async () => {
@@ -295,7 +315,138 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     await expect(read(postId)).resolves.toMatchObject({ state: 'QUEUE', status: 'APPROVED' });
   });
 
-  it('a past post that waits for someone stays in the list, other past drafts do not', async () => {
+  it.each([
+    ['approved', undefined, { state: 'QUEUE', status: 'APPROVED', version: 1 }],
+    ['waiting', false, { state: 'DRAFT', status: 'WAITING', version: 1 }],
+  ])('a save that fails halfway leaves the %s post as it was', async (before, needsApproval, expected) => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+    if (before === 'approved') {
+      await posts.approveAsTeam(orgId, TEAMMATE, postId, 1);
+    }
+    start.mockClear();
+    const open = repository.inTransaction.bind(repository);
+    jest.spyOn(repository, 'inTransaction').mockImplementationOnce((tx) => {
+      const inside = open(tx);
+      const write = inside.createOrUpdatePost.bind(inside);
+      inside.createOrUpdatePost = async (...args) => {
+        await write(...args);
+        throw new Error('database went away');
+      };
+      return inside;
+    });
+    const edit = () =>
+      save(
+        orgId,
+        'schedule',
+        [{ channel: channels[0], parts: [{ id: postId, content: 'Edited' }] }],
+        needsApproval
+      );
+
+    await expect(edit()).rejects.toThrow('database went away');
+
+    await expect(read(postId)).resolves.toMatchObject(expected);
+    const post = await prisma.post.findUnique({
+      where: { id: postId },
+      include: { approval: { include: { events: true } } },
+    });
+    expect(post!.content).toBe('Hello');
+    expect(post!.approval!.events.filter((e) => e.type !== 'APPROVED')).toHaveLength(1);
+    expect(start).not.toHaveBeenCalled();
+
+    // and the same save works once the database is back
+    await edit();
+    await expect(read(postId)).resolves.toMatchObject(
+      needsApproval === false ? { state: 'QUEUE', status: 'OFF' } : { state: 'DRAFT', status: 'WAITING', version: 2 }
+    );
+  });
+
+  it('an approval that arrives while new text is saved waits, and is refused', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+    const open = repository.inTransaction.bind(repository);
+    let approval: Promise<unknown> | undefined;
+    jest.spyOn(repository, 'inTransaction').mockImplementationOnce((tx) => {
+      approval = posts.approveAsTeam(orgId, TEAMMATE, postId, 1).catch((err) => err);
+      return open(tx);
+    });
+
+    await save(orgId, 'schedule', [
+      { channel: channels[0], parts: [{ id: postId, content: 'Edited' }] },
+    ]);
+
+    expect(String(await approval)).toContain('changed since');
+    await expect(read(postId)).resolves.toMatchObject({ state: 'DRAFT', status: 'WAITING', version: 2 });
+  });
+
+  it('a post approved while its time is changed gets a run for the new time', async () => {
+    const { orgId, channels } = await createChannels();
+    const [{ postId }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+      true
+    );
+    const dates: string[] = [];
+    start.mockImplementation(async () => {
+      dates.push((await prisma.post.findUnique({ where: { id: postId } }))!.publishDate.toISOString());
+      return undefined;
+    });
+    const write = repository.createOrUpdatePost.bind(repository);
+    jest.spyOn(repository, 'createOrUpdatePost').mockImplementationOnce(async (type, org, _date, ...rest) => {
+      await posts.approveAsTeam(orgId, TEAMMATE, postId, 1);
+      return write(type, org, '2100-02-01T10:00:00', ...rest);
+    });
+
+    await save(orgId, 'schedule', [
+      { channel: channels[0], parts: [{ id: postId, content: 'Hello' }] },
+    ]);
+    await inBackground();
+    start.mockImplementation(async () => undefined);
+
+    expect(dates.map((date) => date.slice(0, 10))).toEqual(['2100-01-08', '2100-02-01']);
+  });
+
+  it('approving and asking for changes at the same time leaves the post and its run in step', async () => {
+    jest.spyOn(posts as any, 'verifyRecaptcha').mockResolvedValue(undefined);
+    const { orgId, channels } = await createChannels();
+    for (let round = 0; round < 10; round++) {
+      const [{ postId, approvalToken }] = await save(
+        orgId,
+        'schedule',
+        [{ channel: channels[0], parts: [{ content: 'Hello' }] }],
+        true
+      );
+      let running: string | undefined;
+      start.mockImplementation(async () => ({ firstExecutionRunId: (running = randomUUID()) }));
+      terminate = (runId) => {
+        if (!runId || runId === running) running = undefined;
+      };
+
+      await Promise.allSettled([
+        posts.approveAsTeam(orgId, TEAMMATE, postId, 1),
+        posts.decideAsClient(postId, { decision: 'changes', version: 1, name: 'Maria', note: 'No', token: approvalToken }, 'ip'),
+      ]);
+
+      const { state, status } = await read(postId);
+      expect([state, status]).toEqual(state === 'QUEUE' ? ['QUEUE', 'APPROVED'] : ['DRAFT', 'CHANGES']);
+      expect(!!running).toBe(state === 'QUEUE');
+    }
+    start.mockImplementation(async () => undefined);
+    terminate = () => undefined;
+  });
+
+  it('a past post that waits for someone stays in the list for a month, other past drafts do not', async () => {
     const { orgId, channels } = await createChannels();
     const [{ postId: waiting }] = await save(
       orgId,
@@ -308,6 +459,16 @@ describeDb('Client approval, from save to schedule (real Postgres)', () => {
     ]);
     await prisma.post.updateMany({
       where: { id: { in: [waiting, plain] } },
+      data: { publishDate: new Date(Date.now() - 24 * 3600 * 1000) },
+    });
+    const [{ postId: forgotten }] = await save(
+      orgId,
+      'schedule',
+      [{ channel: channels[0], parts: [{ content: 'Forgotten' }] }],
+      true
+    );
+    await prisma.post.update({
+      where: { id: forgotten },
       data: { publishDate: new Date('2020-01-01T10:00:00Z') },
     });
 

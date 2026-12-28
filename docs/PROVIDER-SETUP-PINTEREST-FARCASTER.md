@@ -41,6 +41,8 @@ Why everything has to switch together: **tokens only work on the host that issue
 
 This is a fork-only divergence; upstream Postiz always uses `api.pinterest.com`.
 
+Also diverges from upstream (check on the next sync): `boards()` follows Pinterest's `bookmark` paging (upstream reads only the first page), and `boards()` and `analytics()` call `this.fetch`, so a 401 raises `RefreshToken` and an error on any boards page fails the call instead of returning a partial list.
+
 ### Recording steps
 **Record on prod, not locally.** Pinterest downloads the Pin image from its public URL, which a localhost upload URL isn't. Switching prod to sandbox for a while is low-risk: under Trial access nobody can post real Pins anyway. Existing Pinterest channels will fail until they're reconnected.
 

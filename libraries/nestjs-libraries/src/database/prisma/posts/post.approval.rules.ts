@@ -93,6 +93,7 @@ const isOutOrDue = (post: { state: State; publishDate: Date }, now: Date) =>
 export const planSave = ({
   type,
   needsApproval,
+  repeats,
   approval,
   current,
   fingerprint,
@@ -102,6 +103,7 @@ export const planSave = ({
   type: SaveType;
   // undefined: an old browser tab or another caller, keep what is there
   needsApproval?: boolean;
+  repeats?: boolean;
   approval?: { status: PostApprovalStatus; fingerprint: string } | null;
   current?: { state: State; publishDate: Date } | null;
   fingerprint: string;
@@ -125,6 +127,13 @@ export const planSave = ({
 
   if (!(needsApproval ?? !!active)) {
     return { saveAs: type, ...(active ? { turnOff: true } : {}) };
+  }
+
+  // Later repeats would publish edits the client never saw
+  if (repeats) {
+    throw new BadRequestException(
+      'A repeating post cannot wait for client approval. Turn off the repeat or the approval.'
+    );
   }
 
   if (type === 'now') {

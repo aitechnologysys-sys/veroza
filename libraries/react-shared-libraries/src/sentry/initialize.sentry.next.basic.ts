@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
+import { redactSentryUrls } from '@gitroom/nestjs-libraries/helpers/redact';
 
 export const initializeSentryBasic = (environment: string, dsn: string, extension: any) => {
   if (!dsn) {
@@ -129,8 +130,9 @@ export const initializeSentryBasic = (environment: string, dsn: string, extensio
           }
         }
 
-        return event; // Send the event to Sentry
+        return redactSentryUrls(event); // Send the event to Sentry
       },
+      beforeSendTransaction: redactSentryUrls,
     });
 
     if (typeof window !== 'undefined') {

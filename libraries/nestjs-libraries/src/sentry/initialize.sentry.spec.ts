@@ -235,6 +235,37 @@ describe('initializeSentry', () => {
       expect(JSON.stringify(sent.breadcrumbs)).not.toContain('abc');
     });
 
+    it("removes the secret of a client's link from a trace, and keeps the numbers", () => {
+      const event: any = {
+        type: 'transaction',
+        transaction: 'GET /public/posts/:id/approval',
+        request: { url: '/public/posts/post1/approval?token=SHHH', query_string: 'token=SHHH' },
+        contexts: { trace: { data: { 'http.target': '/approval?token=SHHH', 'url.query': 'token=SHHH' } } },
+        spans: [{ description: 'GET /approval?token=SHHH', data: { 'gen_ai.usage.input_tokens': 42 } }],
+      };
+
+      const sent = initOptions().beforeSendTransaction(event);
+
+      expect(JSON.stringify(sent)).not.toContain('SHHH');
+      expect(sent).toMatchObject({
+        type: 'transaction',
+        transaction: 'GET /public/posts/:id/approval',
+        spans: [{ data: { 'gen_ai.usage.input_tokens': 42 } }],
+      });
+    });
+
+    it.each([
+      ['beforeSend', '{"decision":"approve","token":"SHHH","name":"Maria"}'],
+      ['beforeSendTransaction', '{"decision":"approve","token":"SHHH","name":"Maria"}'],
+      ['beforeSendTransaction', '{"name":"Maria","password":"a\\"SHHH","x":1}'],
+      ['beforeSendTransaction', '{"name":"Maria","token":"SHHH and then it is cut o'],
+    ])('%s removes secrets from the body of a request: %s', (hook, data) => {
+      const sent = initOptions()[hook]({ request: { data } });
+
+      expect(sent.request.data).not.toContain('SHHH');
+      expect(sent.request.data).toContain('"name":"Maria"');
+    });
+
     it('handles arrays and deep nesting without throwing', () => {
       const event: any = {
         extra: { list: [{ token: 'a' }, { ok: 1 }], deep: { a: { b: { c: { password: 'x' } } } } },

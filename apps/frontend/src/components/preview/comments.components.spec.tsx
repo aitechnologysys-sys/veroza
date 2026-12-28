@@ -5,14 +5,20 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mockFetch = jest.fn();
+const mockToast = jest.fn();
+let mockUser: any;
+let mockSiteKey: string | undefined;
 jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string) => fallback,
 }));
 jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({ useFetch: () => mockFetch }));
-jest.mock('@gitroom/react/toaster/toaster', () => ({ useToaster: () => ({ show: jest.fn() }) }));
-jest.mock('@gitroom/react/helpers/variable.context', () => ({ useVariables: () => ({}) }));
-jest.mock('@gitroom/frontend/components/layout/user.context', () => ({ useUser: () => ({ id: 'user1', orgId: 'org1' }) }));
-jest.mock('@gitroom/frontend/components/layout/new-modal', () => ({ useModals: () => ({}) }));
+jest.mock('@gitroom/react/toaster/toaster', () => ({ useToaster: () => ({ show: mockToast }) }));
+jest.mock('@gitroom/react/helpers/variable.context', () => ({ useVariables: () => ({ recaptchaSiteKey: mockSiteKey }) }));
+jest.mock('@gitroom/frontend/components/layout/user.context', () => ({ useUser: () => mockUser }));
+jest.mock('@gitroom/frontend/components/layout/new-modal', () => ({ useModals: () => ({
+    openModal: ({ children }: any) => children(() => undefined).props.onConfirm('Maria'),
+  }),
+}));
 jest.mock('@gitroom/frontend/components/preview/preview.comments.context', () => ({
   usePreviewComments: () => ({
     previewId: 'post1',
@@ -30,8 +36,21 @@ import { CommentsComponents } from '@gitroom/frontend/components/preview/comment
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUser = { id: 'user1', orgId: 'org1' };
+  mockSiteKey = undefined;
   mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
 });
+
+// Google's script, answering at once
+let mockAnswer: (token: string) => void;
+(window as any).grecaptcha = {
+  render: (_box: any, options: any) => {
+    mockAnswer = options.callback;
+    return 0;
+  },
+  reset: () => undefined,
+  execute: () => mockAnswer('captcha'),
+};
 
 describe('CommentsComponents', () => {
   it('next to an approval: says that a comment does not stop the post', () => {
@@ -59,5 +78,40 @@ describe('CommentsComponents', () => {
     const [url, options] = mockFetch.mock.calls[0];
     expect(url).toBe('/posts/post1/comments');
     expect(JSON.parse(options.body)).toMatchObject({ content: 'Lovely photo' });
+  });
+
+  const comment = () => {
+    render(<CommentsComponents previewId="post1" />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Lovely photo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+  };
+
+  it.each([
+    ['someone without an account', undefined],
+    ['a client with an account of their own', { id: 'user2', orgId: 'org2' }],
+  ])('%s comments as a guest', async (_name, user) => {
+    mockUser = user;
+    mockSiteKey = 'site';
+    comment();
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toBe('/public/posts/post1/comments');
+    expect(JSON.parse(options.body)).toEqual({
+      content: 'Lovely photo',
+      displayName: 'Maria',
+      recaptchaToken: 'captcha',
+    });
+  });
+
+  it.each([
+    [undefined, 'Sign in to comment on this post'],
+    [{ id: 'user2', orgId: 'org2' }, 'Could not post the comment'],
+  ])('without a captcha a guest (%p) is told "%s"', async (user, text) => {
+    mockUser = user;
+    comment();
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(text, 'warning'));
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

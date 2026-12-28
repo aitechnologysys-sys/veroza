@@ -132,7 +132,10 @@ const CommentComposer: FC<{
   const toast = useToaster();
   const modals = useModals();
   const { recaptchaSiteKey } = useVariables();
-  const { previewId, pending, setPending, mutate } = usePreviewComments();
+  const { previewId, organizationId, pending, setPending, mutate } =
+    usePreviewComments();
+  // A client can have an account of their own; here they are still a guest
+  const isGuest = !user?.id || user.orgId !== organizationId;
   const [loading, setLoading] = useState(false);
   const form = useForm({ values: { content: '' } });
   const anchor = parentId ? null : pending;
@@ -169,11 +172,13 @@ const CommentComposer: FC<{
 
       let displayName: string | undefined;
       let recaptchaToken: string | undefined;
-      if (!user?.id) {
+      if (isGuest) {
         // Anonymous comments need reCAPTCHA; the backend refuses them otherwise
         if (!recaptchaSiteKey) {
           toast.show(
-            t('preview_comment_sign_in', 'Sign in to comment on this post'),
+            user?.id
+              ? t('preview_comment_failed', 'Could not post the comment')
+              : t('preview_comment_sign_in', 'Sign in to comment on this post'),
             'warning'
           );
           return;
@@ -203,9 +208,9 @@ const CommentComposer: FC<{
       setLoading(true);
       try {
         const response = await fetch(
-          user?.id
-            ? `/posts/${previewId}/comments`
-            : `/public/posts/${previewId}/comments`,
+          isGuest
+            ? `/public/posts/${previewId}/comments`
+            : `/posts/${previewId}/comments`,
           {
             method: 'POST',
             body: JSON.stringify({
@@ -245,7 +250,7 @@ const CommentComposer: FC<{
         setLoading(false);
       }
     },
-    [user?.id, recaptchaSiteKey, previewId, parentId, anchor, askForName]
+    [isGuest, user?.id, recaptchaSiteKey, previewId, parentId, anchor, askForName]
   );
 
   return (

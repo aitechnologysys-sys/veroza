@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   ValidationPipe,
@@ -1939,12 +1940,17 @@ export class PostsService {
   async createPublicComment(
     previewId: string,
     body: CreatePublicCommentDto,
-    userId: string | null,
+    member: { userId: string; orgId: string } | null,
     ip: string
   ) {
+    const userId = member?.userId || null;
     const posts = await this.getPostsRecursively(previewId, false);
     if (!posts.length) {
       throw new NotFoundException('Post not found');
+    }
+    // Everyone else is a guest: the public route, with its captcha and limit
+    if (member && posts[0].organizationId !== member.orgId) {
+      throw new ForbiddenException('Comment on this post as a guest');
     }
 
     let post = body.postId ? posts.find((p) => p.id === body.postId) : posts[0];
@@ -2093,10 +2099,20 @@ export class PostsService {
   }
 
   editTag(id: string, orgId: string, body: CreateTagDto) {
-    return this._postRepository.editTag(id, orgId, body);
+    return this._postRepository
+      .editTag(id, orgId, body)
+      .catch(this.tagNotFound);
   }
 
   deleteTag(id: string, orgId: string) {
-    return this._postRepository.deleteTag(id, orgId);
+    return this._postRepository.deleteTag(id, orgId).catch(this.tagNotFound);
+  }
+
+  private tagNotFound(err: any): never {
+    // Prisma: no such record, or it belongs to another organization
+    if (err?.code === 'P2025') {
+      throw new NotFoundException('Tag not found');
+    }
+    throw err;
   }
 }

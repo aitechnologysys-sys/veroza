@@ -663,7 +663,7 @@ don't use (§5.2–5.3: leave them out). Two values are **recommended** (§5.1),
 
 | Var | Prod value | Notes |
 |---|---|---|
-| `RECAPTCHA_SITE_KEY` + `RECAPTCHA_SECRET_KEY` | both set, or both unset | reCAPTCHA v2 invisible keys for **guest comments on public preview links**. The Postaryx change fails closed: unless the secret is set, guest comments are **rejected** ("Sign in to comment on this post"). Signed-in members can still comment. Setting only one of the two is a misconfiguration |
+| `RECAPTCHA_SITE_KEY` + `RECAPTCHA_SECRET_KEY` | both set, or both unset | reCAPTCHA v2 invisible keys for **guest comments on public preview links**. The Postaryx change fails closed: unless the secret is set, guest comments are **rejected** ("Sign in to comment on this post"). Members of the post's own organization can still comment; anyone else signed in counts as a guest. Setting only one of the two is a misconfiguration |
 | `TUMBLR_CLIENT_ID` / `TUMBLR_CLIENT_SECRET` | if we offer Tumblr | New Tumblr channel (decided: add it). Redirect `${FRONTEND_URL}/integrations/social/tumblr` |
 | `TIKTOK_BUSINESS_CLIENT_ID` / `TIKTOK_BUSINESS_CLIENT_SECRET` | if we offer TikTok Business | New `tiktok-business` provider |
 | `HIDDEN_PROVIDERS` | e.g. `tiktok` | Comma-separated providers hidden from the add-channel screen |

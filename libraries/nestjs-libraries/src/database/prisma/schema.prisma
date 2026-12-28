@@ -2063,3 +2063,61 @@ model FoundingSeat {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 }
+
+// Postaryx: influencer codes (features/influencer-coupons). Changing percent,
+// firstRewardAt or rewardEvery affects only new customers and later rewards.
+model Influencer {
+  id             String               @id @default(uuid())
+  organizationId String               @unique
+  // Shown to customers at checkout.
+  name           String
+  // Always upper case, so the unique index ignores case.
+  code           String               @unique
+  percent        Int
+  firstRewardAt  Int                  @default(5)
+  rewardEvery    Int                  @default(10)
+  disabledAt     DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  referrals      InfluencerReferral[]
+  rewards        InfluencerReward[]
+}
+
+// One per customer organization, ever. Open until countedAt or closedAt is set
+// by the daily check.
+model InfluencerReferral {
+  id                   String     @id @default(uuid())
+  influencerId         String
+  organizationId       String     @unique
+  stripeSubscriptionId String     @unique
+  // What the customer was promised; 0 when they got the founding price instead.
+  percent              Int
+  firstPaidAt          DateTime?
+  countedAt            DateTime?
+  closedAt             DateTime?
+  closedReason         String?
+  checkedAt            DateTime?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  influencer           Influencer @relation(fields: [influencerId], references: [id])
+
+  @@index([influencerId])
+}
+
+// A free month. step is its order number (1st, 2nd, 3rd), so it can be given
+// only once even after the reward numbers change.
+model InfluencerReward {
+  id                  String     @id @default(uuid())
+  influencerId        String
+  step                Int
+  // Minor units (cents), set together with givenAt.
+  amount              Int?
+  currency            String?
+  givenAt             DateTime?
+  stripeTransactionId String?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+  influencer          Influencer @relation(fields: [influencerId], references: [id])
+
+  @@unique([influencerId, step])
+}

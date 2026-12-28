@@ -1,6 +1,14 @@
 'use client';
 
-import React, { FC, useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  FC,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useMediaQuery } from '@mantine/hooks';
 import useSWR, { useSWRConfig } from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import {
@@ -40,7 +48,13 @@ import {
   FoundingPill,
   FoundingPriceLine,
   PriceFigure,
+  foundingPrice,
 } from '@gitroom/frontend/components/billing/founding.price';
+import {
+  InvitationCard,
+  type Invite,
+} from '@gitroom/frontend/components/billing/invitation.card';
+import { useInviteCode } from '@gitroom/frontend/components/billing/invite.code';
 
 const ModeComponent = dynamic(
   () => import('@gitroom/frontend/components/layout/mode.component'),
@@ -74,6 +88,8 @@ export const FirstBillingComponent = () => {
   const [datafast_session_id] = useCookie('datafast_session_id', '');
   const [fbc] = useCookie('_fbc', '');
   const [fbp] = useCookie('_fbp', '');
+  const { code, setCode } = useInviteCode();
+  const checkoutKey = `/billing-${tier}-${period}-${code}`;
 
   useEffect(() => {
     if (stripeClient) {
@@ -96,22 +112,19 @@ export const FirstBillingComponent = () => {
           ...(dub ? { dub } : {}),
           ...(fbc ? { fbc } : {}),
           ...(fbp ? { fbp } : {}),
+          ...(code ? { influencerCode: code } : {}),
         }),
       })
     ).json();
-  }, [tier, period]);
+  }, [tier, period, code]);
 
-  const { data, isLoading } = useSWR(
-    `/billing-${tier}-${period}`,
-    loadCheckout,
-    {
-      revalidateOnFocus: false,
-      revalidateOnReconnect: false,
-      revalidateIfStale: false,
-      refreshWhenOffline: false,
-      refreshWhenHidden: false,
-    }
-  );
+  const { data, isLoading, isValidating } = useSWR(checkoutKey, loadCheckout, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
+    refreshWhenOffline: false,
+    refreshWhenHidden: false,
+  });
 
   // Polar returns { url } — redirect directly to hosted checkout
   useEffect(() => {
@@ -132,12 +145,78 @@ export const FirstBillingComponent = () => {
   );
 
   const founding: FoundingOffer | undefined = data?.founding;
-  const reloadCheckout = useCallback(
-    () => mutate(`/billing-${tier}-${period}`),
-    [tier, period]
-  );
-  const { seatsTaken, seatsLeft, seatsTotal, reserveSeat, priceFor, percents } =
+  const reloadCheckout = useCallback(() => mutate(checkoutKey), [checkoutKey]);
+  const { seatsTaken, seatsLeft, seatsTotal, reserveSeat, percents } =
     useFoundingCheckout(founding, reloadCheckout);
+
+  // Kept while another plan loads, so the card doesn't blink away.
+  const lastInvitation = useRef<{
+    code: string;
+    invite: Invite;
+    founding?: FoundingOffer;
+  }>(undefined);
+  if (data?.invite) {
+    lastInvitation.current = { code, invite: data.invite, founding };
+  }
+  const invitation =
+    !data && lastInvitation.current?.code === code
+      ? lastInvitation.current
+      : { invite: data?.invite as Invite | undefined, founding };
+  const { invite } = invitation;
+  // One discount per checkout: the founding price, or else the code's.
+  const discount = founding
+    ? { percent: founding.percent }
+    : invite?.percent
+    ? { percent: invite.percent, label: invite.code }
+    : undefined;
+  const priceFor = (full: number) => foundingPrice(full, discount?.percent);
+  const card = useRef<HTMLDivElement>(null);
+  const typedCode = useRef(false);
+  // On one column an accepted code moves the card up, away from the field.
+  useEffect(() => {
+    if (invite && typedCode.current) {
+      typedCode.current = false;
+      card.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [invite]);
+  const submitCode = (next: string) => {
+    // The same code again, after a failed check.
+    if (next.trim().toUpperCase() === code) {
+      reloadCheckout();
+    }
+    typedCode.current = !!next;
+    setCode(next);
+  };
+  const checkoutReady = !isLoading && data?.client_secret && stripe;
+
+  // One column (the `tablet` screen): who invited them comes before the plans.
+  const oneColumn = useMediaQuery('(max-width: 1300px)', false, {
+    getInitialValueInEffect: false,
+  });
+  const inviteOnTop = oneColumn && !!invite;
+  const invitationCard = (
+    <div ref={card} className="mt-[14px] flex flex-col">
+      <InvitationCard
+        code={code}
+        onCode={submitCode}
+        loading={!checkoutReady || isValidating}
+        invite={invite}
+        problem={data?.inviteProblem}
+        yearly={period === 'YEARLY'}
+        seatsTaken={seatsTaken}
+        founding={
+          invitation.founding && (
+            <FoundingOfferBanner
+              offer={invitation.founding}
+              left={seatsLeft}
+              total={seatsTotal}
+              attached={!!invite}
+            />
+          )
+        }
+      />
+    </div>
+  );
 
   const JoinOver = () => {
     return (
@@ -173,10 +252,7 @@ export const FirstBillingComponent = () => {
                 <CheckIconComponent />
               </div>
               <div>
-                {t(
-                  'billing_trial_cancel',
-                  'Cancel anytime from settings'
-                )}
+                {t('billing_trial_cancel', 'Cancel anytime from settings')}
               </div>
             </div>
           </div>
@@ -231,26 +307,24 @@ export const FirstBillingComponent = () => {
                 'The payment form could not be loaded. Please disable ad blockers or privacy extensions for this page and reload.'
               )}
             </div>
-          ) : !isLoading && data?.client_secret && stripe ? (
-            <>
-              {seatsTaken && !founding && <FoundingSeatsTaken />}
-              {founding && (
-                <FoundingOfferBanner
-                  offer={founding}
-                  left={seatsLeft}
-                  total={seatsTotal}
-                />
-              )}
-              <EmbeddedBilling
-                stripe={stripe}
-                secret={data.client_secret}
-                showCoupon={period === 'MONTHLY' && !founding}
-                autoApplyCoupon={data.auto_apply_coupon}
-                beforeConfirm={reserveSeat}
-              />
-            </>
           ) : (
-            <LoadingComponent />
+            <>
+              {seatsTaken && !founding && !invite && checkoutReady && (
+                <FoundingSeatsTaken />
+              )}
+              {!inviteOnTop && invitationCard}
+              {checkoutReady ? (
+                <EmbeddedBilling
+                  stripe={stripe}
+                  secret={data.client_secret}
+                  showCoupon={period === 'MONTHLY' && !discount}
+                  autoApplyCoupon={data.auto_apply_coupon}
+                  beforeConfirm={reserveSeat}
+                />
+              ) : (
+                <LoadingComponent />
+              )}
+            </>
           )}
         </div>
         <div className="flex flex-col ps-[40px] tablet:!ps-[0] border-l border-newColColor py-[40px] mobile:!pt-[24px] tablet:border-none tablet:pb-0">
@@ -258,6 +332,7 @@ export const FirstBillingComponent = () => {
             <div className="hidden tablet:block">
               <JoinOver />
             </div>
+            {inviteOnTop && invitationCard}
             <div className="flex mb-[24px] mobile:flex-col">
               <div className="flex-1 text-[24px] font-[700]">
                 {t('billing_choose_plan', 'Choose a Plan')}
@@ -311,7 +386,7 @@ export const FirstBillingComponent = () => {
                     key={key}
                     className={clsx(
                       'cursor-pointer select-none w-full p-[24px] tablet:p-[15px] rounded-[20px] flex flex-col',
-                      founding
+                      discount
                         ? 'min-h-[138px] tablet:min-h-[124px]'
                         : 'h-[138px] tablet:h-[124px]',
                       key === tier
@@ -336,15 +411,17 @@ export const FirstBillingComponent = () => {
                           : t('billing_per_year', '/ year')}
                       </span>
                     </div>
-                    {founding && (
+                    {discount && (
                       <div className="mt-[4px]">
                         <FoundingPriceLine
                           regular={
                             value[
-                              period === 'MONTHLY' ? 'month_price' : 'year_price'
+                              period === 'MONTHLY'
+                                ? 'month_price'
+                                : 'year_price'
                             ]
                           }
-                          percent={founding.percent}
+                          {...discount}
                         />
                       </div>
                     )}

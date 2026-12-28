@@ -2593,7 +2593,7 @@ export class StripeService extends PaymentProviderAbstract {
     try {
       await stripe.coupons.create({
         id,
-        name: `Invite code, ${percent}% off`,
+        name: 'Invite code',
         percent_off: percent,
         duration: 'repeating',
         duration_in_months: 12,

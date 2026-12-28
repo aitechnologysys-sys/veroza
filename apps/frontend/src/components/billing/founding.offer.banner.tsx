@@ -1,6 +1,7 @@
 'use client';
 
 import { FC } from 'react';
+import clsx from 'clsx';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 export interface FoundingOffer {
@@ -17,21 +18,30 @@ export const FoundingOfferBanner: FC<{
   offer: FoundingOffer;
   left?: number | null;
   total?: number;
-}> = ({ offer, left, total = 100 }) => {
+  /** Inside the invitation card, which has its own border. */
+  attached?: boolean;
+}> = ({ offer, left, total = 100, attached }) => {
   const t = useT();
   return (
     <div
       role="region"
       aria-label={t('billing_founding_region', 'Founding offer')}
-      className="mb-[24px] flex items-center gap-[20px] rounded-[16px] border border-cardAccentBorder bg-accentSoft px-[22px] py-[18px] mobile:flex-col mobile:items-start mobile:gap-[10px]"
+      className={clsx(
+        'flex items-center gap-[20px] border-cardAccentBorder bg-accentSoft px-[22px] py-[18px] [@media(max-width:700px)]:flex-col [@media(max-width:700px)]:items-start [@media(max-width:700px)]:gap-[10px]',
+        attached
+          ? 'border-t'
+          : 'mb-[24px] rounded-[16px] border mobile:flex-col mobile:items-start mobile:gap-[10px]'
+      )}
     >
       <div className="w-[104px] shrink-0 font-serif text-[44px] font-[500] leading-none tabular-nums text-accentText mobile:w-auto">
         {offer.percent}%
       </div>
       <div className="flex-1 text-[14px] leading-[1.5]">
-        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-accentText">
-          {t('billing_founding_eyebrow', 'Founding 100')}
-        </div>
+        {!attached && (
+          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-accentText">
+            {t('billing_founding_eyebrow', 'Founding 100')}
+          </div>
+        )}
         <div className="mt-[2px]">
           {t('billing_founding_pricing', 'Founding pricing:')}{' '}
           <strong className="font-[600]">
@@ -42,14 +52,20 @@ export const FoundingOfferBanner: FC<{
           </strong>
           {t('billing_founding_kept', ', for as long as you stay subscribed.')}{' '}
           <span className="text-newTextColor/80">
-            {t('billing_founding_applied', 'Applied automatically at checkout.')}
+            {t(
+              'billing_founding_applied',
+              'Applied automatically at checkout.'
+            )}
           </span>
         </div>
         {typeof left === 'number' && (
           <div className="mt-[12px]">
             <div
               role="meter"
-              aria-label={t('billing_founding_claimed', 'Founding seats claimed')}
+              aria-label={t(
+                'billing_founding_claimed',
+                'Founding seats claimed'
+              )}
               aria-valuemin={0}
               aria-valuemax={total}
               aria-valuenow={total - left}

@@ -121,7 +121,7 @@ export const ChangeLanguageComponent = () => {
     </div>
   );
 };
-export const LanguageComponent = () => {
+export const LanguageComponent = ({ label }: { label?: string }) => {
   const modal = useModals();
   const currentLanguage = i18next.resolvedLanguage || fallbackLng;
   const t = useT();
@@ -133,10 +133,13 @@ export const LanguageComponent = () => {
     });
   };
   return (
-    <div
+    <button
+      type="button"
+      aria-label={t('change_language', 'Change Language')}
       onClick={openModal}
-      className="rounded-full overflow-hidden h-[22px] w-[22px] relative cursor-pointer"
+      className="flex items-center gap-[12px] cursor-pointer hover:text-newTextColor"
     >
+      <div className="rounded-full overflow-hidden h-[22px] w-[22px] relative">
       <ReactCountryFlag
         countryCode={getCountryCodeForFlag(currentLanguage)}
         svg
@@ -151,6 +154,8 @@ export const LanguageComponent = () => {
         }}
         title={currentLanguage}
       />
-    </div>
+      </div>
+      {label}
+    </button>
   );
 };

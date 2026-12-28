@@ -12,6 +12,11 @@ import {
   AnalyticsData,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import {
+  daysForTrend,
+  hasTrend,
+  withTrends,
+} from '@gitroom/nestjs-libraries/integrations/analytics.trend';
 import { Integration, Organization } from '@prisma/client';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import dayjs from 'dayjs';
@@ -547,7 +552,7 @@ export class IntegrationService {
     forceRefresh = false
   ): Promise<AnalyticsData[]> {
     // Days to load, missing or invalid on some public API calls (same default as the app)
-    const days = Number(date) > 0 ? Number(date) : 7;
+    const days = Math.min(Number(date) > 0 ? Number(date) : 7, 365);
     const getIntegration = await this.getIntegrationById(org.id, integration);
 
     // A deleted integration must not refill the analytics cache: deletion
@@ -603,19 +608,23 @@ export class IntegrationService {
 
     if (integrationProvider.analytics) {
       try {
-        const loadAnalytics = await integrationProvider.analytics(
+        const trend = hasTrend(getIntegration.providerIdentifier);
+        const loaded = await integrationProvider.analytics(
           getIntegration.internalId,
           getIntegration.token,
-          days
+          trend ? daysForTrend(days) : days
         );
-        await ioRedis.set(
-          `integration:${org.id}:${integration}:${days}`,
-          JSON.stringify(loadAnalytics),
-          'EX',
-          !process.env.NODE_ENV || process.env.NODE_ENV === 'development'
-            ? 1
-            : 3600
-        );
+        const loadAnalytics = trend ? withTrends(loaded, days) : loaded;
+        // Nothing usually means the channel failed: ask again next time.
+        // NODE_ENV is not set where production runs
+        if (loadAnalytics?.length) {
+          await ioRedis.set(
+            `integration:${org.id}:${integration}:${days}`,
+            JSON.stringify(loadAnalytics),
+            'EX',
+            process.env.NODE_ENV === 'development' ? 1 : 3600
+          );
+        }
         return loadAnalytics;
       } catch (e) {
         // Refresh and retry once; a token still refused after a refresh must

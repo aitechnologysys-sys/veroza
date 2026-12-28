@@ -1,5 +1,3 @@
-// The storage layer's `file-type` dependency is ESM-only and cannot load under
-// the unit Jest config; these stand-ins keep it out of the import graph.
 jest.mock('@gitroom/nestjs-libraries/upload/upload.factory', () => ({
   UploadFactory: { createStorage: () => ({}) },
 }));
@@ -17,64 +15,123 @@ jest.mock('@gitroom/nestjs-libraries/integrations/refresh.integration.service', 
 jest.mock('@gitroom/nestjs-libraries/integrations/integration.manager', () => ({
   IntegrationManager: class IntegrationManager {},
 }));
+const mockGet = jest.fn();
+const mockSet = jest.fn();
 jest.mock('@gitroom/nestjs-libraries/redis/redis.service', () => ({
-  ioRedis: { get: jest.fn(async () => null), set: jest.fn(async () => 'OK') },
+  ioRedis: {
+    get: (...args: any[]) => mockGet(...args),
+    set: (...args: any[]) => mockSet(...args),
+  },
 }));
 
+import dayjs from 'dayjs';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
-import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 
-const build = (analytics: jest.Mock) => {
-  const repository = {
-    getIntegrationById: jest.fn(async () => ({
-      id: 'int-1',
-      organizationId: 'org-1',
-      providerIdentifier: 'pinterest',
-      type: 'social',
-      internalId: '123',
-      token: 'old-access',
-      tokenExpiration: new Date(Date.now() + 86400000),
+const views = (...totals: number[]) => [
+  {
+    label: 'Views',
+    data: totals.map((total, i) => ({
+      total,
+      date: dayjs().subtract(totals.length - 1 - i, 'day').format('YYYY-MM-DD'),
     })),
-  };
-  const refresh = jest.fn(async () => ({ accessToken: 'new-access' }));
-  const service = new IntegrationService(
-    repository as any,
+  },
+];
+
+const load = (providerIdentifier: string, analytics: jest.Mock, days = '1') =>
+  new IntegrationService(
+    {
+      getIntegrationById: async () => ({
+        type: 'social',
+        internalId: 'channel',
+        token: 'access',
+        tokenExpiration: new Date('2100-01-01'),
+        providerIdentifier,
+      }),
+    } as any,
     {} as any,
     { getSocialIntegration: () => ({ analytics }) } as any,
     {} as any,
-    { refresh } as any,
+    {} as any,
     {} as any,
     {} as any
-  );
-  return { service, refresh };
-};
+  ).checkAnalytics({ id: 'org-1' } as any, 'int-1', days);
 
-const refused = () => new RefreshToken('pinterest', '{}', '{}', 'refused');
-
-describe('IntegrationService.checkAnalytics after a RefreshToken', () => {
-  it('refreshes and retries once with the new token', async () => {
-    const analytics = jest
-      .fn()
-      .mockRejectedValueOnce(refused())
-      .mockResolvedValueOnce([{ label: 'Impressions', data: [] }]);
-    const { service, refresh } = build(analytics);
-
-    const result = await service.checkAnalytics({ id: 'org-1' } as any, 'int-1', '7');
-
-    expect(result).toEqual([{ label: 'Impressions', data: [] }]);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(analytics).toHaveBeenCalledTimes(2);
-    expect(analytics.mock.calls[1][1]).toBe('new-access');
+describe('IntegrationService.checkAnalytics', () => {
+  const { NODE_ENV } = process.env;
+  beforeEach(() => {
+    mockGet.mockReset().mockResolvedValue(null);
+    mockSet.mockReset();
+  });
+  afterEach(() => {
+    process.env.NODE_ENV = NODE_ENV;
+    delete process.env.YOUTUBE_TREND_ENABLED;
   });
 
-  it('stops after one refresh when the platform still refuses the token', async () => {
-    const analytics = jest.fn().mockRejectedValue(refused());
-    const { service, refresh } = build(analytics);
+  it.each(['tiktok', 'youtube'])(
+    'asks %s once and keeps the answer as it came',
+    async (provider) => {
+      const analytics = jest.fn().mockResolvedValue(views(1, 2));
 
-    const result = await service.checkAnalytics({ id: 'org-1' } as any, 'int-1', '7');
+      await expect(load(provider, analytics)).resolves.toEqual(views(1, 2));
 
-    expect(result).toEqual([]);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(analytics).toHaveBeenCalledTimes(2);
+      expect(analytics.mock.calls).toEqual([['channel', 'access', 1]]);
+      expect(mockSet.mock.calls[0].slice(0, 2)).toEqual([
+        'integration:org-1:int-1:1',
+        JSON.stringify(views(1, 2)),
+      ]);
+    }
+  );
+
+  it.each([
+    [undefined, 3600],
+    ['production', 3600],
+    ['development', 1],
+  ])('with NODE_ENV %p it keeps the answer for %i seconds', async (env, seconds) => {
+    if (env) {
+      process.env.NODE_ENV = env;
+    } else {
+      delete process.env.NODE_ENV;
+    }
+    await load('tiktok', jest.fn().mockResolvedValue(views(1, 2)));
+
+    expect(mockSet.mock.calls[0].slice(2)).toEqual(['EX', seconds]);
+  });
+
+  it('answers from the cache without asking the provider', async () => {
+    mockGet.mockResolvedValue(JSON.stringify(views(1, 2)));
+    const analytics = jest.fn();
+
+    await expect(load('youtube', analytics)).resolves.toEqual(views(1, 2));
+
+    expect(analytics).not.toHaveBeenCalled();
+  });
+
+  it('with the trend on, one longer call gives the numbers and the trend', async () => {
+    process.env.YOUTUBE_TREND_ENABLED = 'true';
+    const analytics = jest.fn().mockResolvedValue(views(10, 10, 20, 20));
+
+    const result = await load('youtube', analytics);
+
+    expect(analytics.mock.calls).toEqual([['channel', 'access', 3]]);
+    expect(result).toEqual([{ ...views(20, 20)[0], percentageChange: 100 }]);
+    expect(mockSet.mock.calls[0][1]).toBe(JSON.stringify(result));
+  });
+
+  it('does not remember that a channel gave nothing', async () => {
+    await expect(load('youtube', jest.fn().mockResolvedValue([]))).resolves.toEqual([]);
+
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['90', 90],
+    ['100000', 365],
+    ['', 7],
+    ['soon', 7],
+  ])('a request for %p days loads %i', async (date, days) => {
+    const analytics = jest.fn().mockResolvedValue([]);
+    await load('tiktok', analytics, date);
+
+    expect(analytics.mock.calls[0][2]).toBe(days);
   });
 });

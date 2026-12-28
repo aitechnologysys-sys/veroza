@@ -44,7 +44,13 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
   return (
     <>
       <div className="hover:text-newTextColor">
-        <div className="group text-[12px] relative">
+        <div
+          className={clsx(
+            'group text-[12px] relative',
+            // as tall as its button, so the pointer can reach the list
+            !asOpenSelect && 'h-[44px] flex items-center'
+          )}
+        >
           {asOpenSelect && (
             <div className="bg-btnPrimary !flex !relative max-w-[500px] mx-auto py-[12px] px-[12px]">Select Organization</div>
           )}
@@ -64,7 +70,7 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
                 />
               </svg>
               {!!current?.name && (
-                <div className="max-w-[240px] truncate mobile:hidden">{current?.name}</div>
+                <div className="max-w-[140px] truncate tablet:hidden">{current?.name}</div>
               )}
             </div>
           )}
@@ -106,7 +112,6 @@ export const OrganizationSelector: FC<{ asOpenSelect?: boolean }> = ({
           )}
         </div>
       </div>
-      {!asOpenSelect && <div className="w-[1px] h-[20px] bg-blockSeparator mobile:hidden" />}
     </>
   );
 };

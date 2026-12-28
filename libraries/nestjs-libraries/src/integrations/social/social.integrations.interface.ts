@@ -76,7 +76,12 @@ export interface IAuthenticator {
 export interface AnalyticsData {
   label: string;
   data: Array<{ total: string; date: string }>;
-  percentageChange: number;
+  // Averaged instead of added up. A percentage, unless `unit` says otherwise
+  average?: boolean;
+  unit?: 'seconds';
+  lowerIsBetter?: boolean;
+  // Against the days before: in points for a percentage. 0 when unknown
+  percentageChange?: number;
 }
 
 

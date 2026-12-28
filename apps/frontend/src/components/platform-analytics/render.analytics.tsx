@@ -2,7 +2,8 @@ import { FC, useCallback, useMemo, useState } from 'react';
 import { Integration } from '@prisma/client';
 import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
-import { ChartSocial } from '@gitroom/frontend/components/analytics/chart-social';
+import clsx from 'clsx';
+import { GlassChart } from '@gitroom/frontend/components/analytics/glass.chart';
 import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
@@ -10,22 +11,32 @@ interface AnalyticsDataItem {
   label: string;
   data: Array<{ total: number; date: string }>;
   average?: boolean;
+  unit?: 'seconds';
+  lowerIsBetter?: boolean;
   percentageChange?: number;
 }
 
-const TrendIndicator: FC<{ value: number; average?: boolean }> = ({
-  value,
-  average,
-}) => {
-  if (value === 0) return null;
+const formatSeconds = (value: number) => {
+  const seconds = Math.round(value);
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
+};
+
+const TrendIndicator: FC<{
+  value: number;
+  points: boolean;
+  lowerIsBetter?: boolean;
+}> = ({ value, points, lowerIsBetter }) => {
+  const displayValue = Math.abs(value).toFixed(1);
+  if (displayValue === '0.0') return null;
 
   const isPositive = value > 0;
-  const displayValue = Math.abs(value).toFixed(1);
+  const isGood = isPositive !== !!lowerIsBetter;
 
   return (
     <div
       className={`flex items-center gap-[4px] text-[13px] font-medium ${
-        isPositive ? 'text-[#32d583]' : 'text-[#f97066]'
+        isGood ? 'text-okText' : 'text-accentText'
       }`}
     >
       <svg
@@ -42,81 +53,88 @@ const TrendIndicator: FC<{ value: number; average?: boolean }> = ({
       </svg>
       <span>
         {displayValue}
-        {average ? 'pp' : '%'}
+        {points ? 'pp' : '%'}
       </span>
     </div>
   );
 };
 
+const formatTotal = (item: AnalyticsDataItem, value: number) => {
+  if (item.unit === 'seconds') {
+    return formatSeconds(value);
+  }
+  if (item.average) {
+    return value.toFixed(2) + '%';
+  }
+  return new Intl.NumberFormat().format(Math.round(value));
+};
+
+// A step on the axis can be a fraction: rounded, it would show twice
+const formatPoint = (item: AnalyticsDataItem, value: number) => {
+  if (item.unit === 'seconds') {
+    return formatSeconds(value);
+  }
+  const text = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 2,
+  }).format(value);
+  return item.average ? `${text}%` : text;
+};
+
+// The first metric with days behind it is the large one, the rest are small
 const AnalyticsCard: FC<{
   item: AnalyticsDataItem;
-  total: string | number;
-  index: number;
-}> = ({ item, total, index }) => {
-  const colorVariants = ['orange', 'green', 'blue'] as const;
-  const color = colorVariants[index % colorVariants.length];
-
-  const hasDataPoints = item.data.length >= 1;
+  total: string;
+  large: boolean;
+}> = ({ item, total, large }) => {
+  const format = useCallback(
+    (value: number) => formatPoint(item, value),
+    [item]
+  );
 
   return (
-    <div className="group relative">
+    <div
+      className={clsx(
+        'glass flex flex-col min-w-0 rounded-[24px] p-[24px] mobile:p-[16px]',
+        large && 'sm:col-span-2 lg:row-span-2 min-h-[420px] mobile:min-h-[320px]'
+      )}
+    >
       <div
-        className={`
-          flex flex-col h-full
-          bg-newTableHeader
-          border border-newTableBorder
-          rounded-[12px]
-          overflow-hidden
-          transition-all duration-200
-          hover:border-[#c2410c]/50
-        `}
+        className={clsx(
+          'flex justify-between gap-[12px]',
+          large ? 'items-start' : 'flex-col gap-[8px]'
+        )}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-[16px] pt-[14px] pb-[8px]">
-          <div className="flex items-center gap-[10px]">
-            <div
-              className={`
-                w-[8px] h-[8px] rounded-full
-                ${color === 'orange' ? 'bg-[#c2410c]' : ''}
-                ${color === 'green' ? 'bg-[#32d583]' : ''}
-                ${color === 'blue' ? 'bg-[#1d9bf0]' : ''}
-              `}
-            />
-            <span className="text-[15px] font-medium text-newTableText">
-              {item.label}
-            </span>
+        <div className="text-[16px] leading-[24px] font-[500]">{item.label}</div>
+        <div
+          className={clsx(
+            'flex flex-wrap items-center gap-x-[12px]',
+            large ? 'flex-row-reverse' : 'justify-between'
+          )}
+        >
+          <div className="text-[32px] leading-[40px] font-[500] tracking-[-0.03em] tabular-nums">
+            {total}
           </div>
           {item.percentageChange !== undefined && (
-            <TrendIndicator value={item.percentageChange} average={item.average} />
+            <TrendIndicator
+              value={item.percentageChange}
+              points={!!item.average && item.unit !== 'seconds'}
+              lowerIsBetter={item.lowerIsBetter}
+            />
           )}
         </div>
-
-        {/* Content */}
-        {hasDataPoints ? (
-          <>
-            {/* Chart */}
-            <div className="flex-1 px-[12px] py-[8px]">
-              <div className="h-[120px] relative">
-                <ChartSocial data={item.data} color={color} key={`chart-${index}`} />
-              </div>
-            </div>
-
-            {/* Value */}
-            <div className="px-[16px] pb-[14px]">
-              <div className="text-[36px] leading-[42px] font-semibold tracking-tight">
-                {total}
-              </div>
-            </div>
-          </>
-        ) : (
-          /* Single value display */
-          <div className="flex-1 flex flex-col items-center justify-center py-[32px] px-[16px]">
-            <div className="text-[48px] leading-[56px] font-semibold tracking-tight">
-              {total}
-            </div>
-          </div>
-        )}
       </div>
+      {!!item.data.length && (
+        <div
+          className={clsx(
+            'relative min-w-0',
+            large ? 'flex-1 mt-[24px]' : 'h-[104px] mt-[12px]'
+          )}
+        >
+          <div className="absolute inset-0">
+            <GlassChart data={item.data} format={format} axes={large} />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -125,8 +143,8 @@ const EmptyState: FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
   const t = useT();
 
   return (
-    <div className="col-span-full flex flex-col items-center justify-center py-[48px] px-[24px] bg-newTableHeader border border-newTableBorder rounded-[12px]">
-      <div className="w-[48px] h-[48px] mb-[16px] rounded-full bg-[#c2410c]/10 flex items-center justify-center">
+    <div className="col-span-full flex flex-col items-center justify-center glass rounded-[24px] min-h-[420px] px-[24px]">
+      <div className="w-[48px] h-[48px] mb-[16px] rounded-full bg-accentSoft flex items-center justify-center">
         <svg
           width="24"
           height="24"
@@ -134,13 +152,13 @@ const EmptyState: FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
-          className="text-[#c2410c]"
+          className="text-accentText"
         >
           <path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
           <path d="M12 8v4l2 2" />
         </svg>
       </div>
-      <p className="text-[15px] text-newTableText text-center mb-[12px]">
+      <p className="text-[15px] text-glassMuted text-center mb-[12px]">
         {t(
           'this_channel_needs_to_be_refreshed',
           'This channel needs to be refreshed to display analytics'
@@ -148,7 +166,7 @@ const EmptyState: FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
       </p>
       <button
         onClick={onRefresh}
-        className="inline-flex items-center gap-[6px] px-[16px] py-[8px] text-[14px] font-medium text-white bg-[#c2410c] hover:bg-[#9a3412] rounded-[8px] transition-colors"
+        className="inline-flex items-center gap-[6px] h-[44px] px-[20px] text-[14px] font-medium text-white bg-btnPrimary hover:brightness-110 rounded-full transition"
       >
         <svg
           width="16"
@@ -177,11 +195,14 @@ export const RenderAnalytics: FC<{
 
   const load = useCallback(async () => {
     setLoading(true);
-    const load = (
+    const metrics = await (
       await fetch(`/analytics/${integration.id}?date=${date}`)
     ).json();
     setLoading(false);
-    return load;
+    // a quiet channel can send a metric without any days
+    return Array.isArray(metrics)
+      ? metrics.map((p) => ({ ...p, data: p.data || [] }))
+      : metrics;
   }, [integration, date]);
 
   const { data } = useSWR(`/analytics-${integration?.id}-${date}`, load, {
@@ -217,20 +238,23 @@ export const RenderAnalytics: FC<{
   const t = useT();
 
   const totals = useMemo(() => {
-    return data?.map((p: AnalyticsDataItem) => {
-      const value =
-        (p?.data.reduce((acc: number, curr: { total: number }) => acc + curr.total, 0) || 0) /
-        (p.average ? p.data.length : 1);
-      if (p.average) {
-        return value.toFixed(2) + '%';
-      }
-      return new Intl.NumberFormat().format(Math.round(value));
-    });
+    return data?.map((p: AnalyticsDataItem) =>
+      formatTotal(
+        p,
+        p.data.reduce(
+          // most providers send the numbers as text, and some skip a day
+          (acc: number, curr: { total?: number | string }) =>
+            acc + (Number(curr.total) || 0),
+          0
+        ) / ((p.average && p.data.length) || 1)
+      )
+    );
   }, [data]);
+  const large = data?.findIndex((p: AnalyticsDataItem) => p.data.length > 1);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-[48px]">
+      <div className="glass rounded-[24px] h-full min-h-[420px] flex items-center justify-center">
         <LoadingComponent />
       </div>
     );
@@ -246,7 +270,7 @@ export const RenderAnalytics: FC<{
           key={`analytics-${index}`}
           item={item}
           total={totals[index]}
-          index={index}
+          large={index === large}
         />
       ))}
     </div>

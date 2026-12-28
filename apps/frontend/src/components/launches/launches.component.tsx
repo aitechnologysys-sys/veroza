@@ -24,7 +24,6 @@ import { useDrag, useDrop } from 'react-dnd';
 import { DNDProvider } from '@gitroom/frontend/components/launches/helpers/dnd.provider';
 import { GeneratorComponent } from './generator/generator';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
-import { NewPost } from '@gitroom/frontend/components/launches/new.post';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
 import useCookie from 'react-use-cookie';
@@ -260,7 +259,7 @@ export const MenuGroupComponent: FC<
   }));
   return (
     <div
-      className="gap-[16px] flex flex-col relative"
+      className="gap-[8px] flex flex-col relative"
       // @ts-ignore
       ref={drop}
     >
@@ -273,7 +272,7 @@ export const MenuGroupComponent: FC<
       )}
       {!!group.name && (
         <div
-          className="flex items-center gap-[5px] cursor-pointer group"
+          className="flex items-center gap-[8px] cursor-pointer group text-[13px] text-glassMuted"
           onClick={changeOpenClose}
         >
           <div>
@@ -302,7 +301,7 @@ export const MenuGroupComponent: FC<
       )}
       <div
         className={clsx(
-          'gap-[12px] flex flex-col relative',
+          'gap-[4px] flex flex-col relative',
           !isOpen && 'hidden'
         )}
       >
@@ -368,7 +367,7 @@ export const MenuComponent: FC<
           }
         : {})}
       className={clsx(
-        'flex gap-[12px] items-center bg-newBgColorInner hover:bg-boxHover group/profile transition-all rounded-e-[8px]',
+        'flex gap-[12px] items-center hover:bg-glassCard group/profile transition-colors rounded-[14px] px-[8px] -mx-[8px] group-[.sidebar]:mx-0 h-[44px]',
         integration.refreshNeeded && 'cursor-pointer'
       )}
     >
@@ -378,45 +377,42 @@ export const MenuComponent: FC<
           integration.disabled && 'opacity-50'
         )}
       >
-        <div className="h-full w-[4px] -ms-[12px] rounded-s-[3px] opacity-0 group-hover/profile:opacity-100 transition-opacity">
-          <SVGLine />
-        </div>
         {(integration.inBetweenSteps || integration.refreshNeeded) && (
           <div
-            className="absolute start-0 top-0 w-[39px] h-[46px] cursor-pointer"
+            className="absolute start-0 top-0 w-[32px] h-[32px] cursor-pointer z-[20]"
             onClick={
               integration.refreshNeeded
                 ? refreshChannel(integration)
                 : continueIntegration(integration)
             }
           >
-            <div className="bg-red-500 w-[15px] h-[15px] rounded-full start-[5px] top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
+            <div className="bg-red-600 text-white w-[16px] h-[16px] rounded-full -start-[4px] -top-[4px] absolute z-[2] text-[11px] font-[600] flex justify-center items-center">
               !
             </div>
-            <div className="bg-primary/60 w-[39px] h-[46px] start-0 top-0 absolute rounded-full z-[199]" />
+            <div className="bg-black/50 inset-0 absolute rounded-full" />
           </div>
         )}
         <ImageWithFallback
           fallbackSrc={'/no-picture.jpg'}
           src={integration.picture || '/no-picture.jpg'}
-          className="rounded-[8px] min-w-[36px] min-h-[36px]"
+          className="rounded-full min-w-[32px] min-h-[32px] object-cover"
           alt={integration.identifier}
-          width={36}
-          height={36}
+          width={32}
+          height={32}
         />
         {integration.identifier === 'youtube' ? (
           <img
             src="/icons/platforms/youtube.svg"
-            className="absolute z-10 bottom-[5px] -end-[5px]"
-            width={20}
+            className="absolute z-10 -bottom-[3px] -end-[4px]"
+            width={16}
           />
         ) : (
           <SafeImage
             src={`/icons/platforms/${integration.identifier}.png`}
-            className="rounded-[8px] absolute z-10 bottom-[5px] -end-[5px] border border-fifth"
+            className="rounded-full absolute z-10 -bottom-[3px] -end-[4px]"
             alt={integration.identifier}
-            width={18.41}
-            height={18.41}
+            width={16}
+            height={16}
           />
         )}
       </div>
@@ -618,7 +614,7 @@ export const LaunchesComponent = () => {
   }, []);
   if (isLoading || reload) {
     return (
-      <div className="bg-newBgColorInner p-[20px] flex flex-1 flex-col gap-[15px] transition-all items-center justify-center">
+      <div className="glass p-[20px] flex flex-1 flex-col gap-[15px] items-center justify-center">
         <LoadingComponent />
       </div>
     );
@@ -639,10 +635,10 @@ export const LaunchesComponent = () => {
         )}
         <div
           className={clsx(
-            'flex relative flex-col',
+            'glass flex relative flex-col shrink-0',
             collapseMenu === '1' && !channelsOpen
-              ? 'group sidebar w-[100px]'
-              : 'w-[260px]',
+              ? 'group sidebar w-[88px]'
+              : 'w-[240px]',
             channelsOpen
               ? 'mobile:fixed mobile:inset-x-0 mobile:bottom-0 mobile:z-[150] mobile:w-full mobile:max-h-[80vh] mobile:rounded-t-[16px] mobile:overflow-hidden'
               : 'mobile:hidden'
@@ -650,11 +646,11 @@ export const LaunchesComponent = () => {
         >
           <div
             className={clsx(
-              'bg-newBgColorInner p-[20px] flex flex-col gap-[15px] transition-all absolute start-0 top-0 w-full h-full mobile:static mobile:h-auto mobile:max-h-[80vh] mobile:pb-[80px] overflow-x-hidden overflow-y-auto scrollbar scrollbar-thumb-fifth scrollbar-track-newBgColor'
+              'p-[20px] group-[.sidebar]:px-[12px] flex flex-col gap-[20px] absolute start-0 top-0 w-full h-full mobile:static mobile:h-auto mobile:max-h-[80vh] mobile:pb-[80px] overflow-x-hidden overflow-y-auto scrollbar scrollbar-thumb-glassLine scrollbar-track-transparent'
             )}
           >
             <div className="flex items-center">
-              <h2 className="group-[.sidebar]:hidden flex-1 text-[20px] font-[500]">
+              <h2 className="group-[.sidebar]:hidden flex-1 text-[16px] font-[500]">
                 {t('channels')}
               </h2>
               <div
@@ -699,16 +695,7 @@ export const LaunchesComponent = () => {
                 </svg>
               </div>
             </div>
-            <div className="flex flex-col gap-[8px] group-[.sidebar]:mx-auto group-[.sidebar]:w-[44px]">
-              <AddProviderButton update={() => update(true)} />
-              <div className="flex gap-[8px] group-[.sidebar]:flex-col mobile:hidden">
-                {sortedIntegrations?.length > 0 && <NewPost />}
-                {sortedIntegrations?.length > 0 &&
-                  user?.tier?.ai &&
-                  billingEnabled && <GeneratorComponent />}
-              </div>
-            </div>
-            <div className="gap-[32px] flex flex-col select-none flex-1">
+            <div className="gap-[24px] flex flex-col select-none flex-1">
               {sortedIntegrations.length === 0 &&
                 (collapseMenu === '0' || channelsOpen) && (
                   <div className="flex-1 max-h-[500px] justify-center items-center flex">
@@ -745,7 +732,10 @@ export const LaunchesComponent = () => {
                 />
               ))}
             </div>
-            <div className="mt-[5px] text-center flex flex-col mobile:hidden">
+            <div className="group-[.sidebar]:mx-auto group-[.sidebar]:w-[44px]">
+              <AddProviderButton update={() => update(true)} />
+            </div>
+            <div className="text-center text-[13px] text-glassMuted flex flex-col mobile:hidden">
               {billingEnabled && user?.isLifetime && (
                 <div>{capitalize(user?.tier?.current || '')} tier</div>
               )}
@@ -757,11 +747,19 @@ export const LaunchesComponent = () => {
             </div>
           </div>
         </div>
-        <div className="bg-newBgColorInner flex-1 min-w-0 flex-col flex p-[20px] mobile:p-[12px] gap-[12px] mobile:min-h-[600px]">
-          <div className="hidden mobile:flex gap-[8px]">
-            <div
+        <div className="glass flex-1 min-w-0 flex-col flex overflow-hidden mobile:min-h-[600px]">
+          <Filters>
+            {sortedIntegrations?.length > 0 ? (
+              user?.tier?.ai && billingEnabled && <GeneratorComponent />
+            ) : (
+              <div className="hidden mobile:block mobile:order-4">
+                <AddProviderButton update={() => update(true)} />
+              </div>
+            )}
+            <button
+              type="button"
               onClick={() => setChannelsOpen(true)}
-              className="cursor-pointer h-[44px] px-[12px] bg-btnSimple text-btnText rounded-[8px] flex items-center gap-[8px] select-none"
+              className="glass-control !hidden mobile:!flex mobile:order-3 px-[12px] gap-[8px]"
             >
               <div className="flex -space-x-[10px] rtl:space-x-reverse">
                 {sortedIntegrations.slice(0, 3).map((integration: any) => (
@@ -769,7 +767,7 @@ export const LaunchesComponent = () => {
                     key={integration.id}
                     fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
                     src={integration.picture}
-                    className="rounded-full border-2 border-btnSimple"
+                    className="rounded-full border-2 border-glassLine"
                     alt={integration.identifier}
                     width={24}
                     height={24}
@@ -779,19 +777,8 @@ export const LaunchesComponent = () => {
               <div className="text-[14px] font-[500]">
                 {sortedIntegrations.length || t('channels')}
               </div>
-            </div>
-            {sortedIntegrations?.length > 0 ? (
-              <>
-                <NewPost />
-                {user?.tier?.ai && billingEnabled && <GeneratorComponent />}
-              </>
-            ) : (
-              <div className="flex-1">
-                <AddProviderButton update={() => update(true)} />
-              </div>
-            )}
-          </div>
-          <Filters />
+            </button>
+          </Filters>
           <div className="flex-1 flex">
             <Calendar />
           </div>

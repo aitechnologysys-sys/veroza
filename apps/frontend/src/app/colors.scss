@@ -93,6 +93,24 @@
     --youtube-button: #F4F1EA;
     --youtube-action-color: #24211C;
     --youtube-svg-border: #c2410c;
+    /* Glass: the frame, calendar, analytics and Today. Opt-in through .glass,
+       every other surface token stays solid. */
+    --glass-tint: rgba(30, 26, 20, 0.76);
+    --glass-line: rgba(255, 255, 255, 0.12);
+    --glass-edge: rgba(255, 255, 255, 0.12);
+    --glass-shadow: none;
+    --glass-photo: url('/backdrop.webp');
+    --glass-photo-soft: url('/backdrop-soft.webp');
+    --glass-card: rgba(255, 255, 255, 0.1);
+    --glass-field: rgba(255, 255, 255, 0.07);
+    --glass-muted: #cdc4b5;
+    --glass-on: #f7f3ec;
+    --glass-on-text: #191712;
+    --glass-strip: rgba(255, 255, 255, 0.035);
+    --glass-veil: linear-gradient(180deg, rgba(20, 18, 14, 0.7) 140px, rgba(20, 18, 14, 0.36) 260px);
+    --glass-focus: #f7f3ec;
+    --chart-main: #f0915f;
+    --chart-quiet: #d9cfbf;
   }
   .light {
     --new-back-drop: #191712;
@@ -167,6 +185,22 @@
     --youtube-button: #191712;
     --youtube-action-color: #F4F1EA;
     --youtube-svg-border: #191712;
+    --glass-tint: rgba(255, 254, 252, 0.62);
+    --glass-line: rgba(25, 23, 18, 0.13);
+    --glass-edge: rgba(255, 255, 255, 0.85);
+    --glass-shadow: 0 16px 36px -20px rgba(56, 42, 22, 0.42), 0 1px 3px rgba(56, 42, 22, 0.1);
+    --glass-photo: url('/backdrop-light.webp');
+    --glass-photo-soft: url('/backdrop-light-soft.webp');
+    --glass-card: rgba(255, 255, 255, 0.78);
+    --glass-field: rgba(255, 255, 255, 0.5);
+    --glass-muted: #4a463e;
+    --glass-on: #191712;
+    --glass-on-text: #f7f3ec;
+    --glass-strip: rgba(25, 23, 18, 0.03);
+    --glass-focus: #c2410c;
+    --glass-veil: linear-gradient(180deg, rgba(250, 248, 244, 0.72), rgba(250, 248, 244, 0.12) 180px);
+    --chart-main: #c2410c;
+    --chart-quiet: #8d8475;
   }
 }
 

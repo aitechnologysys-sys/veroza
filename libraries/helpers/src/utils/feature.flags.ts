@@ -15,6 +15,12 @@ export const isWebhooksEnabled = () => isOn('WEBHOOKS_ENABLED');
 export const isRepeatPostsEnabled = () => isOn('REPEAT_POSTS_ENABLED');
 export const isClippingEnabled = () => isOn('CLIPPING_ENABLED');
 
+/**
+ * The rise or fall beside YouTube's numbers. We calculate it, and YouTube's
+ * policy (III.E.4.h) asks for permission or a clear note before that is shown.
+ */
+export const isYouTubeTrendEnabled = () => isOn('YOUTUBE_TREND_ENABLED');
+
 export const enabledFeatures = () => ({
   publicApi: isPublicApiEnabled(),
   aiAgent: isAiAgentEnabled(),

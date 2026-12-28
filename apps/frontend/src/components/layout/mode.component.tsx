@@ -1,12 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { FC, useCallback, useEffect } from 'react';
 import useCookie from 'react-use-cookie';
+import clsx from 'clsx';
 import EventEmitter from 'events';
+import { useT } from '@gitroom/react/translation/get.transation.service.client';
 
 export const modeEmitter = new EventEmitter();
 
-const ModeComponent = () => {
+// With a label it is a row of the More menu
+const ModeComponent: FC<{ label?: string; className?: string }> = ({
+  label,
+  className,
+}) => {
+  const t = useT();
   const [mode, setMode] = useCookie('mode', 'dark');
 
   const changeMode = useCallback(() => {
@@ -19,7 +26,16 @@ const ModeComponent = () => {
     document.body.classList.add(mode);
   }, [mode]);
   return (
-    <div onClick={changeMode} className="select-none cursor-pointer">
+    <button
+      type="button"
+      aria-label={t('light_or_dark', 'Light or dark')}
+      onClick={changeMode}
+      className={clsx(
+        'select-none cursor-pointer',
+        label && 'flex items-center gap-[12px]',
+        className
+      )}
+    >
       {mode === 'dark' ? (
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -53,7 +69,8 @@ const ModeComponent = () => {
           />
         </svg>
       )}
-    </div>
+      {label}
+    </button>
   );
 };
 export default ModeComponent;

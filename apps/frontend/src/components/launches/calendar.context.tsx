@@ -24,6 +24,7 @@ import {
   fromUtc,
   newDayjs,
 } from '@gitroom/frontend/components/layout/set.timezone';
+import { useSets } from '@gitroom/frontend/components/launches/helpers/use.sets';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { expandPostsList, expandPosts } from '@gitroom/helpers/utils/posts.list.minify';
 extend(isoWeek);
@@ -295,18 +296,7 @@ export const CalendarWeekProvider: FC<{
     return await (await fetch('/signatures/default')).json();
   }, []);
 
-  const setList = useCallback(async () => {
-    return (await fetch('/sets')).json();
-  }, []);
-
-  const { data: sets, mutate } = useSWR('sets', setList, {
-    revalidateOnFocus: false,
-    revalidateOnReconnect: false,
-    revalidateIfStale: false,
-    revalidateOnMount: true,
-    refreshWhenHidden: false,
-    refreshWhenOffline: false,
-  });
+  const { data: sets } = useSets();
   const { data: sign } = useSWR('default-sign', defaultSign, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,

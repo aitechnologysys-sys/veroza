@@ -273,3 +273,137 @@ it('shows what was charged in the billing history after a free month', async () 
   });
   await expect(service.getInvoices(ORG.id)).resolves.toEqual([expect.objectContaining({ amount: 0, total: 3920, status: 'paid' })]);
 });
+
+describe('what the daily check reads from Stripe', () => {
+  it('finds the first real payment, skipping the $0 trial invoice', async () => {
+    const { service } = makeStripeService();
+    mockStripe.subscriptions.retrieve.mockResolvedValue({
+      status: 'active', canceled_at: 500, items: { data: [{ price: { recurring: { interval: 'year' } } }] },
+    });
+    mockStripe.invoices.list.mockResolvedValue({
+      data: [
+        { id: 'in_second', amount_paid: 2610, created: 300, status_transitions: { paid_at: 301 } },
+        { id: 'in_first', amount_paid: 2610, created: 200, status_transitions: { paid_at: null } },
+        { id: 'in_trial', amount_paid: 0, created: 100, status_transitions: { paid_at: 100 } },
+      ],
+    });
+    await expect(service.getReferredSubscription('sub_1')).resolves.toEqual({
+      active: true, ended: false, yearly: true, cancelledAt: new Date(500_000),
+      firstPayment: { invoiceId: 'in_first', paidAt: new Date(200_000) },
+    });
+  });
+
+  it('reports a trial that ended without paying', async () => {
+    const { service } = makeStripeService();
+    mockStripe.subscriptions.retrieve.mockResolvedValue({ status: 'canceled', canceled_at: null, items: { data: [] } });
+    await expect(service.getReferredSubscription('sub_1')).resolves.toEqual({
+      active: false, ended: true, yearly: false, cancelledAt: null, firstPayment: null,
+    });
+  });
+
+  it.each([
+    ['kept in full', { amount: 2610, amount_refunded: 0, disputed: false }, true],
+    ['refunded in part', { amount: 2610, amount_refunded: 500, disputed: false }, true],
+    ['refunded in full', { amount: 2610, amount_refunded: 2610, disputed: false }, false],
+    ['disputed', { amount: 2610, amount_refunded: 0, disputed: true }, false],
+  ])('knows when the payment was %s', async (_name, charge, kept) => {
+    const { service } = makeStripeService();
+    mockStripe.invoices.retrieve.mockResolvedValue({
+      payments: { data: [
+        { status: 'canceled', payment: { payment_intent: 'pi_old' } },
+        { status: 'paid', payment: { payment_intent: 'pi_1' } },
+      ] },
+    });
+    mockStripe.paymentIntents.retrieve.mockResolvedValue({ latest_charge: charge });
+    await expect(service.isInvoicePaymentKept('in_1')).resolves.toBe(kept);
+    expect(mockStripe.paymentIntents.retrieve).toHaveBeenCalledTimes(1);
+    expect(mockStripe.paymentIntents.retrieve).toHaveBeenCalledWith('pi_1', { expand: ['latest_charge'] });
+  });
+
+  it('treats a payment made outside Stripe as kept', async () => {
+    const { service } = makeStripeService();
+    mockStripe.invoices.retrieve.mockResolvedValue({});
+    await expect(service.isInvoicePaymentKept('in_1')).resolves.toBe(true);
+  });
+
+  it('lists recent running subscriptions that carry an influencer', async () => {
+    const { service } = makeStripeService();
+    const row = (id: string, status: string, metadata = {}) => ({ id, status, customer: 'cus_1', metadata });
+    mockStripe.subscriptions.list.mockReturnValue({
+      autoPagingToArray: jest.fn().mockResolvedValue([
+        row('sub_1', 'trialing', { influencerId: 'inf_1', influencerPercent: '10' }),
+        row('sub_2', 'active'),
+        row('sub_3', 'incomplete', { influencerId: 'inf_1' }),
+        row('sub_4', 'active', { influencerId: 'inf_1', influencerPercent: '0' }),
+      ]),
+    });
+    await expect(service.recentInfluencerSubscriptions()).resolves.toEqual([
+      { customer: 'cus_1', influencerId: 'inf_1', stripeSubscriptionId: 'sub_1', percent: 10 },
+      { customer: 'cus_1', influencerId: 'inf_1', stripeSubscriptionId: 'sub_4', percent: 0 },
+    ]);
+    const [filter] = mockStripe.subscriptions.list.mock.calls[0];
+    expect(filter).not.toHaveProperty('status');
+    // One made in the last hour may still be cancelled for a bad card.
+    expect(filter.created.lte - filter.created.gte).toBe(7 * 86_400 - 3600);
+  });
+});
+
+describe('giving a free month', () => {
+  const coupon = (value: object) => ({ source: { coupon: { duration: 'forever', ...value } } });
+  function paying({
+    price = 4900, interval = 'month', discounts = [] as object[], cancel_at = null as number | null, amount_paid = 4900, transactions = [] as object[],
+  } = {}) {
+    mockStripe.customers.listBalanceTransactions.mockReturnValue({ autoPagingToArray: jest.fn().mockResolvedValue(transactions) });
+    mockStripe.customers.createBalanceTransaction.mockResolvedValue({ id: 'cbtxn_1' });
+    mockStripe.subscriptions.list.mockResolvedValue({
+      data: [{ id: 'sub_lena', cancel_at, discounts, items: { data: [{ price: { unit_amount: price, currency: 'usd', recurring: { interval } } }] } }],
+    });
+    mockStripe.invoices.list.mockResolvedValue({ data: [{ amount_paid }] });
+    return makeStripeService().service;
+  }
+
+  it.each([
+    ['Pro monthly', { price: 4900 }, 4900],
+    ['Pro monthly at the founding price', { price: 4900, discounts: [coupon({ percent_off: 20 })] }, 3920],
+    ['Pro yearly at the founding price', { price: 47000, interval: 'year', discounts: [coupon({ percent_off: 45 })] }, 2154],
+    ['a plan with an amount off', { price: 4900, discounts: [coupon({ amount_off: 900 })] }, 4000],
+  ])('is worth one month at the price they pay: %s', async (_name, plan, amount) => {
+    const service = paying(plan);
+    await expect(service.creditFreeMonth('cus_1', 'rew_1')).resolves.toEqual({ amount, currency: 'usd', stripeTransactionId: 'cbtxn_1' });
+    expect(mockStripe.customers.createBalanceTransaction).toHaveBeenCalledWith(
+      'cus_1',
+      expect.objectContaining({ amount: -amount, currency: 'usd', metadata: { service: 'postaryx', rewardId: 'rew_1' } }),
+      { idempotencyKey: 'influencer-reward-rew_1' }
+    );
+    expect(mockStripe.subscriptions.update).not.toHaveBeenCalled();
+  });
+
+  it('is not given twice when an earlier run stopped before saving', async () => {
+    const service = paying({ transactions: [{ id: 'cbtxn_0', amount: -3920, currency: 'usd', metadata: { rewardId: 'rew_1' } }] });
+    await expect(service.creditFreeMonth('cus_1', 'rew_1')).resolves.toEqual({ amount: 3920, currency: 'usd', stripeTransactionId: 'cbtxn_0' });
+    expect(mockStripe.customers.createBalanceTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['has cancelled', { cancel_at: 999 }],
+    ['has not paid yet', { amount_paid: 0 }],
+    ['pays nothing', { discounts: [coupon({ percent_off: 100 })] }],
+    ['has no price on the plan', { price: 0 }],
+  ])('waits when the influencer %s', async (_name, plan) => {
+    const service = paying(plan);
+    await expect(service.creditFreeMonth('cus_1', 'rew_1')).resolves.toBeNull();
+    expect(mockStripe.customers.createBalanceTransaction).not.toHaveBeenCalled();
+  });
+
+  it('waits when there is no active subscription (trial, past due or none)', async () => {
+    const service = paying();
+    mockStripe.subscriptions.list.mockResolvedValue({ data: [] });
+    await expect(service.creditFreeMonth('cus_1', 'rew_1')).resolves.toBeNull();
+    expect(mockStripe.subscriptions.list.mock.calls[0][0]).toMatchObject({ status: 'active' });
+  });
+
+  it.each([null, 'user-id-from-a-free-plan'])('waits when there is no Stripe customer (%p)', async (customer) => {
+    await expect(paying().creditFreeMonth(customer, 'rew_1')).resolves.toBeNull();
+    expect(mockStripe.customers.listBalanceTransactions).not.toHaveBeenCalled();
+  });
+});

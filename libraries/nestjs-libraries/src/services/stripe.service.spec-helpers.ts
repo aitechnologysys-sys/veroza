@@ -3,7 +3,7 @@
 import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 
 export const mockStripe = {
-  customers: { create: jest.fn(), update: jest.fn() },
+  customers: { create: jest.fn(), update: jest.fn(), listBalanceTransactions: jest.fn(), createBalanceTransaction: jest.fn() },
   products: { list: jest.fn(), create: jest.fn() },
   prices: { list: jest.fn(), create: jest.fn() },
   promotionCodes: { list: jest.fn() },
@@ -13,7 +13,7 @@ export const mockStripe = {
   invoices: { list: jest.fn(), createPreview: jest.fn(), retrieve: jest.fn(), pay: jest.fn() },
   paymentMethods: { retrieve: jest.fn(), list: jest.fn() },
   charges: { list: jest.fn() },
-  paymentIntents: { create: jest.fn(), cancel: jest.fn() },
+  paymentIntents: { create: jest.fn(), cancel: jest.fn(), retrieve: jest.fn() },
   billingPortal: {
     sessions: { create: jest.fn() },
     configurations: { list: jest.fn(), create: jest.fn(), update: jest.fn() },

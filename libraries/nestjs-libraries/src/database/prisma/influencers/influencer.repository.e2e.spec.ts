@@ -61,6 +61,33 @@ describeDb('InfluencerRepository (real Postgres)', () => {
     await expect(prisma.influencerReferral.count({ where: { organizationId } })).resolves.toBe(1);
   });
 
+  it('keeps one free month per step when the daily check runs twice at once', async () => {
+    const { id } = await influencer();
+    await Promise.all([repository.addRewards(id, 2), repository.addRewards(id, 3)]);
+    const waiting = await repository.waitingRewards(id);
+    expect(waiting.map((reward) => reward.step)).toEqual([1, 2, 3]);
+
+    const givenAt = new Date('2027-01-01T00:00:00Z');
+    await repository.markRewardGiven(waiting[0].id, { amount: 3920, currency: 'usd', stripeTransactionId: 'cbtxn_1', givenAt });
+
+    await expect(repository.waitingRewards(id)).resolves.toHaveLength(2);
+    await expect(repository.countGivenSince(id, givenAt)).resolves.toBe(1);
+    await expect(repository.countGivenSince(id, new Date('2028-01-01T00:00:00Z'))).resolves.toBe(0);
+  });
+
+  it('stops listing a referral as open once it is counted or closed', async () => {
+    const { id } = await influencer();
+    for (const n of ['a', 'b', 'c']) {
+      await repository.addReferral({ influencerId: id, organizationId: `org-${n}`, stripeSubscriptionId: `sub-${n}`, percent: 10 });
+    }
+    const [a, b, c] = await repository.openReferrals();
+    const checkedAt = new Date('2027-03-01T00:00:00Z');
+    await repository.updateReferral(a.id, { checkedAt, countedAt: checkedAt });
+    await repository.updateReferral(b.id, { checkedAt, closedAt: checkedAt, closedReason: 'cancelled' });
+    await repository.updateReferral(c.id, { checkedAt, firstPaidAt: undefined });
+    await expect(repository.openReferrals()).resolves.toEqual([expect.objectContaining({ id: c.id, checkedAt })]);
+  });
+
   it('refuses the same code twice', async () => {
     await influencer('LENA');
     await expect(influencer('LENA')).rejects.toMatchObject({ code: 'P2002' });

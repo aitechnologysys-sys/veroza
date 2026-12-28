@@ -107,4 +107,63 @@ export class InfluencerRepository {
       skipDuplicates: true,
     });
   }
+
+  openReferrals() {
+    return this._referral.model.influencerReferral.findMany({
+      where: { countedAt: null, closedAt: null },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  updateReferral(
+    id: string,
+    data: {
+      checkedAt: Date;
+      firstPaidAt?: Date;
+      countedAt?: Date;
+      closedAt?: Date;
+      closedReason?: string;
+    }
+  ) {
+    return this._referral.model.influencerReferral.update({
+      where: { id },
+      data,
+    });
+  }
+
+  /** Adds free months number 1 to `earned`; the ones that exist stay as they are. */
+  addRewards(influencerId: string, earned: number) {
+    return this._reward.model.influencerReward.createMany({
+      data: Array.from({ length: earned }, (_, index) => ({
+        influencerId,
+        step: index + 1,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  waitingRewards(influencerId: string) {
+    return this._reward.model.influencerReward.findMany({
+      where: { influencerId, givenAt: null },
+      orderBy: { step: 'asc' },
+    });
+  }
+
+  countGivenSince(influencerId: string, since: Date) {
+    return this._reward.model.influencerReward.count({
+      where: { influencerId, givenAt: { gte: since } },
+    });
+  }
+
+  markRewardGiven(
+    id: string,
+    data: {
+      amount: number;
+      currency: string;
+      stripeTransactionId: string;
+      givenAt: Date;
+    }
+  ) {
+    return this._reward.model.influencerReward.update({ where: { id }, data });
+  }
 }

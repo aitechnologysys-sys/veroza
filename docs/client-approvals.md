@@ -17,7 +17,7 @@ usual workflow. If the app is rolled back, waiting posts are just drafts.
 | `PostApproval.status` | Meaning | `Post.state` |
 |---|---|---|
 | `NOT_ASKED` | Switched on, but saved as a draft | `DRAFT` |
-| `SAVING` | A new version is being written. Only exists inside the transaction of a save, so nobody sees it | unchanged until the save is done |
+| `SAVING` | A new version is being written. Only exists inside the transaction of a save, so nobody sees it, except on posts an older version left behind | unchanged until the save is done |
 | `WAITING` | The client has to answer. Past its time, the calendar says "No answer" | `DRAFT` |
 | `CHANGES` | The client asked for changes | `DRAFT` |
 | `APPROVED` | Goes out at its time | `QUEUE`, or `DRAFT` when the team saved it as a draft |
@@ -113,7 +113,15 @@ address ever changes.
 - Changing one of these does not ask the client again, and the client page does not show
   them: who may see the video and "made for kids" (YouTube), privacy (TikTok), the board
   (Pinterest), the post type (Instagram), alt texts and thumbnails.
-- The calendar's list shows a post nobody answered for 30 days after its time.
+- The calendar's list shows a post nobody answered for 30 days after its time, Today for
+  60 days.
+- "Needs you" on Today also shows a post in `ERROR` that still waits for the client or
+  needs changes, and one left in `SAVING` by an old save. The client can't answer those:
+  scheduling the post again asks them again.
+- Today does not list `NOT_ASKED` posts; they only show as a draft in "This week".
+  Repeating posts with an approval (from before they were refused) are not listed either.
+- The client picker on Today starts at "All clients" on every visit, and does not follow
+  the calendar's client filter.
 - A link cannot be replaced by a new one yet.
 - Cover images (video thumbnail, article cover on X, main image on Dev.to, Hashnode and
   WordPress) are not on the client page, and changing one does not ask the client again.

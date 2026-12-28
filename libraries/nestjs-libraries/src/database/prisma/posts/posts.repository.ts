@@ -6,6 +6,7 @@ import {
   CreationMethod,
   Post,
   State,
+  PostApprovalEventType,
   PostApprovalStatus,
   Prisma,
 } from '@prisma/client';
@@ -41,6 +42,8 @@ dayjs.extend(isSameOrAfter);
 dayjs.extend(utc);
 
 const OVERDUE_DAYS = 30;
+// Today asks again every few minutes, so it can't take every old post along
+const NEEDS_CLIENT_DAYS = 60;
 
 @Injectable()
 export class PostsRepository {
@@ -301,6 +304,40 @@ export class PostsRepository {
     const skip = page * limit;
 
     const stateFilter = query.state || 'all';
+    const needsClient = {
+      state: State.DRAFT,
+      approval: {
+        status: {
+          in: [
+            PostApprovalStatus.WAITING,
+            PostApprovalStatus.CHANGES,
+            PostApprovalStatus.MISSED,
+          ],
+        },
+      },
+    };
+    const needsClientOrStuck = {
+      OR: [
+        needsClient,
+        // Refused by a publish run, because the client had not said yes
+        {
+          state: State.ERROR,
+          approval: {
+            status: {
+              in: [PostApprovalStatus.WAITING, PostApprovalStatus.CHANGES],
+            },
+          },
+        },
+        // Left behind by a save that failed halfway
+        {
+          state: { not: State.PUBLISHED },
+          approval: { status: PostApprovalStatus.SAVING },
+        },
+      ],
+      publishDate: {
+        gte: dayjs.utc().subtract(NEEDS_CLIENT_DAYS, 'day').toDate(),
+      },
+    };
     const stateAndDate =
       stateFilter === 'scheduled'
         ? {
@@ -310,6 +347,8 @@ export class PostsRepository {
         ? { state: State.DRAFT }
         : stateFilter === 'published'
         ? { state: State.PUBLISHED }
+        : stateFilter === 'needs-client'
+        ? needsClientOrStuck
         : {
             state: {
               in: [State.QUEUE, State.DRAFT, State.PUBLISHED, State.ERROR],
@@ -332,7 +371,7 @@ export class PostsRepository {
       ...stateAndDate,
       // Published posts were already posted (publishDate in the past), so fetch
       // all of them; everything else stays upcoming. Ordering handles the rest.
-      ...(stateFilter === 'published'
+      ...(stateFilter === 'published' || stateFilter === 'needs-client'
         ? {}
         : {
             OR: [
@@ -340,18 +379,9 @@ export class PostsRepository {
               // Still needs someone, although its time passed. Not forever, or
               // forgotten drafts would push everything upcoming down
               {
-                state: State.DRAFT,
+                ...needsClient,
                 publishDate: {
                   gte: dayjs.utc().subtract(OVERDUE_DAYS, 'day').toDate(),
-                },
-                approval: {
-                  status: {
-                    in: [
-                      PostApprovalStatus.WAITING,
-                      PostApprovalStatus.CHANGES,
-                      PostApprovalStatus.MISSED,
-                    ],
-                  },
                 },
               },
             ],
@@ -394,7 +424,19 @@ export class PostsRepository {
           intervalInDays: true,
           group: true,
           creationMethod: true,
-          approval: { select: { status: true } },
+          approval: {
+            select: {
+              status: true,
+              version: true,
+              token: true,
+              events: {
+                where: { type: PostApprovalEventType.CHANGES },
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+                select: { note: true },
+              },
+            },
+          },
           tags: {
             where: {
               tag: {
@@ -419,7 +461,19 @@ export class PostsRepository {
     ]);
 
     return {
-      posts,
+      posts: posts.map(({ approval, ...post }) => ({
+        ...post,
+        approval: approval && {
+          status: approval.status,
+          version: approval.version,
+          token: approval.token,
+          // answered since: the old wish no longer counts
+          note:
+            approval.status === PostApprovalStatus.CHANGES
+              ? approval.events[0]?.note || null
+              : null,
+        },
+      })),
       total,
       page,
       limit,

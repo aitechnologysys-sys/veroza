@@ -9,7 +9,15 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 
-export type PostListStateFilter = 'all' | 'scheduled' | 'draft' | 'published';
+export const POST_LIST_STATES = [
+  'all',
+  'scheduled',
+  'draft',
+  'published',
+  // a client has to answer, asked for changes, or answered too late
+  'needs-client',
+] as const;
+export type PostListStateFilter = (typeof POST_LIST_STATES)[number];
 
 export class GetPostsListDto {
   @IsOptional()
@@ -36,6 +44,6 @@ export class GetPostsListDto {
   integrations?: string[];
 
   @IsOptional()
-  @IsIn(['all', 'scheduled', 'draft', 'published'])
+  @IsIn(POST_LIST_STATES)
   state?: PostListStateFilter = 'all';
 }

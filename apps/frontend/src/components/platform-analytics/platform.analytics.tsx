@@ -29,6 +29,18 @@ const allowedIntegrations = [
   'threads',
   'x',
 ];
+// The channels that have analytics, in the order of the Analytics page
+export const analyticsChannels = (channels: any[], withoutX?: boolean) =>
+  orderBy(
+    channels.filter(
+      (p) =>
+        allowedIntegrations.includes(p.identifier) &&
+        !(p.identifier === 'x' && withoutX)
+    ),
+    ['type', 'disabled', 'identifier'],
+    ['desc', 'asc', 'asc']
+  );
+
 export const PlatformAnalytics = () => {
   const fetch = useFetch();
   const t = useT();
@@ -41,17 +53,10 @@ export const PlatformAnalytics = () => {
   const [collapseMenu, setCollapseMenu] = useCookie('collapseMenu', '0');
   const toaster = useToaster();
   const load = useCallback(async () => {
-    const int = (
-      await (await fetch('/integrations/list')).json()
-    ).integrations.filter((f: any) => {
-      if (f.identifier === 'x' && disableXAnalytics) {
-        return false;
-      }
-      return true;
-    });
-    return int.filter((f: any) => allowedIntegrations.includes(f.identifier));
+    const { integrations } = await (await fetch('/integrations/list')).json();
+    return analyticsChannels(integrations, disableXAnalytics);
   }, []);
-  const { data, isLoading } = useSWR('analytics-list', load, {
+  const { data: sortedIntegrations, isLoading } = useSWR('analytics-list', load, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     revalidateIfStale: false,
@@ -60,13 +65,6 @@ export const PlatformAnalytics = () => {
     refreshWhenOffline: false,
     fallbackData: [],
   });
-  const sortedIntegrations = useMemo(() => {
-    return orderBy(
-      data,
-      ['type', 'disabled', 'identifier'],
-      ['desc', 'asc', 'asc']
-    );
-  }, [data]);
   // by client, in the order of the calendar's channel panel
   const groups: [string, any[]][] = useMemo(
     () =>

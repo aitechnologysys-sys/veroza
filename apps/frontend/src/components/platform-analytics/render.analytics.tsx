@@ -59,6 +59,12 @@ const TrendIndicator: FC<{
   );
 };
 
+// a quiet channel can send a metric without any days
+export const withDays = (metrics: any) =>
+  Array.isArray(metrics)
+    ? metrics.map((p) => ({ ...p, data: p.data || [] }))
+    : metrics;
+
 const formatTotal = (item: AnalyticsDataItem, value: number) => {
   if (item.unit === 'seconds') {
     return formatSeconds(value);
@@ -80,12 +86,25 @@ const formatPoint = (item: AnalyticsDataItem, value: number) => {
   return item.average ? `${text}%` : text;
 };
 
+const totalOf = (item: AnalyticsDataItem) =>
+  formatTotal(
+    item,
+    item.data.reduce(
+      // most providers send the numbers as text, and some skip a day
+      (acc: number, curr: { total?: number | string }) =>
+        acc + (Number(curr.total) || 0),
+      0
+    ) / ((item.average && item.data.length) || 1)
+  );
+
 // The first metric with days behind it is the large one, the rest are small
-const AnalyticsCard: FC<{
+export const AnalyticsCard: FC<{
   item: AnalyticsDataItem;
-  total: string;
   large: boolean;
-}> = ({ item, total, large }) => {
+  note?: string;
+  className?: string;
+}> = ({ item, large, note, className }) => {
+  const total = useMemo(() => totalOf(item), [item]);
   const format = useCallback(
     (value: number) => formatPoint(item, value),
     [item]
@@ -95,7 +114,9 @@ const AnalyticsCard: FC<{
     <div
       className={clsx(
         'glass flex flex-col min-w-0 rounded-[24px] p-[24px] mobile:p-[16px]',
-        large && 'sm:col-span-2 lg:row-span-2 min-h-[420px] mobile:min-h-[320px]'
+        className ||
+          (large &&
+            'sm:col-span-2 lg:row-span-2 min-h-[420px] mobile:min-h-[320px]')
       )}
     >
       <div
@@ -104,7 +125,14 @@ const AnalyticsCard: FC<{
           large ? 'items-start' : 'flex-col gap-[8px]'
         )}
       >
-        <div className="text-[16px] leading-[24px] font-[500]">{item.label}</div>
+        <div className="min-w-0">
+          <div className="text-[16px] leading-[24px] font-[500]">
+            {item.label}
+          </div>
+          {!!note && (
+            <div className="truncate text-[13px] text-glassMuted">{note}</div>
+          )}
+        </div>
         <div
           className={clsx(
             'flex flex-wrap items-center gap-x-[12px]',
@@ -199,10 +227,7 @@ export const RenderAnalytics: FC<{
       await fetch(`/analytics/${integration.id}?date=${date}`)
     ).json();
     setLoading(false);
-    // a quiet channel can send a metric without any days
-    return Array.isArray(metrics)
-      ? metrics.map((p) => ({ ...p, data: p.data || [] }))
-      : metrics;
+    return withDays(metrics);
   }, [integration, date]);
 
   const { data } = useSWR(`/analytics-${integration?.id}-${date}`, load, {
@@ -237,19 +262,6 @@ export const RenderAnalytics: FC<{
 
   const t = useT();
 
-  const totals = useMemo(() => {
-    return data?.map((p: AnalyticsDataItem) =>
-      formatTotal(
-        p,
-        p.data.reduce(
-          // most providers send the numbers as text, and some skip a day
-          (acc: number, curr: { total?: number | string }) =>
-            acc + (Number(curr.total) || 0),
-          0
-        ) / ((p.average && p.data.length) || 1)
-      )
-    );
-  }, [data]);
   const large = data?.findIndex((p: AnalyticsDataItem) => p.data.length > 1);
 
   if (loading) {
@@ -269,7 +281,6 @@ export const RenderAnalytics: FC<{
         <AnalyticsCard
           key={`analytics-${index}`}
           item={item}
-          total={totals[index]}
           large={index === large}
         />
       ))}

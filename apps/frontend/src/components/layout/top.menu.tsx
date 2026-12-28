@@ -26,6 +26,27 @@ export const useMenuItem = () => {
 
   const firstMenu = [
     {
+      name: t('today', 'Today'),
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M4 3H9C9.6 3 10 3.4 10 4V11C10 11.600 9.600 12 9 12H4C3.400 12 3 11.600 3 11V4C3 3.400 3.400 3 4 3ZM15 3H20C20.600 3 21 3.400 21 4V7C21 7.600 20.600 8 20 8H15C14.400 8 14 7.600 14 7V4C14 3.400 14.400 3 15 3ZM15 12H20C20.600 12 21 12.400 21 13V20C21 20.600 20.600 21 20 21H15C14.400 21 14 20.600 14 20V13C14 12.400 14.400 12 15 12ZM4 16H9C9.600 16 10 16.400 10 17V20C10 20.600 9.600 21 9 21H4C3.400 21 3 20.600 3 20V17C3 16.400 3.400 16 4 16Z"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+      path: '/today',
+    },
+    {
       name: isGeneral ? t('calendar', 'Calendar') : t('launches', 'Launches'),
       icon: (
         <svg

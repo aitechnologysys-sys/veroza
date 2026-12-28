@@ -27,7 +27,7 @@ jest.mock('next/link', () => ({
 import { TopMenu } from '@gitroom/frontend/components/layout/top.menu';
 import { Title } from '@gitroom/frontend/components/layout/title';
 
-const pages = ['/launches', '/analytics', '/media'];
+const pages = ['/today', '/launches', '/analytics', '/media'];
 
 describe('menu by role and plan', () => {
   afterEach(cleanup);
@@ -46,6 +46,7 @@ describe('menu by role and plan', () => {
   });
 
   it.each([
+    ['/today', 'Today'],
     ['/launches', 'Calendar'],
     ['/analytics', 'Analytics'],
     ['/settings', 'Settings'],

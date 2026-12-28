@@ -346,6 +346,19 @@ describe('PostApprovalService', () => {
     expect(await setup(status).service.isHeld('post1')).toBe(held);
   });
 
+  it.each([
+    ['WAITING', true],
+    ['CHANGES', true],
+    ['NOT_ASKED', false],
+    ['SAVING', false],
+    ['APPROVED', false],
+    ['MISSED', false],
+    ['OFF', false],
+    [undefined, false],
+  ] as [PostApprovalStatus | undefined, boolean][])('with status %s, the client still has to answer: %s', async (status, waits) => {
+    expect(await setup(status).service.waitsForAnswer('post1')).toBe(waits);
+  });
+
   it('a decision that lost the race is refused', async () => {
     const { service, repository } = setup('WAITING');
     repository.decide.mockResolvedValue(null);

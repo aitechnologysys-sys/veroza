@@ -883,6 +883,8 @@
   "join_10000_entrepreneurs_who_use_postaryx": "১০,০০০+ উদ্যোক্তার সঙ্গে Postaryx ব্যবহার করুন",
   "approval_link_broken": "এই লিংকটি কাজ করছে না",
   "approval_link_broken_hint": "এটি পুরোনো বা অসম্পূর্ণ হতে পারে। যিনি পাঠিয়েছেন তাঁর কাছে নতুন লিংক চান।",
+  "approval_only_preview": "এই লিংকে শুধু পোস্টটি দেখা যায়। অনুমোদন দিতে বা পরিবর্তন চাইতে আপনার টিমের পাঠানো লিংকটি ব্যবহার করুন।",
+  "approval_client_answers": "এখানে আপনার ক্লায়েন্ট উত্তর দেন",
   "approval_went_out": "প্রকাশিত হয়েছে",
   "approval_was_due": "প্রকাশের কথা ছিল",
   "approval_goes_out": "প্রকাশ হবে",

@@ -312,6 +312,11 @@ export class PostApprovalService {
     return !!approval?.token && !!token && sameSecret(approval.token, token);
   }
 
+  async waitsForAnswer(postId: string) {
+    const approval = await this._repository.getByPost(postId);
+    return !!approval && ['WAITING', 'CHANGES'].includes(approval.status);
+  }
+
   // For the team. `getClientStatus` is what may leave the organization.
   async getStatus(postId: string) {
     const approval = await this._repository.getByPost(postId);

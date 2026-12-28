@@ -883,6 +883,8 @@
   "join_10000_entrepreneurs_who_use_postaryx": "Tham gia cùng hơn 10.000 doanh nhân đang sử dụng Postaryx",
   "approval_link_broken": "Liên kết này không hoạt động",
   "approval_link_broken_hint": "Có thể liên kết đã cũ hoặc bị thiếu. Hãy xin liên kết mới từ người đã gửi cho bạn.",
+  "approval_only_preview": "Liên kết này chỉ hiển thị bài viết. Để duyệt hoặc yêu cầu thay đổi, hãy dùng liên kết mà đội ngũ của bạn đã gửi.",
+  "approval_client_answers": "Khách hàng của bạn trả lời ở đây",
   "approval_went_out": "Đã đăng",
   "approval_was_due": "Đáng lẽ đăng",
   "approval_goes_out": "Sẽ đăng",

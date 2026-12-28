@@ -41,6 +41,7 @@ const setup = (state: State = 'DRAFT') => {
     decide: jest.fn(async (..._args: any[]) => ({ id: 'post1', organizationId: 'org1', late: false })),
     getStatus: jest.fn(async (id: string) => ({ id, token: 'secret' })),
     getClientStatus: jest.fn(async (id: string) => ({ id })),
+    waitsForAnswer: jest.fn(async (id: string) => id === 'post1'),
     isClientLink: jest.fn(async (_id: string, token?: string) => token === 'secret'),
   };
   const start = jest.fn(async (..._args: any[]): Promise<any> => undefined);
@@ -517,7 +518,9 @@ describe('PostsService with client approval', () => {
       'organizationId',
       'publishDate',
       'shownSettings',
+      'waitsForAnswer',
     ]);
+    expect(preview.map((post) => post.waitsForAnswer)).toEqual([true, true]);
     expect(Object.keys(preview[0].integration!).sort()).toEqual([
       'id',
       'name',

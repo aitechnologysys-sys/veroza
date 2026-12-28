@@ -888,6 +888,8 @@
   "delete_account_platform_notice": "This deletes the data Postaryx stores, including the YouTube data of your connected channels. It does not delete anything on YouTube or other platforms: videos and posts already published stay there. To delete a YouTube video, use YouTube Studio.",
   "approval_link_broken": "This link does not work",
   "approval_link_broken_hint": "It may be old or incomplete. Ask the person who sent it to you for a new one.",
+  "approval_only_preview": "This link only shows the post. To approve it or ask for changes, use the link your team sent you.",
+  "approval_client_answers": "Your client answers here",
   "approval_went_out": "Went out",
   "approval_was_due": "Was due",
   "approval_goes_out": "Goes out",

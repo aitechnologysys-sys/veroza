@@ -883,6 +883,8 @@
   "join_10000_entrepreneurs_who_use_postaryx": "加入超过10,000名使用Postaryx的创业者",
   "approval_link_broken": "此链接无法使用",
   "approval_link_broken_hint": "链接可能已过期或不完整。请向发送者索要新链接。",
+  "approval_only_preview": "此链接只能查看帖子。如需批准或要求修改，请使用您的团队发给您的链接。",
+  "approval_client_answers": "由您的客户在这里答复",
   "approval_went_out": "已发布",
   "approval_was_due": "原定于",
   "approval_goes_out": "发布时间",

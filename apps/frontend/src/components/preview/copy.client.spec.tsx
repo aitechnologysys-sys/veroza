@@ -14,7 +14,7 @@ import { CopyClient } from '@gitroom/frontend/components/preview/copy.client';
 
 describe('Share with a client', () => {
   it.each([
-    ['secret', '?a=secret'],
+    ['secret', '?token=secret'],
     [undefined, ''],
   ])('with token %s the copied link ends with "%s"', (token, end) => {
     window.history.pushState({}, '', '/p/post1?share=true');

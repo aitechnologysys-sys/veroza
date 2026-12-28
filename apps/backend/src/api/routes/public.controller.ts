@@ -74,11 +74,11 @@ export class PublicController {
   }
 
   @Get('/posts/:id/approval')
-  async getApproval(@Param('id') id: string, @Query('a') token?: string) {
+  async getApproval(@Param('id') id: string, @Query('token') token?: string) {
     return {
       approval: await this._postsService.getClientApproval(
         id,
-        // ?a=1&a=2 arrives as a list
+        // ?token=1&token=2 arrives as a list
         typeof token === 'string' ? token : undefined
       ),
     };

@@ -883,6 +883,8 @@
   "join_10000_entrepreneurs_who_use_postaryx": "Postaryx를 사용하는 10,000명 이상의 창업가들과 함께하세요",
   "approval_link_broken": "이 링크는 작동하지 않습니다",
   "approval_link_broken_hint": "오래되었거나 일부가 빠진 링크일 수 있습니다. 보낸 사람에게 새 링크를 요청하세요.",
+  "approval_only_preview": "이 링크로는 게시물을 보기만 할 수 있습니다. 승인하거나 변경을 요청하려면 담당 팀이 보낸 링크를 사용하세요.",
+  "approval_client_answers": "여기서는 고객이 답변합니다",
   "approval_went_out": "게시됨",
   "approval_was_due": "예정됐던 시간",
   "approval_goes_out": "게시 예정",

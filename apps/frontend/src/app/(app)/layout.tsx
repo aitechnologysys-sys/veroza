@@ -7,13 +7,13 @@ import '@copilotkit/react-ui/styles.css';
 import LayoutContext from '@gitroom/frontend/components/layout/layout.context';
 import { ReactNode } from 'react';
 import { Fraunces, Geist, Geist_Mono } from 'next/font/google';
-import PlausibleProvider from 'next-plausible';
 import clsx from 'clsx';
 import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import { Fragment } from 'react';
 import UtmSaver from '@gitroom/helpers/utils/utm.saver';
 import { DubAnalytics } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.component';
+import { PlausibleComponent } from '@gitroom/frontend/components/layout/plausible.component';
 import { SkipOnPreview } from '@gitroom/frontend/components/layout/skip.on.preview';
 import { GoogleTagManagerComponent } from '@gitroom/frontend/components/layout/gtm.component';
 import { cookies } from 'next/headers';
@@ -68,7 +68,7 @@ const analyticsHostname = (() => {
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();
   const language = cookieStore.get(cookieName)?.value || fallbackLng;
-  const Plausible = isBillingEnabled() ? PlausibleProvider : Fragment;
+  const Plausible = isBillingEnabled() ? PlausibleComponent : Fragment;
   return (
     <html>
       <head>
@@ -145,8 +145,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         >
           <SentryComponent>
             <HtmlComponent />
-            <DubAnalytics />
             <SkipOnPreview>
+              <DubAnalytics />
               <FacebookComponent />
               <GoogleTagManagerComponent
                 gtmId={process.env.NEXT_PUBLIC_GTM_ID}

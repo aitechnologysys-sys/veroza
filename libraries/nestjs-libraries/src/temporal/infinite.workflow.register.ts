@@ -19,6 +19,16 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
         });
     } catch (err) {}
 
+    try {
+      // Not gated either: influencers are promised their free months.
+      await this._temporalService.client
+        ?.getRawClient()
+        ?.workflow?.start('influencerRewardWorkflow', {
+          workflowId: 'influencer-reward-workflow',
+          taskQueue: 'main',
+        });
+    } catch (err) {}
+
     if (!!process.env.RUN_CRON) {
       try {
         await this._temporalService.client

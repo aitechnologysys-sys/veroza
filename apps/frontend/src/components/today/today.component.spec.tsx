@@ -154,7 +154,7 @@ describe('Today', () => {
     expect(hot.getByText('Shaping a baguette')).toBeTruthy();
 
     fireEvent.click(hot.getByText('Copy the client link'));
-    expect(mockCopy.mock.calls[0][0]).toMatch(/\/p\/Shaping a baguette\?a=secret$/);
+    expect(mockCopy.mock.calls[0][0]).toMatch(/\/p\/Shaping a baguette\?token=secret$/);
     expect(mockToast).toHaveBeenCalledWith('Link copied to clipboard', 'success');
   });
 

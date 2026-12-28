@@ -13,6 +13,8 @@ describe('EmailService provider', () => {
   beforeEach(() => {
     mockSend.mockClear();
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    delete process.env.EMAIL_SENDING_ENABLED;
     Object.assign(process.env, {
       RESEND_API_KEY: 'key',
       EMAIL_FROM_ADDRESS: 'hello@example.test',
@@ -57,6 +59,28 @@ describe('EmailService provider', () => {
 
     expect(service.hasProvider()).toBe(false);
     expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['true', 'https://new-domain.example.test', true],
+    ['false', 'https://app.postaryx.com', false],
+    ['', 'https://app.postaryx.com', true],
+  ])('EMAIL_SENDING_ENABLED=%s at %s: sends is %s', (enabled, url, sends) => {
+    process.env.EMAIL_SENDING_ENABLED = enabled;
+
+    expect(create('resend', url).hasProvider()).toBe(sends);
+    expect(jest.mocked(console.warn).mock.calls.length).toBe(sends ? 0 : 1);
+  });
+
+  it('a channel name in the subject is only text in the email', async () => {
+    const service = create('resend', 'https://app.postaryx.com');
+
+    await service.sendEmailSync('maria@example.test', 'Error for <b>Crumb</b>', '<p>Hi</p>');
+
+    const { subject, html } = mockSend.mock.calls[0][0];
+    expect(subject).toBe('Error for <b>Crumb</b>');
+    expect(html).toContain('Error for &lt;b&gt;Crumb&lt;/b&gt;</h1>');
+    expect(html).toContain('<p>Hi</p>');
   });
 
   it('a local mail server still works for testing', () => {

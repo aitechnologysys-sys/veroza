@@ -21,6 +21,7 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import {
   Approval,
   ApprovalHistory,
+  isHeldBack,
   useTimeLabel,
 } from '@gitroom/frontend/components/approvals/approval.history';
 import {
@@ -97,6 +98,7 @@ const Stamp: FC<{ onHold?: boolean; name?: string | null; date: string }> = ({
 
 const DecisionForm: FC<{
   previewId: string;
+  token?: string | null;
   version: number;
   only?: Decision;
   onDecided: () => void;
@@ -105,6 +107,7 @@ const DecisionForm: FC<{
   refreshing: boolean;
 }> = ({
   previewId,
+  token,
   version,
   only,
   onDecided,
@@ -120,6 +123,8 @@ const DecisionForm: FC<{
   const [asking, setAsking] = useState(only === 'changes');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  // The state is one render behind, and Enter also works on a busy form
+  const inFlight = useRef(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
 
@@ -136,6 +141,9 @@ const DecisionForm: FC<{
 
   const decide = useCallback(
     async (decision: Decision) => {
+      if (inFlight.current || refreshing) {
+        return;
+      }
       setError('');
       if (decision === 'changes' && !note.trim()) {
         setError(t('approval_note_missing', 'Write what should change first.'));
@@ -154,15 +162,17 @@ const DecisionForm: FC<{
         'approval_failed',
         'Your answer did not go through and nothing changed. Check your connection and try again.'
       );
+      let sendingThis = false;
       try {
         const recaptchaToken = recaptchaSiteKey
           ? await loadRecaptchaToken(recaptchaSiteKey)
           : undefined;
         // The visitor closed the puzzle, or clicked again
-        if (recaptchaSiteKey && !recaptchaToken) {
+        if ((recaptchaSiteKey && !recaptchaToken) || inFlight.current) {
           return;
         }
 
+        sendingThis = inFlight.current = true;
         setSending(true);
         const response = await fetch(`/public/posts/${previewId}/approval`, {
           method: 'POST',
@@ -170,6 +180,7 @@ const DecisionForm: FC<{
             decision,
             version,
             name: name.trim(),
+            ...(token ? { token } : {}),
             ...(decision === 'changes' ? { note: note.trim() } : {}),
             ...(recaptchaToken ? { recaptchaToken } : {}),
           }),
@@ -188,10 +199,23 @@ const DecisionForm: FC<{
       } catch {
         setError(failed);
       } finally {
-        setSending(false);
+        if (sendingThis) {
+          inFlight.current = false;
+          setSending(false);
+        }
       }
     },
-    [name, note, previewId, version, recaptchaSiteKey, onDecided, onOutdated]
+    [
+      name,
+      note,
+      previewId,
+      token,
+      version,
+      recaptchaSiteKey,
+      refreshing,
+      onDecided,
+      onOutdated,
+    ]
   );
 
   const busy = sending || refreshing;
@@ -321,6 +345,7 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
   const form = (only?: Decision) => (
     <DecisionForm
       previewId={previewId}
+      token={approval.token}
       version={version}
       only={only}
       refreshing={refreshing}
@@ -330,10 +355,18 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
     />
   );
 
-  // Nothing to answer: it is being saved, or its publishing went wrong before
-  // the client was asked again
-  const held = status === 'WAITING' || status === 'CHANGES';
-  if (!outdated && (status === 'SAVING' || (held && state === 'ERROR'))) {
+  if (isHeldBack(approval)) {
+    return (
+      <Message title={t('approval_error', 'This post did not go out')}>
+        {t(
+          'approval_on_hold_hint',
+          'The post is on hold. You will get a new version to look at.'
+        )}
+      </Message>
+    );
+  }
+
+  if (!outdated && status === 'SAVING') {
     return (
       <>
         <Message title={t('approval_busy', 'This post is being changed')}>
@@ -382,6 +415,20 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
     );
   }
 
+  // A teammate looks at the page, but can't answer for the client
+  if (!approval.token && ['WAITING', 'CHANGES'].includes(status)) {
+    return (
+      <Message
+        title={t('approval_client_answers', 'Your client answers here')}
+      >
+        {t(
+          'approval_mark_hint',
+          'Use “Mark as approved” when they said yes somewhere else. The history will show your name.'
+        )}
+      </Message>
+    );
+  }
+
   if (status === 'WAITING') {
     return (
       <>
@@ -418,7 +465,9 @@ const DecisionPanel: FC<{ previewId: string; approval: Approval }> = ({
 
   const late = status === 'MISSED';
   // Once its time has come it may already be on its way out
-  const canStillChange = state === 'DRAFT' || (state === 'QUEUE' && !passed);
+  const canStillChange =
+    !!approval.token &&
+    (state === 'DRAFT' || (state === 'QUEUE' && !passed));
   return changingMind ? (
     form('changes')
   ) : (
@@ -489,7 +538,10 @@ export const ProofSheet: FC<{
   const stamp = [...history]
     .reverse()
     .find((event) => event.type === stamped && event.version === version);
-  const answering = status === 'WAITING' && approval.state !== 'PUBLISHED';
+  const answering =
+    status === 'WAITING' &&
+    approval.state !== 'PUBLISHED' &&
+    !isHeldBack(approval);
   const lastNote = [...history]
     .reverse()
     .find((event) => event.type === 'CHANGES' && event.version < version)?.note;

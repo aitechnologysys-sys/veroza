@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import { PostApprovalStatus, State } from '@prisma/client';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { isHeldBack } from '@gitroom/frontend/components/approvals/approval.history';
 
 dayjs.extend(utc);
 
@@ -16,10 +17,17 @@ export interface PostWithApproval {
   approval?: { status: PostApprovalStatus } | null;
 }
 
+const heldBack = ({ state, approval }: PostWithApproval) =>
+  !!approval && isHeldBack({ state, status: approval.status });
+
 type Label = 'waiting' | 'no-answer' | 'changes' | 'approved' | 'missed';
 
 export const getApprovalLabel = (post: PostWithApproval): Label | null => {
-  if (post.state === 'PUBLISHED' || post.state === 'ERROR') {
+  if (post.state === 'PUBLISHED') {
+    return null;
+  }
+  // Any other failure has nothing to do with the client
+  if (post.state === 'ERROR' && !heldBack(post)) {
     return null;
   }
   switch (post.approval?.status) {

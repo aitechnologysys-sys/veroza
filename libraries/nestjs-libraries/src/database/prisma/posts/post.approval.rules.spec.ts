@@ -91,8 +91,10 @@ describe('planSave', () => {
     edited?: boolean;
     current?: { state: State; publishDate: Date };
     date?: Date;
+    repeats?: boolean;
   }) =>
     planSave({
+      repeats: input.repeats,
       type: input.type,
       needsApproval: input.needsApproval,
       approval: input.status ? { status: input.status, fingerprint: 'same' } : null,
@@ -106,6 +108,14 @@ describe('planSave', () => {
     for (const type of ['draft', 'schedule', 'now', 'update'] as const) {
       expect(plan({ type })).toEqual({ saveAs: type });
       expect(plan({ type, status: 'OFF' })).toEqual({ saveAs: type });
+    }
+  });
+
+  it('a repeating post cannot wait for a client, other repeats are left alone', () => {
+    for (const type of ['draft', 'schedule'] as const) {
+      expect(() => plan({ type, repeats: true, needsApproval: true })).toThrow('repeating post');
+      expect(() => plan({ type, repeats: true, status: 'APPROVED' })).toThrow('repeating post');
+      expect(plan({ type, repeats: true })).toEqual({ saveAs: type });
     }
   });
 

@@ -4,6 +4,7 @@ import { capitalize } from 'lodash';
 import {
   redactDeep as scrub,
   redactSecretsInString as scrubUrlsInString,
+  redactSentryUrls,
 } from '@gitroom/nestjs-libraries/helpers/redact';
 
 /**
@@ -150,6 +151,8 @@ export const initializeSentry = (appName: string, allowLogs = false) => {
         }
         return event;
       },
+
+      beforeSendTransaction: redactSentryUrls,
 
       // Profiling
       profileSessionSampleRate: process.env.NODE_ENV === 'development' ? 1.0 : 0.4,

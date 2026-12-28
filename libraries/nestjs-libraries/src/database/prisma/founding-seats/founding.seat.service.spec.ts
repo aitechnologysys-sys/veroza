@@ -143,3 +143,9 @@ describe('passes through', () => {
     expect(repository.release).toHaveBeenCalledWith('sub_1', NOW);
   });
 });
+
+it('knows whether an org ever subscribed', async () => {
+  const { service, repository } = makeService({ hasEverSubscribed: jest.fn().mockResolvedValue(true) });
+  await expect(service.hasEverSubscribed('org_1')).resolves.toBe(true);
+  expect(repository.hasEverSubscribed).toHaveBeenCalledWith('org_1');
+});

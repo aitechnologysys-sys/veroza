@@ -10,6 +10,9 @@ export class BillingSubscribeDto {
 
   utm: string;
 
+  // Influencer code from a link or the checkout field; checked on the server.
+  influencerCode?: string;
+
   dub: string;
 
   datafast_session_id: string;

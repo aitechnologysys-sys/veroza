@@ -126,6 +126,7 @@ describe('app frame', () => {
     show({ tier: 'FREE' });
 
     expect(screen.getByTestId('first-billing')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Source code' })).toBeTruthy();
     expect(screen.queryByText('the page')).toBeNull();
   });
 

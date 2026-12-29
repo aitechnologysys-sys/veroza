@@ -58,12 +58,14 @@ import { AppleProvider } from '@gitroom/backend/services/auth/providers/apple.pr
 import { FarcasterProvider } from '@gitroom/backend/services/auth/providers/farcaster.provider';
 import { WalletProvider } from '@gitroom/backend/services/auth/providers/wallet.provider';
 import { OauthProvider } from '@gitroom/backend/services/auth/providers/oauth.provider';
+import { TwoStepController } from '@gitroom/backend/api/routes/two.step.controller';
 import { StripeController } from '@gitroom/backend/api/routes/stripe.controller';
 import { withoutDisabledFeatures } from '@gitroom/backend/api/feature.controllers';
 
 const clippingWidget = withoutDisabledFeatures([ClippingWidgetController]);
 const authenticatedController = withoutDisabledFeatures([
   UsersController,
+  TwoStepController,
   AnalyticsController,
   IntegrationsController,
   SettingsController,

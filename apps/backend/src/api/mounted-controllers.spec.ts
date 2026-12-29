@@ -65,6 +65,7 @@ const middlewareOf = (Module: any) => {
 
 const AUTHENTICATED_TODAY = [
   'UsersController',
+  'TwoStepController',
   'AnalyticsController',
   'IntegrationsController',
   'SettingsController',
@@ -105,6 +106,7 @@ const UNAUTHENTICATED_TODAY = [
 // What a default deployment (no flag set) serves: first-party controllers only.
 const DEFAULT_MOUNTED = [
   'UsersController',
+  'TwoStepController',
   'AnalyticsController',
   'IntegrationsController',
   'SettingsController',
@@ -253,6 +255,7 @@ describe('routes anyone can call without logging in', () => {
       'POST /auth/forgot',
       'POST /auth/forgot-return',
       'POST /auth/login',
+      'POST /auth/login/code',
       'POST /auth/oauth/:provider/exists',
       'POST /auth/oauth/:provider/redirect',
       'POST /auth/register',

@@ -18,6 +18,8 @@ import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto
 import { AuthService } from '@gitroom/backend/services/auth/auth.service';
 import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/forgot-return.password.dto';
 import { ForgotPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/forgot.password.dto';
+import { TwoStepLoginDto } from '@gitroom/nestjs-libraries/dtos/auth/two.step.dto';
+import { TwoStepError } from '@gitroom/nestjs-libraries/database/prisma/two-step/two.step.service';
 import { ResendActivationDto } from '@gitroom/nestjs-libraries/dtos/auth/resend-activation.dto';
 import { ApiTags } from '@nestjs/swagger';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
@@ -131,7 +133,7 @@ export class AuthController {
         req?.cookies?.org
       );
 
-      const { jwt, addedOrg } = await this._authService.routeAuth(
+      const { jwt, addedOrg, challenge } = await this._authService.routeAuth(
         body.provider,
         body,
         ip,
@@ -139,7 +141,63 @@ export class AuthController {
         getOrgFromCookie
       );
 
-      response.cookie('auth', jwt, {
+      if (challenge) {
+        response.status(200).json({ twoStep: challenge });
+        return;
+      }
+
+      this.sendLogin(response, jwt, addedOrg);
+    } catch (e: any) {
+      response.status(400).send(e.message);
+    }
+  }
+
+  // public, so cap the tries per client on top of the limit per account
+  @UseGuards(ThrottlerRealIpGuard)
+  @Throttle({ default: { limit: 30, ttl: 900000 } })
+  @Post('/login/code')
+  async loginWithCode(
+    @Req() req: Request,
+    @Body() body: TwoStepLoginDto,
+    @Res({ passthrough: false }) response: Response
+  ) {
+    try {
+      const { jwt, addedOrg } = await this._authService.loginWithCode(
+        body.challenge,
+        body.code,
+        this._authService.getOrgFromCookie(req?.cookies?.org)
+      );
+      this.sendLogin(response, jwt, addedOrg);
+    } catch (e: any) {
+      response
+        .status(400)
+        .send(e instanceof TwoStepError ? e.problem : 'two_step_failed');
+    }
+  }
+
+  private sendLogin(
+    response: Response,
+    jwt: string,
+    addedOrg?: { organizationId: string } | boolean | null
+  ) {
+    response.cookie('auth', jwt, {
+      domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+      ...(!process.env.NOT_SECURED
+        ? {
+            secure: true,
+            httpOnly: true,
+            sameSite: 'none',
+          }
+        : {}),
+      expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
+    });
+
+    if (process.env.NOT_SECURED) {
+      response.header('auth', jwt);
+    }
+
+    if (typeof addedOrg !== 'boolean' && addedOrg?.organizationId) {
+      response.cookie('showorg', addedOrg.organizationId, {
         domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
         ...(!process.env.NOT_SECURED
           ? {
@@ -152,34 +210,14 @@ export class AuthController {
       });
 
       if (process.env.NOT_SECURED) {
-        response.header('auth', jwt);
+        response.header('showorg', addedOrg.organizationId);
       }
-
-      if (typeof addedOrg !== 'boolean' && addedOrg?.organizationId) {
-        response.cookie('showorg', addedOrg.organizationId, {
-          domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
-          ...(!process.env.NOT_SECURED
-            ? {
-                secure: true,
-                httpOnly: true,
-                sameSite: 'none',
-              }
-            : {}),
-          expires: new Date(Date.now() + 1000 * 60 * 60 * 24 * 365),
-        });
-
-        if (process.env.NOT_SECURED) {
-          response.header('showorg', addedOrg.organizationId);
-        }
-      }
-
-      response.header('reload', 'true');
-      response.status(200).json({
-        login: true,
-      });
-    } catch (e: any) {
-      response.status(400).send(e.message);
     }
+
+    response.header('reload', 'true');
+    response.status(200).json({
+      login: true,
+    });
   }
 
   @Post('/forgot')

@@ -1,11 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { Provider, User } from '@prisma/client';
+import { Provider } from '@prisma/client';
 import { CreateOrgUserDto } from '@gitroom/nestjs-libraries/dtos/auth/create.org.user.dto';
 import { LoginUserDto } from '@gitroom/nestjs-libraries/dtos/auth/login.user.dto';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
 import { AuthProviderManager } from '@gitroom/backend/services/auth/providers/providers.manager';
+import {
+  createActivation,
+  createLogin,
+  createReset,
+  readActivation,
+  readReset,
+} from '@gitroom/backend/services/auth/session.token';
 import dayjs from 'dayjs';
 import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/forgot-return.password.dto';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
@@ -70,11 +77,13 @@ export class AuthService {
               )
             : false;
 
-        const obj = { addedOrg, jwt: await this.jwt(create.users[0].user) };
+        const obj = { addedOrg, jwt: createLogin(create.users[0].user) };
         await this._emailService.sendEmailSync(
           body.email,
           'Activate your account',
-          `Click <a href="${process.env.FRONTEND_URL}/auth/activate/${obj.jwt}">here</a> to activate your account`
+          `Click <a href="${process.env.FRONTEND_URL}/auth/activate/${createActivation(
+            create.users[0].user
+          )}">here</a> to activate your account`
         );
         return obj;
       }
@@ -104,7 +113,7 @@ export class AuthService {
         throw new Error('User is not activated');
       }
 
-      return { addedOrg, jwt: await this.jwt(user) };
+      return { addedOrg, jwt: createLogin(user) };
     }
 
     const user = await this.loginOrRegisterProvider(
@@ -123,7 +132,7 @@ export class AuthService {
             addToOrg.role
           )
         : false;
-    return { addedOrg, jwt: await this.jwt(user) };
+    return { addedOrg, jwt: createLogin(user) };
   }
 
   public getOrgFromCookie(cookie?: string) {
@@ -240,10 +249,7 @@ export class AuthService {
       return false;
     }
 
-    const resetValues = AuthChecker.signJWT({
-      id: user.id,
-      expires: dayjs().add(20, 'minutes').format('YYYY-MM-DD HH:mm:ss'),
-    });
+    const resetValues = createReset(user);
 
     await this._emailService.sendEmailSync(
       user.email,
@@ -252,12 +258,11 @@ export class AuthService {
     );
   }
 
-  forgotReturn(body: ForgotReturnPasswordDto) {
-    const user = AuthChecker.verifyJWT(body.token) as {
-      id: string;
-      expires: string;
-    };
-    if (typeof user.id !== 'string' || dayjs(user.expires).isBefore(dayjs())) {
+  async forgotReturn(body: ForgotReturnPasswordDto) {
+    const reset = readReset(body.token);
+    const user = reset && (await this._userService.getUserById(reset.id));
+    // a link is used once: the reset it makes ends the links sent before it
+    if (!user || AuthChecker.issuedBefore(reset, user.sessionsValidAfter)) {
       return false;
     }
 
@@ -265,24 +270,18 @@ export class AuthService {
   }
 
   async activate(code: string, tracking: string) {
-    const user = AuthChecker.verifyJWT(code) as {
-      id: string;
-      activated: boolean;
-      email: string;
-    };
-    if (user.id && !user.activated) {
-      const getUserAgain = await this._userService.getUserByEmail(user.email);
-      if (getUserAgain.activated) {
-        return false;
-      }
-      await this._userService.activateUser(user.id);
-      user.activated = true;
-      this._track('register', user.email, tracking).catch((err) => {});
-      await NewsletterService.register(user.email);
-      return this.jwt(user as any);
+    const activation = readActivation(code);
+    const user =
+      activation &&
+      (await this._userService.getUserByEmail(activation.email));
+    if (!user || user.activated || user.id !== activation.id) {
+      return false;
     }
 
-    return false;
+    await this._userService.activateUser(activation.id);
+    this._track('register', user.email, tracking).catch((err) => {});
+    await NewsletterService.register(user.email);
+    return createLogin(user);
   }
 
   async resendActivationEmail(email: string) {
@@ -296,12 +295,12 @@ export class AuthService {
       throw new Error('Account is already activated');
     }
 
-    const jwt = await this.jwt(user);
-
     await this._emailService.sendEmailSync(
       user.email,
       'Activate your account',
-      `Click <a href="${process.env.FRONTEND_URL}/auth/activate/${jwt}">here</a> to activate your account`
+      `Click <a href="${process.env.FRONTEND_URL}/auth/activate/${createActivation(
+        user
+      )}">here</a> to activate your account`
     );
 
     return true;
@@ -353,16 +352,9 @@ export class AuthService {
               addToOrg.role
             )
           : false;
-      return { jwt: await this.jwt(checkExists), addedOrg };
+      return { jwt: createLogin(checkExists), addedOrg };
     }
 
     return { token };
-  }
-
-  private async jwt(user: User) {
-    if (user.password) {
-      delete user.password;
-    }
-    return AuthChecker.signJWT(user);
   }
 }

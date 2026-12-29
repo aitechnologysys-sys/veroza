@@ -865,7 +865,7 @@
   "two_step_login_text": "Abra o seu app autenticador e digite o código de 6 dígitos. Perdeu o celular? Use um código de reserva.",
   "two_step_code": "Código",
   "two_step_back": "Voltar para o login",
-  "two_step_wrong_code": "Esse código não está certo. Verifique a hora do celular e tente de novo.",
+  "two_step_wrong_code": "Esse código não está certo ou já foi usado. Espere o próximo e tente de novo.",
   "two_step_wrong_password": "Essa senha não está certa.",
   "two_step_wrong_proof": "Essa senha ou esse código não está certo.",
   "two_step_too_many": "Tentativas demais. Espere uma hora e tente de novo.",

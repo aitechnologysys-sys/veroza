@@ -29,6 +29,9 @@ const useTwoStepStatus = (shown: boolean) => {
   });
 };
 
+// The form that had the focus is gone when the backup codes appear.
+const focusOnce = (element: HTMLElement | null) => element?.focus();
+
 const TwoStepComponent = () => {
   const t = useT();
   const user = useUser();
@@ -63,6 +66,12 @@ const TwoStepComponent = () => {
       const answer = await response.json().catch(() => ({}));
       if (response.status < 400) {
         return answer;
+      }
+      if (answer.message === 'two_step_expired') {
+        // turned off in another tab: show how it is now
+        goTo('idle');
+        mutate();
+        return null;
       }
       setProblem(
         response.status === 429 ? 'two_step_too_many' : String(answer.message)
@@ -224,7 +233,12 @@ const TwoStepComponent = () => {
 
       {step === 'codes' && (
         <div className="flex flex-col gap-[16px]">
-          <div className="text-[14px]" role="status">
+          <div
+            className="text-[14px] outline-none"
+            role="status"
+            tabIndex={-1}
+            ref={focusOnce}
+          >
             {t(
               'two_step_save_codes',
               "Save these backup codes now. Each one works once, if you lose your phone. We can't show them again."

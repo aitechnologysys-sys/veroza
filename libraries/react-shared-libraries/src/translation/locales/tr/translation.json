@@ -865,7 +865,7 @@
   "two_step_login_text": "Doğrulama uygulamanı aç ve 6 haneli kodu yaz. Telefonunu mu kaybettin? Yedek kod kullan.",
   "two_step_code": "Kod",
   "two_step_back": "Girişe dön",
-  "two_step_wrong_code": "Bu kod doğru değil. Telefonunun saatini kontrol edip tekrar dene.",
+  "two_step_wrong_code": "Bu kod doğru değil veya daha önce kullanıldı. Bir sonrakini bekleyip tekrar dene.",
   "two_step_wrong_password": "Bu şifre doğru değil.",
   "two_step_wrong_proof": "Bu şifre veya kod doğru değil.",
   "two_step_too_many": "Çok fazla deneme. Bir saat bekle, sonra tekrar dene.",

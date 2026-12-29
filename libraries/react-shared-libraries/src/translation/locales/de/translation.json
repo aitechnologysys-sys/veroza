@@ -865,7 +865,7 @@
   "two_step_login_text": "Öffne deine Authenticator-App und gib den 6-stelligen Code ein. Handy verloren? Nimm einen Backup-Code.",
   "two_step_code": "Code",
   "two_step_back": "Zurück zur Anmeldung",
-  "two_step_wrong_code": "Der Code stimmt nicht. Prüfe die Uhrzeit auf deinem Handy und versuche es noch einmal.",
+  "two_step_wrong_code": "Der Code stimmt nicht oder wurde schon benutzt. Warte auf den nächsten und versuche es noch einmal.",
   "two_step_wrong_password": "Das Passwort stimmt nicht.",
   "two_step_wrong_proof": "Das Passwort oder der Code stimmt nicht.",
   "two_step_too_many": "Zu viele Versuche. Warte eine Stunde und versuche es dann noch einmal.",

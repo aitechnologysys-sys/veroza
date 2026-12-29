@@ -865,7 +865,7 @@
   "two_step_login_text": "인증 앱을 열고 6자리 코드를 입력하세요. 휴대폰을 잃어버렸나요? 백업 코드를 사용하세요.",
   "two_step_code": "코드",
   "two_step_back": "로그인으로 돌아가기",
-  "two_step_wrong_code": "코드가 맞지 않습니다. 휴대폰 시간을 확인하고 다시 시도하세요.",
+  "two_step_wrong_code": "코드가 맞지 않거나 이미 사용되었습니다. 다음 코드를 기다렸다가 다시 시도하세요.",
   "two_step_wrong_password": "비밀번호가 맞지 않습니다.",
   "two_step_wrong_proof": "비밀번호 또는 코드가 맞지 않습니다.",
   "two_step_too_many": "시도 횟수가 너무 많습니다. 한 시간 뒤에 다시 시도하세요.",

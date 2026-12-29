@@ -865,7 +865,7 @@
   "two_step_login_text": "Ouvrez votre application d'authentification et saisissez le code à 6 chiffres. Téléphone perdu ? Utilisez un code de secours.",
   "two_step_code": "Code",
   "two_step_back": "Retour à la connexion",
-  "two_step_wrong_code": "Ce code n'est pas correct. Vérifiez l'heure de votre téléphone et réessayez.",
+  "two_step_wrong_code": "Ce code n'est pas correct ou a déjà été utilisé. Attendez le suivant et réessayez.",
   "two_step_wrong_password": "Ce mot de passe n'est pas correct.",
   "two_step_wrong_proof": "Ce mot de passe ou ce code n'est pas correct.",
   "two_step_too_many": "Trop d'essais. Attendez une heure, puis réessayez.",

@@ -75,7 +75,7 @@ it('with two-step it asks for the code and sends it with the challenge', async (
 });
 
 it.each([
-  [answer(400, 'two_step_wrong_code'), 'That code is not right. Check the time on your phone and try again.'],
+  [answer(400, 'two_step_wrong_code'), 'That code is not right, or was already used. Wait for the next one and try again.'],
   [answer(429, ''), 'Too many tries. Wait an hour, then try again.'],
   [answer(400, 'two_step_expired'), 'This took too long. Sign in again.'],
   [answer(500, 'oops'), 'Something went wrong. Try again.'],

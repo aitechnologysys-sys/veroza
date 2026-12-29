@@ -62,6 +62,7 @@ it('turns on: password, QR code, first code, then the backup codes once', async 
   expect(await screen.findByText(CODES[0])).toBeTruthy();
   expect(mockPost).toHaveBeenLastCalledWith('enable', { code: '123456' });
   expect(screen.queryByRole('img')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('status'));
 
   press('Copy');
   expect(mockCopy).toHaveBeenCalledWith(CODES.join('\n'));
@@ -110,6 +111,17 @@ it.each([
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message));
   press('Cancel');
   expect(screen.getByRole('button', { name: 'Turn off' })).toBeTruthy();
+});
+
+it('shows that it is off when it was turned off in another tab', async () => {
+  show(true);
+  fireEvent.click(await screen.findByRole('button', { name: 'New backup codes' }));
+  mockPost.mockResolvedValueOnce({ status: 400, message: 'two_step_expired' });
+  mockState.status = { enabled: false, backupCodesLeft: 0 };
+  type('Your password, or a code', 'secret');
+  press('Continue');
+
+  expect(await screen.findByRole('button', { name: 'Turn on' })).toBeTruthy();
 });
 
 it.each([

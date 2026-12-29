@@ -10,7 +10,7 @@ export const useTwoStepProblem = () => {
     ({
       two_step_wrong_code: t(
         'two_step_wrong_code',
-        'That code is not right. Check the time on your phone and try again.'
+        'That code is not right, or was already used. Wait for the next one and try again.'
       ),
       two_step_wrong_password: t(
         'two_step_wrong_password',

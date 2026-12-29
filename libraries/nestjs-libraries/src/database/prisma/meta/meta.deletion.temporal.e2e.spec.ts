@@ -16,6 +16,7 @@
  *   META_E2E_TEMPORAL_ADDRESS=localhost:57233 \
  *   pnpm exec jest -c jest.unit.config.js meta.deletion.temporal --runInBand
  */
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { createHmac, randomUUID } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
@@ -119,7 +120,8 @@ describeTemporal('Meta deletion through a real Temporal server (e2e)', () => {
       wrap(prisma),
       wrap(prisma),
       wrap(prisma),
-      wrap(prisma)
+      wrap(prisma),
+      new EncryptionService()
     );
     analyticsCache = new AnalyticsCacheService(redis as any);
 

@@ -17,6 +17,7 @@
  *   META_E2E_REDIS_URL=redis://localhost:56379 \
  *   pnpm exec jest -c jest.unit.config.js meta.deletion.e2e
  */
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { createHmac, randomUUID } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
@@ -115,7 +116,8 @@ describeE2E('Meta deletion lifecycle (e2e)', () => {
       wrap(prisma),
       wrap(prisma),
       wrap(prisma),
-      wrap(prisma)
+      wrap(prisma),
+      new EncryptionService()
     );
     const deletionRepository = new MetaDeletionRepository(wrap(prisma));
     const analyticsCache = new AnalyticsCacheService(redis as any);

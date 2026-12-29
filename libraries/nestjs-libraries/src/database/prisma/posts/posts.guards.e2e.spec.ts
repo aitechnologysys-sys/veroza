@@ -3,6 +3,7 @@
  * Skipped unless DB_E2E_DATABASE_URL points at a throwaway database with the
  * schema pushed (CI does this; locally see the test-local skill).
  */
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { randomUUID } from 'crypto';
 import { PostApprovalStatus, PrismaClient, State } from '@prisma/client';
 import { PostsRepository } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.repository';
@@ -19,7 +20,7 @@ describeDb('Hourly sweep for missed posts (real Postgres)', () => {
   beforeAll(() => {
     prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
     const wrap = { model: prisma } as any;
-    repository = new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap);
+    repository = new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap, new EncryptionService());
   });
 
   afterAll(() => prisma.$disconnect());
@@ -69,7 +70,7 @@ describeDb('Posts that need the client (real Postgres)', () => {
   beforeAll(() => {
     prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
     const wrap = { model: prisma } as any;
-    repository = new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap);
+    repository = new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap, new EncryptionService());
   });
 
   afterAll(() => prisma.$disconnect());

@@ -14,10 +14,21 @@ export class IntegrationsActivity {
 
   @ActivityMethod()
   async getIntegrationsById(id: string, orgId: string) {
-    return this._integrationService.getIntegrationById(orgId, id);
+    return this._integrationService.encryptTokens(
+      await this._integrationService.getIntegrationById(orgId, id)
+    );
   }
 
   async refreshToken(integration: Integration) {
-    return this._refreshIntegrationService.refresh(integration);
+    return this._integrationService.encryptRefresh(
+      await this._refreshIntegrationService.refresh(
+        await this._integrationService.decryptTokens(integration)
+      )
+    );
+  }
+
+  @ActivityMethod()
+  async encryptStoredTokens(afterId?: string) {
+    return this._integrationService.encryptStoredTokens(afterId);
   }
 }

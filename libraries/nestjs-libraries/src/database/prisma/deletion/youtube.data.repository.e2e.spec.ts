@@ -5,6 +5,7 @@
  * Skipped unless DB_E2E_DATABASE_URL points at a throwaway database with the
  * schema pushed (CI does this).
  */
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { randomUUID } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import { YouTubeDataRepository } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.repository';
@@ -51,7 +52,7 @@ describeDb('YouTubeDataRepository notifications (real Postgres)', () => {
   beforeAll(() => {
     prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
     const wrap = { model: prisma } as any;
-    repository = new YouTubeDataRepository(wrap, wrap, wrap, wrap, prisma as any);
+    repository = new YouTubeDataRepository(wrap, wrap, wrap, wrap, prisma as any, new EncryptionService());
   });
 
   afterAll(async () => {
@@ -227,8 +228,8 @@ describeDb('YouTubeDataRepository grants, windows and requests (real Postgres)',
   beforeAll(() => {
     prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
     const wrap = { model: prisma } as any;
-    repository = new YouTubeDataRepository(wrap, wrap, wrap, wrap, prisma as any);
-    integrations = new IntegrationRepository(wrap, wrap, wrap, wrap, wrap, wrap);
+    repository = new YouTubeDataRepository(wrap, wrap, wrap, wrap, prisma as any, new EncryptionService());
+    integrations = new IntegrationRepository(wrap, wrap, wrap, wrap, wrap, wrap, new EncryptionService());
   });
 
   afterAll(async () => {

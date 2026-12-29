@@ -138,8 +138,10 @@ export class EncryptionService implements OnModuleInit {
     return this.changeFields(row, fields, (value) => this.decrypt(value));
   }
 
-  // Postaryx: for deletions. A damaged value cannot be used at the platform
-  // anyway, and must not stop the deletion: it is read as empty.
+  // Postaryx: how the repositories read a channel. A damaged value is read as
+  // empty, so the channel fails at the platform like any other bad token and can
+  // still be disconnected or connected again. A wrong key stops the app at the
+  // start (encryption/stored.tokens.ts).
   async decryptReadable<T extends object>(row: T, fields: readonly (keyof T)[]) {
     return this.changeFields(row, fields, (value) =>
       this.decrypt(value).catch((err) => {

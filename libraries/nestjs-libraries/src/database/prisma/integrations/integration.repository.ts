@@ -35,18 +35,11 @@ export class IntegrationRepository {
     integration: T | null
   ) {
     return integration
-      ? this._encryptionService.decryptFields(
+      ? this._encryptionService.decryptReadable(
           integration,
           integrationEncryptedFields
         )
       : integration;
-  }
-
-  private readableTokens<T extends Partial<Integration>>(row: T) {
-    return this._encryptionService.decryptReadable(
-      row,
-      integrationEncryptedFields
-    );
   }
 
   getMentions(platform: string, q: string) {
@@ -1278,7 +1271,7 @@ export class IntegrationRepository {
       },
     });
 
-    return Promise.all(rows.map((row) => this.readableTokens(row)));
+    return Promise.all(rows.map((row) => this.decryptTokens(row)));
   }
 
   /**
@@ -1301,7 +1294,7 @@ export class IntegrationRepository {
       },
     });
 
-    return Promise.all(rows.map((row) => this.readableTokens(row)));
+    return Promise.all(rows.map((row) => this.decryptTokens(row)));
   }
 
   /**

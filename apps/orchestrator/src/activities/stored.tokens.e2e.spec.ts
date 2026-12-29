@@ -257,6 +257,26 @@ describeDb('stored social tokens (real Postgres)', () => {
     error.mockRestore();
   });
 
+  it('a damaged token counts as a bad one: the channel can be posted, connected again and disconnected', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const wrap = { model: prisma } as any;
+    const posts = new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap, encryption);
+    const damaged = await raw({ internalId: 'a', token: 'enc:v1:x:y', refreshToken: 'enc:v1:x:y' });
+    const saved = await prisma.post.create({
+      data: { organizationId: org, integrationId: damaged.id, content: 'x', group: randomUUID(), publishDate: new Date() },
+    });
+    expect((await posts.getPostById(saved.id, org))!.integration).toMatchObject({ token: '', refreshToken: '' });
+
+    expect((await repository.getIntegrationByInternalId(org, 'a'))!.token).toBe('');
+    await connect('a', 'access-new');
+    expect((await repository.getIntegrationById(org, damaged.id))!.token).toBe('access-new');
+
+    await prisma.integration.update({ where: { id: damaged.id }, data: { token: 'enc:v1:x:y' } });
+    await services().integrations.deleteChannel(org, damaged.id);
+    expect(await row(damaged.id)).toMatchObject({ token: '', deletedAt: expect.any(Date) });
+    error.mockRestore();
+  });
+
   it('reads analytics with the real token, also right after a refresh', async () => {
     const { id } = await connect('a', 'access-1', 'refresh-1');
     const { platform, integrations } = services();
@@ -424,6 +444,13 @@ describeDb('stored social tokens (real Postgres)', () => {
       await expect(decryptStoredTokens(scope(prisma), true)).resolves.toMatchObject({ decrypted: 2 });
       expect(await row(plain.id)).toMatchObject({ token: 'access', refreshToken: 'refresh', updatedAt: old });
       expect((await row(half.id)).token).toBe('done');
+    });
+
+    it('encrypting does not overwrite a token the app refreshed in the meantime', async () => {
+      const readBefore = await raw({ token: 'access' });
+      await prisma.integration.update({ where: { id: readBefore.id }, data: { token: 'newer' } });
+      await expect(repository.encryptStoredTokens(readBefore)).resolves.toBe(false);
+      expect((await row(readBefore.id)).token).toBe('newer');
     });
 
     it('counts a channel it cannot store and goes on with the next', async () => {

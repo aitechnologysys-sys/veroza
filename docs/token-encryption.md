@@ -18,7 +18,16 @@ The design is upstream Postiz's (`4ff97adfa`, `60d0cf108`): same settings, same 
 
 **The key.** Losing it means every channel has to be connected again. Changing it has the same effect: only one key is supported. Keep a copy in the password manager of both founders, not next to the database backups.
 
-With a wrong or missing key the backend and the orchestrator refuse to start and say so, instead of telling customers to reconnect.
+With a wrong or missing key the backend and the orchestrator refuse to start and say so, instead of telling customers to reconnect. They try the five channels that changed last; one readable channel is enough. A copy of the production database elsewhere also needs the key, or its tokens blanked first.
+
+**If the key is lost for good,** and only then: back up, stop the app, blank the tokens that can't be read, then start with a new key. Every channel then asks to be reconnected. YouTube channels that are not reconnected within 7 days are deleted, so tell customers the same day.
+
+```bash
+docker exec -i postaryx-postgres sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+UPDATE "Integration" SET "token" = '', "refreshToken" = '', "refreshNeeded" = true
+WHERE "token" LIKE 'enc:v1:%' OR "refreshToken" LIKE 'enc:v1:%';
+SQL
+```
 
 ## Turning it on (production, by hand)
 
@@ -79,14 +88,14 @@ Run these in the folder with `docker-compose.yaml`. Back up the database first (
    ```
 
    If it lists `changedMeanwhile`, run it again. `unreadable` channels are damaged and have to be reconnected.
-3. When `status` shows `encrypted: 0`, wait a day so running posts finish, then remove the settings or go back to the older image.
+3. When `status` shows `encrypted: 0`, wait a day so running posts finish, then remove the settings or go back to the older image. A post that is still waiting to add a delayed comment also carries an encrypted token: if a customer uses comment delays longer than a day, stay on read-only until those are out.
 
 ## What is not encrypted by this
 
 - `customInstanceDetails` is encrypted already, with `JWT_SECRET`.
 - `Organization.apiKey`, `GitHub.token`, `ThirdParty.apiKey` and the OAuth app tables.
 - YouTube tokens waiting in Redis for a second try to revoke them at Google, for a few days after a channel is deleted.
-- Temporal histories from before step 3, until their 72 hours are over.
+- Temporal histories from before step 3. Those of posts go 72 hours after the post is done. The token refresh job of a Threads or Instagram (standalone) channel never ends, so its old history keeps a plain token until that channel is reconnected. Temporal has its own database: say "encrypted in our database", not "nowhere stored plain".
 
 ## Our additions to upstream
 
@@ -95,7 +104,7 @@ Run these in the folder with `docker-compose.yaml`. Back up the database first (
 | Activities return tokens encrypted (`encryptTokens`, `encryptRefresh`) | Upstream still keeps plain tokens in Temporal's history; its commit calls that the second step |
 | `YouTubeDataRepository` and the two Meta deletion lookups decrypt | Files or queries upstream does not have |
 | The YouTube check for a shared Google login compares decrypted tokens | The same token is stored as a different value on every channel |
-| `decryptReadable` | One damaged token must not stop a deletion |
+| `decryptReadable`, used by every repository read | One damaged token behaves like any bad token: the post fails with a message, and the channel can be disconnected or reconnected. Upstream throws |
 | `PostsRepository.inTransaction` passes the service on | Ours, used by client approvals |
 | `encryption/stored.tokens.ts` and `apps/backend/src/stored.tokens.ts` | The start check, `status` and the way back |
 | No `aws-kms` provider | Needs a package we do not use. The next sync brings it |

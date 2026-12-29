@@ -543,6 +543,10 @@ find ~/backups -name 'postaryx-*.dump' -mtime +4 -delete   # anything older left
 | One feature broken, posting and billing work | Don't roll back. Fix forward |
 | The database itself is damaged (failed partial manual change, corrupted data) | Restore the backup (last section below). This loses everything written since C5 |
 
+> **Stop: is `ENCRYPTION_PROVIDER` set?** Then never start an image from before token encryption, also not after
+> restoring a backup: it can't read the stored tokens, no post goes out and channels ask to be reconnected.
+> First do "Going back" in [`token-encryption.md`](./token-encryption.md), or roll back to an image that has it.
+
 Roll back quickly or not at all. Posts scheduled by the new code start on
 `postWorkflowV112`, which the old worker doesn't know. They don't publish while the
 old code runs, and they resume when the new code is back.

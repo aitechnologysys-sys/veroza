@@ -85,7 +85,7 @@ export class PostsRepository {
     return post?.integration
       ? {
           ...post,
-          integration: await this._encryptionService.decryptFields(
+          integration: await this._encryptionService.decryptReadable(
             post.integration,
             integrationEncryptedFields
           ),

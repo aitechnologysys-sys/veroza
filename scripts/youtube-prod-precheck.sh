@@ -61,6 +61,7 @@ BEGIN READ ONLY;
 SET LOCAL statement_timeout = '60s';
 
 -- R1: deleted YouTube rows that still share a refresh token with a live row
+-- (only tokens stored plain: encrypted ones never look equal, see docs/token-encryption.md)
 SELECT 'R1', count(*)
 FROM "Integration" d
 JOIN "Integration" l
@@ -187,7 +188,7 @@ echo "Mode:      BEGIN READ ONLY ... ROLLBACK (nothing was changed)"
 echo
 
 if (( r1 == 0 )); then
-  verdict OK R1 "Deleted channels still sharing a token with a live channel: 0" \
+  verdict OK R1 "Deleted channels still sharing a plain token with a live channel: 0 (encrypted tokens are not compared)" \
     "Nothing for the first purge to revoke out from under a live channel."
 else
   verdict "LOOK CLOSER" R1 "Deleted channels still sharing a token with a live channel: $r1" \

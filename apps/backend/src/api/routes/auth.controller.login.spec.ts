@@ -139,11 +139,13 @@ describe('login with two-step', () => {
     checkCode,
     ...setup(user, {
       challengeFor: async () => 'the-challenge',
-      readChallenge: (challenge: string) => (challenge === 'the-challenge' ? 'user-1' : null),
+      readChallenge: (challenge: string) => (challenge === 'old' ? null : 'user-1'),
       checkCode,
     }),
   });
-  const code = (challenge = 'the-challenge') => ({ challenge, code: '123456' });
+  const code = (
+    challenge = AuthChecker.signJWT({ purpose: 'two-step', twoStepUserId: 'user-1' })
+  ) => ({ challenge, code: '123456' });
 
   it('a right password gives a challenge, and no login or team', async () => {
     const { controller, response, addUserToOrg } = withTwoStep();

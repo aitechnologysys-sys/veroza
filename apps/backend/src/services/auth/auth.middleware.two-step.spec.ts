@@ -33,7 +33,7 @@ it('lets a login in, and refuses a challenge', async () => {
     {} as any
   );
 
-  expect(await enter(AuthService.signJWT({ id: 'u1' }))).toHaveBeenCalled();
+  expect(await enter(AuthService.signJWT({ id: 'u1', activated: true }))).toHaveBeenCalled();
   await expect(
     enter((await service.challengeFor('u1'))!)
   ).rejects.toBeTruthy();

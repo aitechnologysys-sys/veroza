@@ -14,6 +14,7 @@ import { GoogleProvider } from '@gitroom/frontend/components/auth/providers/goog
 import { AppleProvider } from '@gitroom/frontend/components/auth/providers/apple.provider';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 import WalletProvider from '@gitroom/frontend/components/auth/providers/wallet.provider';
+import { TwoStepLogin } from '@gitroom/frontend/components/auth/two.step.login';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 type Inputs = {
   email: string;
@@ -25,6 +26,7 @@ export function Login() {
   const t = useT();
   const [loading, setLoading] = useState(false);
   const [notActivated, setNotActivated] = useState(false);
+  const [challenge, setChallenge] = useState('');
   const {
     isGeneral,
     appleClientId,
@@ -69,6 +71,8 @@ export function Login() {
               ? 'Your browser got a 404 when trying to contact the API, the most likely reasons for this are the NEXT_PUBLIC_BACKEND_URL is set incorrectly, or the backend is not running.'
               : `Login failed with HTTP status ${login.status}. Please check that the backend is running and reachable.`,
         });
+      } else {
+        setChallenge((await login.json()).twoStep || '');
       }
     } catch (error) {
       const errorMessage =
@@ -82,6 +86,11 @@ export function Login() {
       setLoading(false);
     }
   };
+  if (challenge) {
+    return (
+      <TwoStepLogin challenge={challenge} onBack={() => setChallenge('')} />
+    );
+  }
   return (
     <FormProvider {...form}>
       <form className="flex-1 flex" onSubmit={form.handleSubmit(onSubmit)}>

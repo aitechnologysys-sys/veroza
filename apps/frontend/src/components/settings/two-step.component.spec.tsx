@@ -1,0 +1,133 @@
+/**
+ * @jest-environment @happy-dom/jest-environment
+ */
+import { createElement } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SWRConfig } from 'swr';
+
+const mockPost = jest.fn();
+const mockCopy = jest.fn((_text: string) => true);
+const mockState: any = {};
+
+jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({
+  useFetch: () => async (url: string, options?: any) => {
+    if (!options) return { json: async () => ({ ...mockState.status }) };
+    const { status = 201, ...body } = await mockPost(url.split('/').pop(), JSON.parse(options.body));
+    return { status, json: async () => body };
+  },
+}));
+jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({
+  useT: () => (_key: string, fallback: string) => fallback,
+}));
+jest.mock('@gitroom/react/translation/translated-label', () => ({ TranslatedLabel: ({ label }: any) => label }));
+jest.mock('@gitroom/frontend/components/layout/user.context', () => ({ useUser: () => mockState.user }));
+jest.mock('copy-to-clipboard', () => ({ __esModule: true, default: (text: string) => mockCopy(text) }));
+
+import TwoStepComponent from '@gitroom/frontend/components/settings/two-step.component';
+
+const CODES = ['AAAA-BBBB-CCCC', 'DDDD-EEEE-FFFF'];
+
+const show = (enabled: boolean, user: any = {}) => {
+  mockState.status = { enabled, backupCodesLeft: enabled ? 7 : 0 };
+  mockState.user = { providerName: 'LOCAL', ...user };
+  return render(
+    createElement(SWRConfig, { value: { provider: () => new Map() } }, createElement(TwoStepComponent))
+  );
+};
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+beforeEach(() => {
+  mockPost.mockReset();
+  mockCopy.mockClear();
+});
+afterEach(cleanup);
+
+it('turns on: password, QR code, first code, then the backup codes once', async () => {
+  show(false);
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+
+  mockPost.mockResolvedValueOnce({ secret: 'ABCDEFGH', qr: 'data:image/png;base64,x' });
+  type('Your password', 'secret');
+  press('Continue');
+  expect((await screen.findByRole('img')).getAttribute('src')).toBe('data:image/png;base64,x');
+  expect(screen.getByText('ABCD EFGH')).toBeTruthy();
+  expect(mockPost).toHaveBeenLastCalledWith('start', { password: 'secret' });
+
+  mockPost.mockResolvedValueOnce({ backupCodes: CODES });
+  mockState.status = { enabled: true, backupCodesLeft: 2 };
+  type('6-digit code from the app', '123456');
+  press('Continue');
+  expect(await screen.findByText(CODES[0])).toBeTruthy();
+  expect(mockPost).toHaveBeenLastCalledWith('enable', { code: '123456' });
+  expect(screen.queryByRole('img')).toBeNull();
+
+  press('Copy');
+  expect(mockCopy).toHaveBeenCalledWith(CODES.join('\n'));
+  expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+
+  press('I have saved them');
+  expect(screen.queryByText(CODES[0])).toBeNull();
+  expect(await screen.findByText('Backup codes left: 2')).toBeTruthy();
+});
+
+it('makes new backup codes', async () => {
+  show(true);
+  fireEvent.click(await screen.findByRole('button', { name: 'New backup codes' }));
+  mockPost.mockResolvedValueOnce({ backupCodes: CODES });
+  type('Your password, or a code', 'secret');
+  press('Continue');
+
+  expect(await screen.findByText(CODES[1])).toBeTruthy();
+  expect(mockPost).toHaveBeenLastCalledWith('backup-codes', { proof: 'secret' });
+});
+
+it('turns off', async () => {
+  show(true);
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+  mockPost.mockResolvedValueOnce({ enabled: false });
+  mockState.status = { enabled: false, backupCodesLeft: 0 };
+  type('Your password, or a code', '123456');
+  press('Turn off');
+
+  expect(await screen.findByRole('button', { name: 'Turn on' })).toBeTruthy();
+  expect(mockPost).toHaveBeenLastCalledWith('disable', { proof: '123456' });
+});
+
+it.each([
+  ['Turn off', { status: 400, message: 'two_step_wrong_proof' }, 'That password or code is not right.'],
+  ['New backup codes', { status: 429, message: 'x' }, 'Too many tries. Wait an hour, then try again.'],
+  ['Turn off', null, 'Something went wrong. Try again.'],
+])('%s: a problem is shown and nothing changes (%#)', async (action, response, message) => {
+  show(true);
+  fireEvent.click(await screen.findByRole('button', { name: action }));
+  if (response) mockPost.mockResolvedValueOnce(response);
+  else mockPost.mockRejectedValueOnce(new Error('offline'));
+  type('Your password, or a code', 'nope');
+  fireEvent.submit(screen.getByLabelText('Your password, or a code').closest('form')!);
+
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message));
+  press('Cancel');
+  expect(screen.getByRole('button', { name: 'Turn off' })).toBeTruthy();
+});
+
+it.each([
+  ['a wrong password', 'start', 'two_step_wrong_password', 'That password is not right.'],
+])('%s does not show a QR code', async (_name, _path, problem, message) => {
+  show(false);
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+  mockPost.mockResolvedValueOnce({ status: 400, message: problem });
+  type('Your password', 'nope');
+  press('Continue');
+
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message));
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
+it.each([{ providerName: 'GOOGLE' }, { impersonate: true }])('is not shown for %p', async (user) => {
+  const { container } = show(false, user);
+  await new Promise((done) => setTimeout(done, 20));
+
+  expect(container.textContent).toBe('');
+});

@@ -7,6 +7,7 @@ dayjs.extend(utc);
 
 import { NestFactory } from '@nestjs/core';
 import { armStartupWatchdog } from '@gitroom/nestjs-libraries/helpers/startup.watchdog';
+import { checkStoredTokens } from '@gitroom/nestjs-libraries/encryption/stored.tokens';
 import { AppModule } from '@gitroom/orchestrator/app.module';
 import * as dns from 'node:dns';
 dns.setDefaultResultOrder('ipv4first');
@@ -17,6 +18,7 @@ dns.setDefaultResultOrder('ipv4first');
 const disarmWatchdog = armStartupWatchdog('orchestrator');
 
 async function bootstrap() {
+  await checkStoredTokens();
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
   const port = process.env.ORCHESTRATOR_PORT || 3002;

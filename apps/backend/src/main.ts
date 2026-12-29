@@ -13,6 +13,7 @@ import cookieParser from 'cookie-parser';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { armStartupWatchdog } from '@gitroom/nestjs-libraries/helpers/startup.watchdog';
+import { checkStoredTokens } from '@gitroom/nestjs-libraries/encryption/stored.tokens';
 import { AppModule } from './app.module';
 
 import { SubscriptionExceptionFilter } from '@gitroom/backend/services/auth/permissions/subscription.exception';
@@ -26,6 +27,7 @@ import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
 const disarmWatchdog = armStartupWatchdog('backend');
 
 async function start() {
+  await checkStoredTokens();
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
     cors: {

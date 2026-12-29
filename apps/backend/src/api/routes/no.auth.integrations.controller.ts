@@ -403,6 +403,7 @@ export class NoAuthIntegrationsController {
     );
     if (
       !integration ||
+      integration.deletedAt ||
       integration.internalId !== internalId ||
       integration.providerIdentifier !== provider
     ) {

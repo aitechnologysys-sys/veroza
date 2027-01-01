@@ -30,6 +30,11 @@ jest.mock('@gitroom/nestjs-libraries/integrations/integration.manager', () => ({
   IntegrationManager: class IntegrationManager {},
 }));
 
+// The wait for a concurrent refresh sleeps between reads; don't make tests wait.
+jest.mock('@gitroom/helpers/utils/timer', () => ({
+  timer: jest.fn(async () => undefined),
+}));
+
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 
 const INTEGRATION = {
@@ -172,6 +177,8 @@ describe('refresh — providers that can refresh', () => {
       .calls[0] as any[];
     // internalId is preserved, so the upsert lands on the existing row.
     expect(args[6]).toBe('17841400000000001');
+    // no picture, or it is uploaded again before the tokens are saved
+    expect(args[4]).toBeUndefined();
   });
 
   it('falls back to reconnection when the exchange yields nothing', async () => {
@@ -211,6 +218,124 @@ describe('default capability', () => {
     await service.refresh(INTEGRATION);
 
     expect(provider.refreshToken).toHaveBeenCalled();
+  });
+});
+
+// TikTok from 31 Jan 2027: a refresh returns a new refresh token and the old
+// one stops working.
+describe('RefreshIntegrationService — refresh token rotation', () => {
+  const HOUR = 3600 * 1000;
+
+  const build = () => {
+    const row: any = {
+      ...INTEGRATION,
+      providerIdentifier: 'tiktok',
+      token: 'access-0',
+      refreshToken: 'refresh-0',
+      tokenExpiration: new Date(Date.now() - HOUR),
+    };
+    let valid = 'refresh-0';
+    let count = 0;
+    const provider = {
+      identifier: 'tiktok',
+      refreshToken: jest.fn(async (token: string) => {
+        if (token !== valid) {
+          throw new Error('invalid_grant');
+        }
+        count++;
+        valid = `refresh-${count}`;
+        return {
+          accessToken: `access-${count}`,
+          refreshToken: valid,
+          expiresIn: 82800,
+          id: '1',
+          name: '',
+          username: '',
+        };
+      }),
+    };
+    const integrationService = {
+      getIntegrationById: jest.fn(async () => ({ ...row })),
+      refreshNeeded: jest.fn(async () => true),
+      informAboutRefreshError: jest.fn(async () => undefined),
+      createOrUpdateIntegration: jest.fn(async (...args: any[]) => {
+        row.token = args[8];
+        row.refreshToken = args[9];
+        row.tokenExpiration = new Date(Date.now() + args[10] * 1000);
+      }),
+    };
+    const service = new RefreshIntegrationService(
+      { getSocialIntegration: () => provider } as any,
+      integrationService as any,
+      {} as any
+    );
+    const expectNotFlagged = () => {
+      expect(integrationService.refreshNeeded).not.toHaveBeenCalled();
+      expect(integrationService.informAboutRefreshError).not.toHaveBeenCalled();
+    };
+    return { service, provider, integrationService, row, expectNotFlagged };
+  };
+
+  it('gives both of two simultaneous refreshes the new tokens and flags nothing', async () => {
+    const { service, provider, row, expectNotFlagged } = build();
+
+    const results = await Promise.all([
+      service.refresh({ ...row }),
+      service.refresh({ ...row }),
+    ]);
+
+    // both reached TikTok with the same refresh token; the second was refused
+    expect(provider.refreshToken.mock.calls).toEqual([
+      ['refresh-0'],
+      ['refresh-0'],
+    ]);
+    for (const result of results) {
+      expect(result).toMatchObject({
+        accessToken: 'access-1',
+        refreshToken: 'refresh-1',
+      });
+    }
+    expect(row.refreshToken).toBe('refresh-1');
+    expectNotFlagged();
+  });
+
+  it('reuses tokens that were refreshed after the caller read the channel', async () => {
+    const { service, provider, row, expectNotFlagged } = build();
+    const copy = { ...row };
+    await service.refresh(copy);
+
+    await expect(service.refresh(copy)).resolves.toMatchObject({
+      accessToken: 'access-1',
+    });
+
+    expect(provider.refreshToken).toHaveBeenCalledTimes(1);
+    expectNotFlagged();
+  });
+
+  it('refreshes an old copy of the channel with the stored refresh token', async () => {
+    const { service, provider, row, expectNotFlagged } = build();
+    // what the post workflow does: only the access token is updated on its copy
+    const copy = { ...row };
+    const first: any = await service.refresh(copy);
+    copy.token = first.accessToken;
+    row.tokenExpiration = new Date(Date.now() - HOUR);
+
+    await expect(service.refresh(copy)).resolves.toMatchObject({
+      accessToken: 'access-2',
+    });
+
+    expect(provider.refreshToken).toHaveBeenLastCalledWith('refresh-1');
+    expectNotFlagged();
+  });
+
+  it('still flags the channel and notifies once when the refresh token is dead', async () => {
+    const { service, integrationService, row } = build();
+    row.refreshToken = 'revoked';
+
+    await expect(service.refresh({ ...row })).resolves.toBe(false);
+
+    expect(integrationService.refreshNeeded).toHaveBeenCalledTimes(1);
+    expect(integrationService.informAboutRefreshError).toHaveBeenCalledTimes(1);
   });
 });
 

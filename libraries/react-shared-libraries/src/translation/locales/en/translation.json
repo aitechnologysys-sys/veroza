@@ -857,6 +857,7 @@
   "two_step_title": "Two-step login",
   "two_step_ask": "Ask for a code after the password",
   "two_step_off_text": "The code comes from an app on your phone. A stolen password alone is then not enough.",
+  "two_step_signs_out": "Turning it on signs out your other devices.",
   "two_step_on": "On",
   "two_step_codes_left": "Backup codes left",
   "two_step_turn_on": "Turn on",

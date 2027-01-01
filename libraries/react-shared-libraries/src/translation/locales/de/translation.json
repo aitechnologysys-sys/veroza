@@ -855,6 +855,7 @@
   "two_step_title": "Anmeldung in zwei Schritten",
   "two_step_ask": "Nach dem Passwort einen Code verlangen",
   "two_step_off_text": "Der Code kommt aus einer App auf deinem Handy. Ein gestohlenes Passwort allein reicht dann nicht mehr.",
+  "two_step_signs_out": "Beim Einschalten wirst du auf deinen anderen Geräten abgemeldet.",
   "two_step_on": "An",
   "two_step_codes_left": "Übrige Backup-Codes",
   "two_step_turn_on": "Einschalten",

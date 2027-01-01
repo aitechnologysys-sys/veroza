@@ -855,6 +855,7 @@
   "two_step_title": "Inicio de sesión en dos pasos",
   "two_step_ask": "Pedir un código después de la contraseña",
   "two_step_off_text": "El código viene de una app en tu teléfono. Así, una contraseña robada no basta.",
+  "two_step_signs_out": "Al activarlo, se cierra la sesión en tus otros dispositivos.",
   "two_step_on": "Activado",
   "two_step_codes_left": "Códigos de respaldo restantes",
   "two_step_turn_on": "Activar",

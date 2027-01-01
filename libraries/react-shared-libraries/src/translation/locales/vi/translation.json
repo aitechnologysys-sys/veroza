@@ -855,6 +855,7 @@
   "two_step_title": "Đăng nhập hai bước",
   "two_step_ask": "Hỏi mã sau mật khẩu",
   "two_step_off_text": "Mã đến từ một ứng dụng trên điện thoại của bạn. Khi đó chỉ có mật khẩu bị đánh cắp là không đủ.",
+  "two_step_signs_out": "Khi bật, bạn sẽ bị đăng xuất khỏi các thiết bị khác.",
   "two_step_on": "Đang bật",
   "two_step_codes_left": "Số mã dự phòng còn lại",
   "two_step_turn_on": "Bật",

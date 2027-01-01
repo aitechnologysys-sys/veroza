@@ -855,6 +855,7 @@
   "two_step_title": "Accesso in due passaggi",
   "two_step_ask": "Chiedi un codice dopo la password",
   "two_step_off_text": "Il codice arriva da un'app sul tuo telefono. Così una password rubata da sola non basta.",
+  "two_step_signs_out": "Attivandolo, esci da tutti gli altri tuoi dispositivi.",
   "two_step_on": "Attivo",
   "two_step_codes_left": "Codici di riserva rimasti",
   "two_step_turn_on": "Attiva",

@@ -855,6 +855,7 @@
   "two_step_title": "Login em duas etapas",
   "two_step_ask": "Pedir um código depois da senha",
   "two_step_off_text": "O código vem de um app no seu celular. Assim, uma senha roubada não basta.",
+  "two_step_signs_out": "Ao ativar, você sai dos seus outros dispositivos.",
   "two_step_on": "Ativado",
   "two_step_codes_left": "Códigos de reserva restantes",
   "two_step_turn_on": "Ativar",

@@ -855,6 +855,7 @@
   "two_step_title": "两步登录",
   "two_step_ask": "输入密码后再要求验证码",
   "two_step_off_text": "验证码来自您手机上的应用。这样，仅有被盗的密码就无法登录。",
+  "two_step_signs_out": "开启后，您的其他设备将退出登录。",
   "two_step_on": "已开启",
   "two_step_codes_left": "剩余备用码",
   "two_step_turn_on": "开启",

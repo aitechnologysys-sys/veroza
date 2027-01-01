@@ -11,6 +11,13 @@ Accounts that use Google or another provider rely on that provider's own second 
   The second count is in Redis: without Redis, people with two-step login on can't finish signing in.
 - **Turning it off, or making new backup codes,** needs a code from the app or an unused backup code. The password
   is not enough, also for someone who is still signed in. Starting the setup still asks for the password.
+- **Turning it on signs out every other device,** and ends reset links that were already sent. The browser that did
+  it gets a new login in the same answer, as after signing in: a cookie (without https also the `auth` header). That
+  login carries `keptAt`, the exact `User.sessionsValidAfter` of that moment, and `hasEnded` in `session.token.ts`
+  lets it through only while the two are equal. So another login made in the same second is still refused, and a
+  later "Sign out everywhere" or password reset ends this one too. A caller that sends its login as a header must
+  switch to the new one. If ending the logins fails, two-step is on, the backup codes are still returned, and
+  `othersSignedOut: false` makes the card say so; the person can then use "Sign out everywhere".
 - **Includes "Sign out everywhere"** (`feat/sign-out-everywhere`, PR #60, merged into this branch): the login after
   the code is made by `session.token.ts`, so it ends after 30 days without use like any other. Each token works only
   for its own `purpose`: a reset link can't skip the code, and a challenge is never a login. Merge and deploy #60 first.

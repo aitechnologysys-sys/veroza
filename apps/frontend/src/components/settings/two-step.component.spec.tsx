@@ -6,11 +6,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { SWRConfig } from 'swr';
 
 const mockPost = jest.fn();
+const mockLoad = jest.fn();
 const mockCopy = jest.fn((_text: string) => true);
 const mockState: any = {};
 
 jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({
   useFetch: () => async (url: string, options?: any) => {
+    if (!options) mockLoad();
     if (!options) return { json: async () => ({ ...mockState.status }) };
     const { status = 201, ...body } = await mockPost(url.split('/').pop(), JSON.parse(options.body));
     return { status, json: async () => body };
@@ -40,6 +42,7 @@ const type = (label: string, value: string) =>
 
 beforeEach(() => {
   mockPost.mockReset();
+  mockLoad.mockClear();
   mockCopy.mockClear();
 });
 afterEach(cleanup);
@@ -47,6 +50,7 @@ afterEach(cleanup);
 it('turns on: password, QR code, first code, then the backup codes once', async () => {
   show(false);
   fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+  expect(screen.getByText('Turning it on signs out your other devices.')).toBeTruthy();
 
   mockPost.mockResolvedValueOnce({ secret: 'ABCDEFGH', qr: 'data:image/png;base64,x' });
   type('Your password', 'secret');
@@ -55,14 +59,17 @@ it('turns on: password, QR code, first code, then the backup codes once', async 
   expect(screen.getByText('ABCD EFGH')).toBeTruthy();
   expect(mockPost).toHaveBeenLastCalledWith('start', { password: 'secret' });
 
-  mockPost.mockResolvedValueOnce({ backupCodes: CODES });
-  mockState.status = { enabled: true, backupCodesLeft: 2 };
+  mockPost.mockResolvedValueOnce({ backupCodes: CODES, othersSignedOut: true });
   type('6-digit code from the app', '123456');
   press('Continue');
   expect(await screen.findByText(CODES[0])).toBeTruthy();
   expect(mockPost).toHaveBeenLastCalledWith('enable', { code: '123456' });
   expect(screen.queryByRole('img')).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('status'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Turning it on signs out your other devices.')).toBeNull();
+  // a request with an ended login would leave the page, and the codes with it
+  expect(mockLoad).toHaveBeenCalledTimes(1);
 
   press('Copy');
   expect(mockCopy).toHaveBeenCalledWith(CODES.join('\n'));
@@ -71,6 +78,21 @@ it('turns on: password, QR code, first code, then the backup codes once', async 
   press('I have saved them');
   expect(screen.queryByText(CODES[0])).toBeNull();
   expect(await screen.findByText('Backup codes left: 2')).toBeTruthy();
+});
+
+it('still shows the backup codes when the other devices could not be signed out', async () => {
+  show(false);
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+  mockPost.mockResolvedValueOnce({ secret: 'ABCDEFGH', qr: 'data:image/png;base64,x' });
+  type('Your password', 'secret');
+  press('Continue');
+  await screen.findByRole('img');
+  mockPost.mockResolvedValueOnce({ backupCodes: CODES, othersSignedOut: false });
+  type('6-digit code from the app', '123456');
+  press('Continue');
+
+  expect(await screen.findByText(CODES[0])).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toBe('Could not sign out everywhere, please try again');
 });
 
 it('makes new backup codes', async () => {

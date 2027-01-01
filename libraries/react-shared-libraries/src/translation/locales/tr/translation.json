@@ -855,6 +855,7 @@
   "two_step_title": "İki adımlı giriş",
   "two_step_ask": "Şifreden sonra kod iste",
   "two_step_off_text": "Kod telefonundaki bir uygulamadan gelir. Böylece çalınan bir şifre tek başına yetmez.",
+  "two_step_signs_out": "Açtığında diğer cihazlarından çıkış yapılır.",
   "two_step_on": "Açık",
   "two_step_codes_left": "Kalan yedek kodlar",
   "two_step_turn_on": "Aç",

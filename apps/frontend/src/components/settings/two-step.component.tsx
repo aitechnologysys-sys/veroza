@@ -46,6 +46,7 @@ const TwoStepComponent = () => {
   const [loading, setLoading] = useState(false);
   const [setup, setSetup] = useState<{ secret: string; qr: string }>();
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
+  const [othersStay, setOthersStay] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const goTo = (next: Step) => {
@@ -84,11 +85,20 @@ const TwoStepComponent = () => {
     return null;
   };
 
-  const showCodes = (answer: { backupCodes: string[] }) => {
+  // No new request here: if this login had ended after all, its answer would
+  // leave the page and take the codes along.
+  const showCodes = (answer: {
+    backupCodes: string[];
+    othersSignedOut?: boolean;
+  }) => {
     setBackupCodes(answer.backupCodes);
+    setOthersStay(answer.othersSignedOut === false);
     setSetup(undefined);
     goTo('codes');
-    mutate();
+    mutate(
+      { enabled: true, backupCodesLeft: answer.backupCodes.length },
+      { revalidate: false }
+    );
   };
 
   const submit = async (event: FormEvent) => {
@@ -159,6 +169,14 @@ const TwoStepComponent = () => {
                   'The code comes from an app on your phone. A stolen password alone is then not enough.'
                 )}
           </div>
+          {!data.enabled && (
+            <div className="text-[12px] text-textItemBlur">
+              {t(
+                'two_step_signs_out',
+                'Turning it on signs out your other devices.'
+              )}
+            </div>
+          )}
         </div>
         {step === 'idle' &&
           (data.enabled ? (
@@ -242,6 +260,14 @@ const TwoStepComponent = () => {
               "Save these backup codes now. Each one works once, if you lose your phone. We can't show them again."
             )}
           </div>
+          {othersStay && (
+            <div role="alert" className="text-red-400 text-[12px]">
+              {t(
+                'sign_out_everywhere_failed',
+                'Could not sign out everywhere, please try again'
+              )}
+            </div>
+          )}
           <ul className="grid grid-cols-2 mobile:grid-cols-1 gap-x-[32px] gap-y-[8px] w-fit font-mono text-[14px]">
             {backupCodes.map((code) => (
               <li key={code}>{code}</li>

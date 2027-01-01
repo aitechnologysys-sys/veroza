@@ -5,7 +5,6 @@ import {
   NestMiddleware,
 } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
-import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { User } from '@prisma/client';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
@@ -15,6 +14,7 @@ import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
 import {
   createLogin,
+  hasEnded,
   readLogin,
   setLogin,
 } from '@gitroom/backend/services/auth/session.token';
@@ -79,7 +79,7 @@ export class AuthMiddleware implements NestMiddleware {
       }
 
       // signed before "sign out everywhere" or a password reset
-      if (AuthService.issuedBefore(login, user.sessionsValidAfter)) {
+      if (hasEnded(login, user.sessionsValidAfter)) {
         throw new HttpForbiddenException();
       }
 

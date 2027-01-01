@@ -855,6 +855,7 @@
   "two_step_title": "2段階ログイン",
   "two_step_ask": "パスワードの後にコードを求める",
   "two_step_off_text": "コードはスマートフォンのアプリに表示されます。パスワードが盗まれても、それだけではログインできません。",
+  "two_step_signs_out": "オンにすると、他の端末からログアウトされます。",
   "two_step_on": "オン",
   "two_step_codes_left": "残りのバックアップコード",
   "two_step_turn_on": "オンにする",

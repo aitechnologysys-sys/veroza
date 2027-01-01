@@ -35,10 +35,13 @@ const read = (token: string, purpose: Purpose) => {
     : null;
 };
 
-export const createLogin = (user: Pick<User, 'id'>) =>
+// `keptAt` is for the one browser that stays signed in when all logins of a user
+// end: the exact sessionsValidAfter of that moment. See hasEnded.
+export const createLogin = (user: Pick<User, 'id'>, keptAt?: Date) =>
   AuthService.signJWT({
     id: user.id,
     purpose: 'login',
+    ...(keptAt ? { keptAt: keptAt.getTime() } : {}),
     exp: now() + LOGIN_DAYS * DAY_IN_SECONDS,
   });
 
@@ -52,9 +55,19 @@ export const readLogin = (token: string) => {
   return {
     id: payload.id as string,
     iat: payload.iat as number,
+    keptAt: payload.keptAt as number | undefined,
     renew: payload.isOld || now() - payload.iat > DAY_IN_SECONDS,
   };
 };
+
+// Ending all logins also refuses the ones made in the same second. The kept one
+// is let through only until logins are ended again, even within that second.
+export const hasEnded = (
+  login: { iat: number; keptAt?: number },
+  sessionsValidAfter?: Date | null
+) =>
+  AuthService.issuedBefore(login, sessionsValidAfter) &&
+  login.keptAt !== sessionsValidAfter.getTime();
 
 export const createActivation = (user: Pick<User, 'id' | 'email'>) =>
   AuthService.signJWT({ id: user.id, email: user.email, purpose: 'activate' });

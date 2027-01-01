@@ -855,6 +855,7 @@
   "two_step_title": "2단계 로그인",
   "two_step_ask": "비밀번호 다음에 코드 요청",
   "two_step_off_text": "코드는 휴대폰의 앱에서 나옵니다. 비밀번호가 도난당해도 그것만으로는 로그인할 수 없습니다.",
+  "two_step_signs_out": "켜면 다른 기기에서 로그아웃됩니다.",
   "two_step_on": "켜짐",
   "two_step_codes_left": "남은 백업 코드",
   "two_step_turn_on": "켜기",

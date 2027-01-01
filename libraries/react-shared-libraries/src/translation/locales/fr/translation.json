@@ -855,6 +855,7 @@
   "two_step_title": "Connexion en deux étapes",
   "two_step_ask": "Demander un code après le mot de passe",
   "two_step_off_text": "Le code vient d'une application sur votre téléphone. Un mot de passe volé ne suffit alors plus.",
+  "two_step_signs_out": "L'activation vous déconnecte de vos autres appareils.",
   "two_step_on": "Activée",
   "two_step_codes_left": "Codes de secours restants",
   "two_step_turn_on": "Activer",

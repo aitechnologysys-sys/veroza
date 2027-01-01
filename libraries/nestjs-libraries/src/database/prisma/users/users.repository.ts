@@ -11,6 +11,9 @@ import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/emai
 import { TimezoneDto } from '@gitroom/nestjs-libraries/dtos/users/timezone.dto';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
+// Tokens carry whole seconds: this also ends a login made in the same second.
+const endOfThisSecond = () => new Date(Date.now() + 1000);
+
 @Injectable()
 export class UsersRepository {
   constructor(
@@ -234,7 +237,15 @@ export class UsersRepository {
       },
       data: {
         password: AuthService.hashPassword(password),
+        sessionsValidAfter: endOfThisSecond(),
       },
+    });
+  }
+
+  endAllSessions(id: string) {
+    return this._user.model.user.update({
+      where: { id },
+      data: { sessionsValidAfter: endOfThisSecond() },
     });
   }
 

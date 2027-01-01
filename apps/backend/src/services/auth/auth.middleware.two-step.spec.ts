@@ -5,6 +5,14 @@ jest.mock('@gitroom/nestjs-libraries/chat/mastra.service', () => ({
 
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { AuthMiddleware } from '@gitroom/backend/services/auth/auth.middleware';
+import {
+  createActivation,
+  createLogin,
+  createReset,
+  readActivation,
+  readLogin,
+  readReset,
+} from '@gitroom/backend/services/auth/session.token';
 import { TwoStepService } from '@gitroom/nestjs-libraries/database/prisma/two-step/two.step.service';
 
 const saved = process.env.JWT_SECRET;
@@ -27,14 +35,32 @@ const enter = async (auth: string) => {
   return next;
 };
 
-it('lets a login in, and refuses a challenge', async () => {
-  const service = new TwoStepService(
-    { find: async () => ({ enabledAt: new Date(), backupCodes: [] as string[] }) } as any,
-    {} as any
-  );
+const service = new TwoStepService(
+  { find: async () => ({ enabledAt: new Date(), backupCodes: [] as string[] }) } as any,
+  {} as any
+);
 
-  expect(await enter(AuthService.signJWT({ id: 'u1', activated: true }))).toHaveBeenCalled();
+it('lets a login in, and refuses a challenge', async () => {
+  expect(await enter(createLogin({ id: 'u1' }))).toHaveBeenCalled();
   await expect(
     enter((await service.challengeFor('u1'))!)
   ).rejects.toBeTruthy();
+});
+
+it('a challenge is never a login, an activation link or a reset link', async () => {
+  const challenge = (await service.challengeFor('u1'))!;
+
+  expect(service.readChallenge(challenge)).toBe('u1');
+  expect(readLogin(challenge)).toBeNull();
+  expect(readActivation(challenge)).toBeNull();
+  expect(readReset(challenge)).toBeNull();
+});
+
+it.each([
+  ['a login', () => createLogin({ id: 'u1' })],
+  ['an activation link', () => createActivation({ id: 'u1', email: 'dana@example.com' })],
+  ['a reset link', () => createReset({ id: 'u1' })],
+  ['a login from before tokens had a purpose', () => AuthService.signJWT({ id: 'u1', activated: true })],
+])('%s is never a challenge', (_name, token) => {
+  expect(service.readChallenge(token())).toBeNull();
 });

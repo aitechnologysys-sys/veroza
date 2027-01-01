@@ -4,6 +4,7 @@ import { hashSync } from 'bcrypt';
 import { AuthController } from '@gitroom/backend/api/routes/auth.controller';
 import { AuthService } from '@gitroom/backend/services/auth/auth.service';
 import { AuthService as AuthChecker } from '@gitroom/helpers/auth/auth.service';
+import { LOGIN_DAYS, readLogin } from '@gitroom/backend/services/auth/session.token';
 import { TwoStepError } from '@gitroom/nestjs-libraries/database/prisma/two-step/two.step.service';
 
 const PASSWORD = 'correct horse';
@@ -173,9 +174,10 @@ describe('login with two-step', () => {
     expect(response.body).toEqual({ login: true });
     expect(response.headers).toEqual({ reload: 'true' });
     expect(response.cookies.showorg.value).toBe('org-2');
-    const payload = AuthChecker.verifyJWT(response.cookies.auth.value) as any;
-    expect(payload.id).toBe('user-1');
-    expect(payload.password).toBeUndefined();
+    const { value, options } = response.cookies.auth;
+    expect(AuthChecker.verifyJWT(value)).toMatchObject({ id: 'user-1', purpose: 'login' });
+    expect(readLogin(value)).toMatchObject({ id: 'user-1', renew: false });
+    expect(Math.round((options.expires.getTime() - Date.now()) / 864e5)).toBe(LOGIN_DAYS);
   });
 
   it.each([

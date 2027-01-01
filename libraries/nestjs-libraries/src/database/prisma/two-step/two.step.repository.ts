@@ -53,10 +53,6 @@ export class TwoStepRepository {
     );
   }
 
-  resetAttempts(userId: string) {
-    return this.changed({ userId }, { attempts: 0 });
-  }
-
   useStep(userId: string, step: number) {
     return this.changed(
       {

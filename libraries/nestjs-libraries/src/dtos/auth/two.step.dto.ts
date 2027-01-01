@@ -20,11 +20,3 @@ export class TwoStepLoginDto extends TwoStepCodeDto {
   @MaxLength(2000)
   challenge: string;
 }
-
-// The password, a code from the app, or a backup code.
-export class TwoStepProofDto {
-  @IsString()
-  @IsDefined()
-  @MaxLength(200)
-  proof: string;
-}

@@ -63,7 +63,7 @@ describeDb('two-step login (real Postgres)', () => {
 
     expect(wins(tries)).toBe(5);
     await expect(twoSteps.takeAttempt(id, new Date('2026-12-29T11:00:01Z'))).resolves.toBe(true);
-    await twoSteps.resetAttempts(id);
+    await twoSteps.useStep(id, 101);
     expect((await twoSteps.find(id))!.attempts).toBe(0);
   });
 

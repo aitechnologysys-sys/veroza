@@ -77,11 +77,14 @@ it('makes new backup codes', async () => {
   show(true);
   fireEvent.click(await screen.findByRole('button', { name: 'New backup codes' }));
   mockPost.mockResolvedValueOnce({ backupCodes: CODES });
-  type('Your password, or a code', 'secret');
+  const field = screen.getByLabelText('Code from the app, or a backup code');
+  // a backup code has letters, so no digits-only keyboard and no hidden text
+  expect([field.getAttribute('type'), field.getAttribute('inputmode')]).toEqual([null, null]);
+  type('Code from the app, or a backup code', 'AAAA-BBBB-CCCC');
   press('Continue');
 
   expect(await screen.findByText(CODES[1])).toBeTruthy();
-  expect(mockPost).toHaveBeenLastCalledWith('backup-codes', { proof: 'secret' });
+  expect(mockPost).toHaveBeenLastCalledWith('backup-codes', { code: 'AAAA-BBBB-CCCC' });
 });
 
 it('turns off', async () => {
@@ -89,15 +92,19 @@ it('turns off', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
   mockPost.mockResolvedValueOnce({ enabled: false });
   mockState.status = { enabled: false, backupCodesLeft: 0 };
-  type('Your password, or a code', '123456');
+  type('Code from the app, or a backup code', '123456');
   press('Turn off');
 
   expect(await screen.findByRole('button', { name: 'Turn on' })).toBeTruthy();
-  expect(mockPost).toHaveBeenLastCalledWith('disable', { proof: '123456' });
+  expect(mockPost).toHaveBeenLastCalledWith('disable', { code: '123456' });
 });
 
 it.each([
-  ['Turn off', { status: 400, message: 'two_step_wrong_proof' }, 'That password or code is not right.'],
+  [
+    'Turn off',
+    { status: 400, message: 'two_step_wrong_code' },
+    'That code is not right, or was already used. Wait for the next one and try again.',
+  ],
   ['New backup codes', { status: 429, message: 'x' }, 'Too many tries. Wait an hour, then try again.'],
   ['Turn off', null, 'Something went wrong. Try again.'],
 ])('%s: a problem is shown and nothing changes (%#)', async (action, response, message) => {
@@ -105,8 +112,8 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: action }));
   if (response) mockPost.mockResolvedValueOnce(response);
   else mockPost.mockRejectedValueOnce(new Error('offline'));
-  type('Your password, or a code', 'nope');
-  fireEvent.submit(screen.getByLabelText('Your password, or a code').closest('form')!);
+  type('Code from the app, or a backup code', 'nope');
+  fireEvent.submit(screen.getByLabelText('Code from the app, or a backup code').closest('form')!);
 
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message));
   press('Cancel');
@@ -118,7 +125,7 @@ it('shows that it is off when it was turned off in another tab', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'New backup codes' }));
   mockPost.mockResolvedValueOnce({ status: 400, message: 'two_step_expired' });
   mockState.status = { enabled: false, backupCodesLeft: 0 };
-  type('Your password, or a code', 'secret');
+  type('Code from the app, or a backup code', '123456');
   press('Continue');
 
   expect(await screen.findByRole('button', { name: 'Turn on' })).toBeTruthy();

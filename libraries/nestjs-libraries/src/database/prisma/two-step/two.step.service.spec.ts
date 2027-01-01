@@ -32,7 +32,6 @@ const build = (user: any = {}) => {
       return true;
     },
     takeAttempt: async () => row.attempts++ < 5,
-    resetAttempts: async () => ((row.attempts = 0), true),
     useStep: async (_u: string, step: number) => {
       if (step <= row.lastUsedStep) return false;
       row.lastUsedStep = step;
@@ -185,26 +184,56 @@ describe('the challenge between password and code', () => {
 });
 
 describe('turning off and new backup codes', () => {
-  it('turns off with the password or a code', async () => {
-    const first = await turnedOn();
-    await first.service.disable('u1', PASSWORD);
-    expect((await first.service.status('u1')).enabled).toBe(false);
+  const actions = [
+    ['turning off', 'disable'],
+    ['new backup codes', 'renewBackupCodes'],
+  ] as const;
 
-    const second = await turnedOn();
-    await second.service.disable('u1', totpCode(second.secret, STEP));
-    expect((await second.service.status('u1')).enabled).toBe(false);
+  it.each(actions)('%s: the password is not enough, and nothing changes', async (_name, action) => {
+    const { service, secret, row } = await turnedOn();
+    const before = { ...row() };
+
+    await expect(service[action]('u1', PASSWORD)).rejects.toThrow('two_step_wrong_code');
+    expect(row()).toEqual({ ...before, attempts: 1 });
+    await expect(service.checkCode('u1', totpCode(secret, STEP))).resolves.toBeUndefined();
   });
 
-  it('stays on after a wrong password or code', async () => {
-    const { service } = await turnedOn();
+  it.each(actions)('%s: the password uses up the same five tries', async (_name, action) => {
+    const { service, secret } = await turnedOn();
+    for (let i = 0; i < 5; i++) {
+      await expect(service[action]('u1', PASSWORD)).rejects.toThrow('two_step_wrong_code');
+    }
 
-    await expect(service.disable('u1', 'wrong')).rejects.toThrow('two_step_wrong_proof');
-    expect((await service.status('u1')).enabled).toBe(true);
+    await expect(service[action]('u1', totpCode(secret, STEP))).rejects.toThrow('two_step_too_many');
+  });
+
+  it.each(actions)('%s: a code from the app works, unless it was used already', async (_name, action) => {
+    const { service, secret } = await turnedOn();
+    const used = totpCode(secret, STEP);
+    await service.checkCode('u1', used);
+
+    await expect(service[action]('u1', used)).rejects.toThrow('two_step_wrong_code');
+    await service[action]('u1', totpCode(secret, STEP + 1));
+  });
+
+  it.each(actions)('%s: a backup code works, unless it was used already', async (_name, action) => {
+    const { service, backupCodes } = await turnedOn();
+    await service.checkCode('u1', backupCodes[0]);
+
+    await expect(service[action]('u1', backupCodes[0])).rejects.toThrow('two_step_wrong_code');
+    await service[action]('u1', backupCodes[1]);
+  });
+
+  it('is off afterwards', async () => {
+    const { service, secret } = await turnedOn();
+    await service.disable('u1', totpCode(secret, STEP));
+
+    expect((await service.status('u1')).enabled).toBe(false);
   });
 
   it('new backup codes replace the old ones', async () => {
-    const { service, backupCodes } = await turnedOn();
-    const renewed = await service.renewBackupCodes('u1', PASSWORD);
+    const { service, secret, backupCodes } = await turnedOn();
+    const renewed = await service.renewBackupCodes('u1', totpCode(secret, STEP));
 
     expect(renewed.backupCodes).toHaveLength(10);
     await expect(service.checkCode('u1', backupCodes[0])).rejects.toThrow('two_step_wrong_code');
@@ -212,9 +241,9 @@ describe('turning off and new backup codes', () => {
   });
 
   it('gives no new codes when it was turned off meanwhile', async () => {
-    const { service, repository } = await turnedOn();
+    const { service, repository, secret } = await turnedOn();
     repository.replaceBackupCodes = async () => false;
 
-    await expect(service.renewBackupCodes('u1', PASSWORD)).rejects.toThrow('two_step_failed');
+    await expect(service.renewBackupCodes('u1', totpCode(secret, STEP))).rejects.toThrow('two_step_failed');
   });
 });

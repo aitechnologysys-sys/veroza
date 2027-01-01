@@ -20,7 +20,6 @@ const BACKUP_CODES = 10;
 export type TwoStepProblem =
   | 'two_step_wrong_code'
   | 'two_step_wrong_password'
-  | 'two_step_wrong_proof'
   | 'two_step_too_many'
   | 'two_step_expired'
   | 'two_step_failed';
@@ -110,8 +109,9 @@ export class TwoStepService {
     return { backupCodes: codes.map(forReading) };
   }
 
-  async renewBackupCodes(userId: string, proof: string) {
-    await this.checkProof(userId, proof);
+  // Like turning it off, this needs a code: a stolen password must not be enough.
+  async renewBackupCodes(userId: string, code: string) {
+    await this.checkCode(userId, code);
     const codes = newBackupCodes();
     if (
       !(await this._twoStepRepository.replaceBackupCodes(
@@ -124,8 +124,8 @@ export class TwoStepService {
     return { backupCodes: codes.map(forReading) };
   }
 
-  async disable(userId: string, proof: string) {
-    await this.checkProof(userId, proof);
+  async disable(userId: string, code: string) {
+    await this.checkCode(userId, code);
     await this._twoStepRepository.remove(userId);
   }
 
@@ -162,20 +162,6 @@ export class TwoStepService {
     await this.takeAttempt(userId);
     if (!(await this.useCode(row, code))) {
       throw new TwoStepError('two_step_wrong_code');
-    }
-  }
-
-  private async checkProof(userId: string, proof: string) {
-    const row = await this.enabledRow(userId);
-    await this.takeAttempt(userId);
-    const user = await this._usersService.getUserById(userId);
-
-    if (this.isPassword(proof, user?.password)) {
-      await this._twoStepRepository.resetAttempts(userId);
-      return;
-    }
-    if (!(await this.useCode(row, proof))) {
-      throw new TwoStepError('two_step_wrong_proof');
     }
   }
 

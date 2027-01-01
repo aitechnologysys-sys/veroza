@@ -105,11 +105,11 @@ const TwoStepComponent = () => {
         showCodes(answer);
       }
     } else if (step === 'renew') {
-      const answer = await send('backup-codes', { proof: typed });
+      const answer = await send('backup-codes', { code: typed });
       if (answer) {
         showCodes(answer);
       }
-    } else if (await send('disable', { proof: typed })) {
+    } else if (await send('disable', { code: typed })) {
       goTo('idle');
       mutate();
     }
@@ -131,14 +131,12 @@ const TwoStepComponent = () => {
       inputMode: 'numeric' as const,
     },
     renew: {
-      label: t('two_step_proof', 'Your password, or a code'),
-      type: 'password',
-      autoComplete: 'current-password',
+      label: t('two_step_proof', 'Code from the app, or a backup code'),
+      autoComplete: 'one-time-code',
     },
     off: {
-      label: t('two_step_proof', 'Your password, or a code'),
-      type: 'password',
-      autoComplete: 'current-password',
+      label: t('two_step_proof', 'Code from the app, or a backup code'),
+      autoComplete: 'one-time-code',
     },
   };
 

@@ -20,7 +20,6 @@ import {
 import {
   TwoStepCodeDto,
   TwoStepPasswordDto,
-  TwoStepProofDto,
 } from '@gitroom/nestjs-libraries/dtos/auth/two.step.dto';
 
 const TRIES = { default: { limit: 30, ttl: 900000 } };
@@ -67,10 +66,10 @@ export class TwoStepController {
   renewBackupCodes(
     @GetUserFromRequest() user: User,
     @Req() req: Request,
-    @Body() body: TwoStepProofDto
+    @Body() body: TwoStepCodeDto
   ) {
     return this.change(req, () =>
-      this._twoStepService.renewBackupCodes(user.id, body.proof)
+      this._twoStepService.renewBackupCodes(user.id, body.code)
     );
   }
 
@@ -80,10 +79,10 @@ export class TwoStepController {
   disable(
     @GetUserFromRequest() user: User,
     @Req() req: Request,
-    @Body() body: TwoStepProofDto
+    @Body() body: TwoStepCodeDto
   ) {
     return this.change(req, async () => {
-      await this._twoStepService.disable(user.id, body.proof);
+      await this._twoStepService.disable(user.id, body.code);
       return { enabled: false };
     });
   }

@@ -18,8 +18,8 @@ const build = () => {
 const actions = (c: TwoStepController, req: any) => [
   () => c.start(user, req, { password: 'p' }),
   () => c.enable(user, req, { code: '1' }),
-  () => c.renewBackupCodes(user, req, { proof: 'x' }),
-  () => c.disable(user, req, { proof: 'y' }),
+  () => c.renewBackupCodes(user, req, { code: 'x' }),
+  () => c.disable(user, req, { code: 'y' }),
 ];
 
 it('passes each action on for the signed-in user', async () => {

@@ -16,10 +16,6 @@ export const useTwoStepProblem = () => {
         'two_step_wrong_password',
         'That password is not right.'
       ),
-      two_step_wrong_proof: t(
-        'two_step_wrong_proof',
-        'That password or code is not right.'
-      ),
       two_step_too_many: t(
         'two_step_too_many',
         'Too many tries. Wait an hour, then try again.'

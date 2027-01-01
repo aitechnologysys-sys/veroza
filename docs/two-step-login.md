@@ -9,8 +9,9 @@ Accounts that use Google or another provider rely on that provider's own second 
   `POST /auth/login/code` with `{ challenge, code }` finishes it. A challenge lasts 5 minutes.
 - **Limits:** 5 tries an hour per account, counted in `UserTwoStep`; 30 per 15 minutes per client address.
   The second count is in Redis: without Redis, people with two-step login on can't finish signing in.
-- **Needs "Sign out everywhere"** (`feat/sign-out-everywhere`): without it, the token in a password reset link
-  is accepted as a login and skips the code. Don't release this without it.
+- **Includes "Sign out everywhere"** (`feat/sign-out-everywhere`, PR #60, merged into this branch): the login after
+  the code is made by `session.token.ts`, so it ends after 30 days without use like any other. Each token works only
+  for its own `purpose`: a reset link can't skip the code, and a challenge is never a login. Merge and deploy #60 first.
 - **Upstream:** Postiz has no second step. This is our own addition.
 - **`JWT_SECRET`:** it encrypts the stored secret. After changing it, app codes stop working and
   people need a backup code (then turn it off and on), or the reset below.

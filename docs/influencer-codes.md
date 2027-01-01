@@ -19,6 +19,11 @@ to, customers who ever had a subscription, a monthly plan cancelled within the
 30 days, and a first payment that was refunded or disputed. A yearly customer
 who turns off renewal still counts, because the year is paid.
 
+When Stripe gives up on a bill and marks the subscription `unpaid`, the referral
+stays open, because paying the bill makes the subscription active again and the
+customer can then count. It closes for good 120 days after the first payment, or
+after sign-up if they never paid (`DAYS_UNTIL_UNPAID_CLOSES`).
+
 A free month once given is never given again or taken back, also when the
 numbers change later. Switching a code off only stops new customers.
 

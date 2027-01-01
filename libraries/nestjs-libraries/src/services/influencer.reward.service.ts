@@ -8,6 +8,7 @@ import {
   countsOn,
   freeMonthsEarned,
   startOfYear,
+  unpaidClosesOn,
 } from '@gitroom/nestjs-libraries/database/prisma/influencers/influencer.rules';
 
 type OpenReferral = Awaited<
@@ -100,13 +101,21 @@ export class InfluencerRewardService {
         firstPaidAt,
         ...data,
       });
-    const close = async (closedReason: 'cancelled' | 'refunded') => {
+    const close = async (closedReason: 'cancelled' | 'refunded' | 'unpaid') => {
       await save({ closedAt: now, closedReason });
       return false;
     };
 
     if (subscription.ended) {
       return close('cancelled');
+    }
+    // Paying the open bill makes an unpaid subscription active again, and a
+    // closed referral never reopens, so give them time first.
+    if (
+      subscription.unpaid &&
+      unpaidClosesOn(firstPaidAt ?? referral.createdAt) <= now
+    ) {
+      return close('unpaid');
     }
     if (!subscription.firstPayment || countsOn(firstPaidAt!) > now) {
       await save({});

@@ -288,7 +288,7 @@ describe('what the daily check reads from Stripe', () => {
       ],
     });
     await expect(service.getReferredSubscription('sub_1')).resolves.toEqual({
-      active: true, ended: false, yearly: true, cancelledAt: new Date(500_000),
+      active: true, ended: false, unpaid: false, yearly: true, cancelledAt: new Date(500_000),
       firstPayment: { invoiceId: 'in_first', paidAt: new Date(200_000) },
     });
   });
@@ -297,8 +297,17 @@ describe('what the daily check reads from Stripe', () => {
     const { service } = makeStripeService();
     mockStripe.subscriptions.retrieve.mockResolvedValue({ status: 'canceled', canceled_at: null, items: { data: [] } });
     await expect(service.getReferredSubscription('sub_1')).resolves.toEqual({
-      active: false, ended: true, yearly: false, cancelledAt: null, firstPayment: null,
+      active: false, ended: true, unpaid: false, yearly: false, cancelledAt: null, firstPayment: null,
     });
+  });
+
+  it.each([
+    ['unpaid', { active: false, ended: false, unpaid: true }],
+    ['past_due', { active: false, ended: false, unpaid: false }],
+  ])('reports a subscription that is %s as not ended', async (status, expected) => {
+    const { service } = makeStripeService();
+    mockStripe.subscriptions.retrieve.mockResolvedValue({ status, canceled_at: null, items: { data: [] } });
+    await expect(service.getReferredSubscription('sub_1')).resolves.toMatchObject(expected);
   });
 
   it.each([

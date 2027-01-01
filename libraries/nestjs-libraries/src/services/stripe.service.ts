@@ -2649,6 +2649,7 @@ export class StripeService extends PaymentProviderAbstract {
       ended:
         subscription.status === 'canceled' ||
         subscription.status === 'incomplete_expired',
+      unpaid: subscription.status === 'unpaid',
       yearly: subscription.items.data[0]?.price.recurring?.interval === 'year',
       cancelledAt: subscription.canceled_at
         ? new Date(subscription.canceled_at * 1000)

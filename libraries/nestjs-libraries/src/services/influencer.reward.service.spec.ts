@@ -19,12 +19,13 @@ afterAll(() => {
 const paidFor = (days: number, overrides: Record<string, unknown> = {}) => ({
   active: true,
   ended: false,
+  unpaid: false,
   yearly: false,
   cancelledAt: null,
   firstPayment: { invoiceId: 'in_1', paidAt: daysAgo(days) },
   ...overrides,
 });
-const openReferral = (id = 'ref_1') => ({ id, stripeSubscriptionId: `sub_${id}` });
+const openReferral = (id = 'ref_1') => ({ id, stripeSubscriptionId: `sub_${id}`, createdAt: daysAgo(100) });
 const influencer = (counted: number, rewards = 0, overrides: Record<string, unknown> = {}) => ({
   id: 'inf_1',
   organizationId: 'org_lena',
@@ -63,9 +64,9 @@ function make() {
 }
 
 describe('checking a referral', () => {
-  async function check(state: Record<string, unknown>, kept = true) {
+  async function check(state: Record<string, unknown>, kept = true, signedUp = 100) {
     const ctx = make();
-    ctx.repository.openReferrals.mockResolvedValue([openReferral()]);
+    ctx.repository.openReferrals.mockResolvedValue([{ ...openReferral(), createdAt: daysAgo(signedUp) }]);
     ctx.stripe.getReferredSubscription.mockResolvedValue(state);
     ctx.stripe.isInvoicePaymentKept.mockResolvedValue(kept);
     const result = await ctx.service.runDailyCheck(NOW);
@@ -106,6 +107,34 @@ describe('checking a referral', () => {
     const { saved } = await check(paidFor(31, { active: false }));
     expect(saved.countedAt).toBeUndefined();
     expect(saved.closedAt).toBeUndefined();
+  });
+
+  const unpaid = { active: false, unpaid: true };
+  const neverPaid = { active: false, firstPayment: null as null };
+
+  it.each([
+    ['119 days after the first payment', paidFor(119, unpaid), 126, undefined],
+    ['120 days after the first payment', paidFor(120, unpaid), 127, 'unpaid'],
+    ['119 days after signing up, never paid', paidFor(0, { ...neverPaid, unpaid: true }), 119, undefined],
+    ['120 days after signing up, never paid', paidFor(0, { ...neverPaid, unpaid: true }), 120, 'unpaid'],
+  ])('gives an unpaid subscription 120 days to recover: %s', async (_name, state, signedUp, reason) => {
+    const { saved } = await check(state, true, signedUp);
+    expect(saved.closedReason).toBe(reason);
+    expect(saved.closedAt).toEqual(reason && NOW);
+    expect(saved.countedAt).toBeUndefined();
+  });
+
+  it('counts a customer whose unpaid subscription became active again', async () => {
+    expect((await check(paidFor(110), true, 117)).saved).toMatchObject({ countedAt: NOW });
+  });
+
+  it.each([
+    ['renewal', paidFor(300, { active: false })],
+    ['first payment', paidFor(0, neverPaid)],
+  ])('never closes a subscription that is only past due on its %s', async (_name, state) => {
+    const { saved } = await check(state, true, 307);
+    expect(saved.closedAt).toBeUndefined();
+    expect(saved.countedAt).toBeUndefined();
   });
 
   it('does not count a payment that was refunded or disputed', async () => {

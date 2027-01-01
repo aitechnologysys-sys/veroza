@@ -1,5 +1,8 @@
 export const MAX_FREE_MONTHS_PER_YEAR = 12;
 export const DAYS_UNTIL_COUNTED = 30;
+// The failed bill can come a month after the first payment, and Stripe can
+// retry it for two more, so this leaves about a month to still pay it.
+export const DAYS_UNTIL_UNPAID_CLOSES = 120;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface RewardNumbers {
@@ -31,6 +34,10 @@ export const customersNeeded = (
 
 export const countsOn = (firstPaidAt: Date) =>
   new Date(firstPaidAt.getTime() + DAYS_UNTIL_COUNTED * DAY_MS);
+
+/** Counted from the first payment, or from sign-up when they never paid. */
+export const unpaidClosesOn = (since: Date) =>
+  new Date(since.getTime() + DAYS_UNTIL_UNPAID_CLOSES * DAY_MS);
 
 export const startOfYear = (now: Date) =>
   new Date(Date.UTC(now.getUTCFullYear(), 0, 1));

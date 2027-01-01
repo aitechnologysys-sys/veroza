@@ -1,3 +1,4 @@
+import { sign } from 'jsonwebtoken';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import {
   LOGIN_DAYS,
@@ -49,7 +50,7 @@ describe('login', () => {
     at(NOW + LOGIN_DAYS * DAY - 1000);
     expect(readLogin(login)).toMatchObject({ id: 'u1' });
     at(NOW + LOGIN_DAYS * DAY + 1000);
-    expect(() => readLogin(login)).toThrow();
+    expect(readLogin(login)).toBeNull();
   });
 
   it('from before this version works and is renewed, until the end date', () => {
@@ -111,5 +112,23 @@ describe('reset link', () => {
     ['a team invite', invite],
   ])('is never %s', (_name, token) => {
     expect(readReset(token())).toBeNull();
+  });
+});
+
+describe.each([
+  ['login', 'login', readLogin],
+  ['activation link', 'activate', readActivation],
+  ['reset link', 'reset', readReset],
+])('a broken %s is refused, not an error', (_name, purpose, readToken) => {
+  const payload = { id: 'u1', email: USER.email, purpose, expires: '2027-01-10 23:00:00' };
+
+  it.each([
+    ['malformed', () => 'not-a-token'],
+    ['missing', (): string => undefined],
+    ['signed with another secret', () => sign(payload, 'another-secret')],
+    ['expired', () => AuthService.signJWT({ ...payload, exp: IAT - 1 })],
+  ])('%s', (_kind, token) => {
+    expect(readToken(AuthService.signJWT(payload))).toMatchObject({ id: 'u1' });
+    expect(readToken(token())).toBeNull();
   });
 });

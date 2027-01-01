@@ -17,8 +17,16 @@ export const OLD_LOGINS_END = new Date('2027-03-01T00:00:00Z');
 
 const now = () => Math.floor(Date.now() / 1000);
 
+const verified = (token: string): any => {
+  try {
+    return AuthService.verifyJWT(token);
+  } catch {
+    return null;
+  }
+};
+
 const read = (token: string, purpose: Purpose) => {
-  const payload = AuthService.verifyJWT(token) as any;
+  const payload = verified(token);
   const isOld = !payload?.purpose && Date.now() < OLD_LOGINS_END.getTime();
 
   return typeof payload?.id === 'string' &&

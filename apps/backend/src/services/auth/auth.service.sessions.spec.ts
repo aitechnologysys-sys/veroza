@@ -131,3 +131,16 @@ it('a login does not reset a password', async () => {
   expect(await service.forgotReturn({ token, password: 'new-password' } as any)).toBe(false);
   expect(users.updatePassword).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['malformed', () => 'not-a-token'],
+  ['badly signed', () => `${createActivation({ id: 'u1', email: 'dana@example.com' })}x`],
+])('a %s link does nothing, without an error', async (_name, link) => {
+  const { service, users } = build({ activated: false });
+  const token = link();
+
+  await expect(service.activate(token, '')).resolves.toBe(false);
+  await expect(service.forgotReturn({ token, password: 'new-password' } as any)).resolves.toBe(false);
+  expect(users.activateUser).not.toHaveBeenCalled();
+  expect(users.updatePassword).not.toHaveBeenCalled();
+});

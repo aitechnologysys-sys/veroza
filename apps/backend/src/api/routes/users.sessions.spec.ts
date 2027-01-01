@@ -5,6 +5,8 @@ jest.mock('isomorphic-dompurify', () => ({
 }));
 import { UsersController } from '@gitroom/backend/api/routes/users.controller';
 import { EnterpriseController } from '@gitroom/backend/api/routes/enterprise.controller';
+import { PublicController } from '@gitroom/backend/api/routes/public.controller';
+import { NoAuthIntegrationsController } from '@gitroom/backend/api/routes/no.auth.integrations.controller';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 
 const call = async (request: any) => {
@@ -50,4 +52,31 @@ it('a login is never an enterprise token', () => {
   const token = AuthService.signJWT({ id: 'u1', purpose: 'login' });
 
   expect(() => controller.verifyEnterpriseToken(token)).toThrow('Invalid enterprise token');
+});
+
+// The tokens below have every field the route needs, so only the purpose can refuse them.
+it('a login never changes a subscription', async () => {
+  const modifySubscriptionByOrg = jest.fn(async () => undefined);
+  const controller = Object.create(PublicController.prototype);
+  controller._subscriptionService = { modifySubscriptionByOrg };
+  const fields = { orgId: 'o1', billing: 'PRO' };
+  const modify = (payload: object) => controller.modifySubscription(AuthService.signJWT(payload));
+
+  await expect(modify({ ...fields, purpose: 'login' })).resolves.toEqual({ success: false });
+  expect(modifySubscriptionByOrg).not.toHaveBeenCalled();
+  await expect(modify(fields)).resolves.toEqual({ success: true });
+});
+
+it('a login never refreshes a channel from the extension', async () => {
+  const getIntegrationById = jest.fn(async (): Promise<null> => null);
+  const controller = Object.create(NoAuthIntegrationsController.prototype);
+  controller._integrationService = { getIntegrationById };
+  const fields = { integrationId: 'i1', organizationId: 'o1', internalId: 'x1', provider: 'skool' };
+  const refresh = (payload: object) =>
+    controller.extensionRefreshCookies({ jwt: AuthService.signJWT(payload), cookies: '' });
+
+  await expect(refresh({ ...fields, purpose: 'login' })).rejects.toMatchObject({ status: 400 });
+  expect(getIntegrationById).not.toHaveBeenCalled();
+  // without a purpose it gets as far as looking for the channel
+  await expect(refresh(fields)).rejects.toMatchObject({ status: 404 });
 });

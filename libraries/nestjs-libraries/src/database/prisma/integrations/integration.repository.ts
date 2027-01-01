@@ -234,6 +234,7 @@ export class IntegrationRepository {
           token: '',
           refreshToken: null,
           tokenExpiration: null,
+          customInstanceDetails: null,
         },
       });
     }

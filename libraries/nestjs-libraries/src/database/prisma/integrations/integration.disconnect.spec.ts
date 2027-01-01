@@ -41,6 +41,41 @@ describe.each(['deleteChannel', 'clearIntegrationCredentials'] as const)(
   }
 );
 
+it('picking a page again erases everything on the row it retires', async () => {
+  const update = jest.fn(async (_query: any) => ({ id: 'live' }));
+  const repository = new IntegrationRepository(
+    {
+      model: {
+        integration: {
+          update,
+          findUnique: jest.fn(async () => ({ id: 'live' })),
+        },
+      },
+    } as any,
+    { model: { post: { updateMany: jest.fn() } } } as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any
+  );
+  await repository.updateIntegration('retired', {
+    organizationId: 'org-1',
+    internalId: 'page-1',
+  });
+
+  const [retire, keep] = update.mock.calls.map(([query]) => query);
+  expect(retire.where).toEqual({ id: 'retired' });
+  expect(retire.data).toMatchObject({
+    deletedAt: expect.any(Date),
+    token: '',
+    refreshToken: null,
+    tokenExpiration: null,
+    customInstanceDetails: null,
+  });
+  expect(keep.where).toEqual({ id: 'live' });
+  expect(keep.data).not.toHaveProperty('customInstanceDetails');
+});
+
 it('only a disconnect retires the channel', async () => {
   const { repository, update } = buildRepository();
   await repository.deleteChannel('org-1', 'int-1');

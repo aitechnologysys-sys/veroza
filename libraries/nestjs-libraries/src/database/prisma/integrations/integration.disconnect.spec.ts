@@ -1,4 +1,5 @@
 // Disconnecting a channel erases everything that could still sign in to it.
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
 
 const buildRepository = () => {
@@ -9,7 +10,8 @@ const buildRepository = () => {
     {} as any,
     {} as any,
     {} as any,
-    {} as any
+    {} as any,
+    new EncryptionService()
   );
 
   return { repository, update };
@@ -56,7 +58,8 @@ it('picking a page again erases everything on the row it retires', async () => {
     {} as any,
     {} as any,
     {} as any,
-    {} as any
+    {} as any,
+    new EncryptionService()
   );
   await repository.updateIntegration('retired', {
     organizationId: 'org-1',

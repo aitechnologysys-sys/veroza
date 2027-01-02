@@ -3,6 +3,7 @@
  * a real Postgres. Skipped unless DB_E2E_DATABASE_URL points at a throwaway
  * database with the schema pushed (CI does this).
  */
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import 'reflect-metadata';
 // Pulled in through the service's imports; its jsdom ships ESM Jest can't load.
 jest.mock('isomorphic-dompurify', () => ({
@@ -25,7 +26,7 @@ describeDb('Posts of two organizations (real Postgres)', () => {
   beforeAll(() => {
     prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } });
     const wrap = { model: prisma } as any;
-    repository = new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap);
+    repository = new PostsRepository(wrap, wrap, wrap, wrap, wrap, wrap, new EncryptionService());
     service = new (PostsService as any)(repository);
   });
 

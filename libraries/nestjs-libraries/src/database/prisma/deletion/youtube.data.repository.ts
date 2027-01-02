@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  ENCRYPTED_PREFIX,
+  EncryptionService,
+} from '@gitroom/nestjs-libraries/services/encryption.service';
+import {
   PrismaRepository,
   PrismaService,
   PrismaTransaction,
@@ -107,15 +111,26 @@ export class YouTubeDataRepository {
     private _posts: PrismaRepository<'post'>,
     private _errors: PrismaRepository<'errors'>,
     private _transaction: PrismaTransaction,
-    private _prisma: PrismaService
+    private _prisma: PrismaService,
+    private _encryptionService: EncryptionService
   ) {}
 
   /** Looks a row up by id alone: deletion must reach soft-deleted rows too. */
-  findIntegration(id: string): Promise<YouTubePurgeTarget | null> {
-    return this._integration.model.integration.findUnique({
+  async findIntegration(id: string): Promise<YouTubePurgeTarget | null> {
+    const row = await this._integration.model.integration.findUnique({
       where: { id },
       select: purgeSelect,
     });
+    return row && this.readableTokens(row);
+  }
+
+  private readableTokens<
+    T extends { token: string; refreshToken: string | null }
+  >(row: T) {
+    return this._encryptionService.decryptReadable(row, [
+      'token',
+      'refreshToken',
+    ]);
   }
 
   /** Every YouTube row of an organization that still holds YouTube data. */
@@ -304,8 +319,8 @@ export class YouTubeDataRepository {
    * those flagged for reconnect: a flag left by a passing failure is lifted
    * when the grant turns out to work.
    */
-  findActive() {
-    return this._integration.model.integration.findMany({
+  async findActive() {
+    const rows = await this._integration.model.integration.findMany({
       where: connected,
       select: {
         id: true,
@@ -316,6 +331,11 @@ export class YouTubeDataRepository {
         picture: true,
       },
     });
+    return Promise.all(
+      rows.map((row) =>
+        this._encryptionService.decryptReadable(row, ['refreshToken'])
+      )
+    );
   }
 
   /** Lifts a reconnect flag. Never touches a row deleted meanwhile. */
@@ -371,18 +391,41 @@ export class YouTubeDataRepository {
       return false;
     }
 
+    const live: Prisma.IntegrationWhereInput = {
+      id: { not: target.id },
+      providerIdentifier: { in: GOOGLE_GRANT_PROVIDERS },
+      deletedAt: null,
+      inBetweenSteps: false,
+      organization: { deletedAt: null },
+      ...notTombstoned,
+    };
     const count = await this._integration.model.integration.count({
-      where: {
-        id: { not: target.id },
-        providerIdentifier: { in: GOOGLE_GRANT_PROVIDERS },
-        deletedAt: null,
-        inBetweenSteps: false,
-        organization: { deletedAt: null },
-        ...notTombstoned,
-        OR: same,
-      },
+      where: { ...live, OR: same },
     });
-    return count > 0;
+    if (count > 0) {
+      return true;
+    }
+
+    // The same token is stored as a different value on every channel once it is
+    // encrypted, so the database cannot compare those.
+    const encrypted = await this._integration.model.integration.findMany({
+      where: {
+        ...live,
+        OR: [
+          { token: { startsWith: ENCRYPTED_PREFIX } },
+          { refreshToken: { startsWith: ENCRYPTED_PREFIX } },
+        ],
+      },
+      select: { token: true, refreshToken: true },
+    });
+    const rows = await Promise.all(
+      encrypted.map((row) => this.readableTokens(row))
+    );
+    return rows.some(
+      (row) =>
+        (!!row.refreshToken && row.refreshToken === target.refreshToken) ||
+        (!!row.token && row.token === target.token)
+    );
   }
 
   getPostIds(integrationId: string) {
@@ -619,7 +662,7 @@ export class YouTubeDataRepository {
   }
 
   /** Stores a refreshed access token and channel metadata. */
-  updateFromProbe(
+  async updateFromProbe(
     id: string,
     data: {
       token: string;
@@ -634,9 +677,15 @@ export class YouTubeDataRepository {
       // Never write onto a row that was deleted while the probe ran.
       where: { id, deletedAt: null },
       data: {
-        token: data.token,
+        token: await this._encryptionService.encrypt(data.token),
         tokenExpiration: data.tokenExpiration,
-        ...(data.refreshToken ? { refreshToken: data.refreshToken } : {}),
+        ...(data.refreshToken
+          ? {
+              refreshToken: await this._encryptionService.encrypt(
+                data.refreshToken
+              ),
+            }
+          : {}),
         ...(data.name ? { name: data.name } : {}),
         ...(data.picture ? { picture: data.picture } : {}),
         ...(data.profile ? { profile: data.profile } : {}),

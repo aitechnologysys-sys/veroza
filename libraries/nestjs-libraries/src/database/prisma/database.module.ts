@@ -24,6 +24,7 @@ import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/p
 import { YouTubePostWorkflows } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.post.workflows';
 import { NotificationsRepository } from '@gitroom/nestjs-libraries/database/prisma/notifications/notifications.repository';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { StripeService } from '@gitroom/nestjs-libraries/services/stripe.service';
 import { PolarService } from '@gitroom/nestjs-libraries/services/polar.service';
 import { PaymentService } from '@gitroom/nestjs-libraries/services/payment/payment.service';
@@ -129,6 +130,7 @@ import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/foundin
     ClippingRepository,
     FalService,
     EmailService,
+    EncryptionService,
     TrackService,
     ShortLinkService,
     SetsService,

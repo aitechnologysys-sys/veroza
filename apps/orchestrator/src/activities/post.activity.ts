@@ -160,7 +160,9 @@ export class PostActivity {
 
   @ActivityMethod()
   async getIntegrationById(orgId: string, id: string) {
-    return this._integrationService.getIntegrationById(orgId, id);
+    return this._integrationService.encryptTokens(
+      await this._integrationService.getIntegrationById(orgId, id)
+    );
   }
 
   @ActivityMethod()
@@ -249,7 +251,14 @@ export class PostActivity {
 
     // only the root drives the pre-publish sleep and the repeat schedule,
     // the rest are comments
-    const [root, ...comments] = getPosts.map(slimPost);
+    const [root, ...comments] = await Promise.all(
+      getPosts.map(async (post) => ({
+        ...slimPost(post),
+        integration: await this._integrationService.encryptTokens(
+          post.integration
+        ),
+      }))
+    );
     return [reanchorInterval(root), ...comments];
   }
 
@@ -269,6 +278,8 @@ export class PostActivity {
     integration: Integration,
     posts: Post[]
   ) {
+    integration = await this._integrationService.decryptTokens(integration);
+
     // kept only for in-flight postWorkflowV108 runs, which set a
     // heartbeatTimeout on this activity - removing the sender would kill
     // them. Under V109+ (no heartbeatTimeout) this is a no-op and can be
@@ -390,6 +401,8 @@ export class PostActivity {
     posts: Post[],
     allowPending: boolean
   ) {
+    integration = await this._integrationService.decryptTokens(integration);
+
     // kept only for in-flight postWorkflowV108 runs, which set a
     // heartbeatTimeout on this activity - removing the sender would kill
     // them. Under V109+ (no heartbeatTimeout) this is a no-op and can be
@@ -508,6 +521,7 @@ export class PostActivity {
 
   @ActivityMethod()
   async checkPostStatus(integration: Integration, pendingData: any) {
+    integration = await this._integrationService.decryptTokens(integration);
     const getIntegration = this._integrationManager.getSocialIntegration(
       integration.providerIdentifier
     );
@@ -519,6 +533,7 @@ export class PostActivity {
 
   @ActivityMethod()
   async finalizePost(integration: Integration, pendingData: any) {
+    integration = await this._integrationService.decryptTokens(integration);
     const getIntegration = this._integrationManager.getSocialIntegration(
       integration.providerIdentifier
     );
@@ -660,6 +675,19 @@ export class PostActivity {
   async refreshToken(
     integration: Integration
   ): Promise<false | AuthTokenDetails> {
+    // The workflows call this from their catch block, an error thrown here
+    // would fail the whole run: a token that cannot be read is answered like
+    // a refresh that did not work, without flagging the channel
+    try {
+      integration = await this._integrationService.decryptTokens(integration);
+    } catch (err) {
+      console.error(
+        `Could not read the tokens of integration ${integration?.id}:`,
+        (err as Error)?.message
+      );
+      return false;
+    }
+
     const getIntegration = this._integrationManager.getSocialIntegration(
       integration.providerIdentifier
     );
@@ -676,7 +704,7 @@ export class PostActivity {
         await timer(10000);
       }
 
-      return refresh;
+      return await this._integrationService.encryptRefresh(refresh);
     } catch (err) {
       await this._refreshIntegrationService.setBetweenSteps(
         integration,
@@ -691,6 +719,19 @@ export class PostActivity {
     integration: Integration,
     cause: string
   ): Promise<false | AuthTokenDetails> {
+    // The workflows call this from their catch block, an error thrown here
+    // would fail the whole run: a token that cannot be read is answered like
+    // a refresh that did not work, without flagging the channel
+    try {
+      integration = await this._integrationService.decryptTokens(integration);
+    } catch (err) {
+      console.error(
+        `Could not read the tokens of integration ${integration?.id}:`,
+        (err as Error)?.message
+      );
+      return false;
+    }
+
     const getIntegration = this._integrationManager.getSocialIntegration(
       integration.providerIdentifier
     );
@@ -708,7 +749,7 @@ export class PostActivity {
         await timer(10000);
       }
 
-      return refresh;
+      return await this._integrationService.encryptRefresh(refresh);
     } catch (err) {
       await this._refreshIntegrationService.setBetweenSteps(
         integration,

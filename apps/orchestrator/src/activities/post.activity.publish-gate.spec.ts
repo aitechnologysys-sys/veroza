@@ -46,7 +46,7 @@ describe('PostActivity publish gate', () => {
       postService as any,
       {} as any,
       integrationManager as any,
-      {} as any,
+      { decryptTokens: async (channel: unknown) => channel } as any,
       {} as any,
       {} as any,
       {} as any,

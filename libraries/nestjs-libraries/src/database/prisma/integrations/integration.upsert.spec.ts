@@ -16,6 +16,7 @@
  * The upsert key is (organizationId, internalId): keeping those stable is what
  * preserves the integration row id, and with it every post that references it.
  */
+import { EncryptionService } from '@gitroom/nestjs-libraries/services/encryption.service';
 import { IntegrationRepository } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.repository';
 
 const ORG = 'org-1';
@@ -41,7 +42,8 @@ const buildRepository = () => {
     {} as any,
     {} as any,
     {} as any,
-    {} as any
+    {} as any,
+    new EncryptionService()
   );
 
   return { repository, upsert };
@@ -203,7 +205,8 @@ it('a shared login never puts a token back on a disconnected channel', async () 
     {} as any,
     {} as any,
     {} as any,
-    {} as any
+    {} as any,
+    new EncryptionService()
   );
   await repository.createOrUpdateIntegration(
     undefined,

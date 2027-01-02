@@ -328,6 +328,32 @@ describe('RefreshIntegrationService — refresh token rotation', () => {
     expectNotFlagged();
   });
 
+  it('does not reuse newer stored tokens that have already expired', async () => {
+    const { service, provider, row, expectNotFlagged } = build();
+    const copy = { ...row };
+    await service.refresh(copy);
+    row.tokenExpiration = new Date(Date.now() - HOUR);
+
+    await expect(service.refresh(copy)).resolves.toMatchObject({
+      accessToken: 'access-2',
+    });
+
+    expect(provider.refreshToken).toHaveBeenLastCalledWith('refresh-1');
+    expectNotFlagged();
+  });
+
+  it("never uses another channel's refresh token after the row was re-picked", async () => {
+    const { service, provider, row } = build();
+    const copy = { ...row };
+    row.internalId = 'another-channel';
+    row.token = 'another-access';
+    row.refreshToken = 'another-refresh';
+
+    await service.refresh(copy);
+
+    expect(provider.refreshToken.mock.calls).toEqual([['refresh-0']]);
+  });
+
   it('still flags the channel and notifies once when the refresh token is dead', async () => {
     const { service, integrationService, row } = build();
     row.refreshToken = 'revoked';

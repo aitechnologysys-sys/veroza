@@ -9,6 +9,7 @@ import { StreakComponent } from '@gitroom/frontend/components/layout/streak.comp
 import { InvoicesComponent } from '@gitroom/frontend/components/layout/invoices.component';
 import { LanguageComponent } from '@gitroom/frontend/components/layout/language.component';
 import { ChromeExtensionComponent } from '@gitroom/frontend/components/layout/chrome.extension.component';
+import { SourceCodeComponent } from '@gitroom/frontend/components/layout/source.code.component';
 import { AttachToFeedbackIcon } from '@gitroom/frontend/components/new-layout/sentry.feedback.component';
 
 export const MoreMenu: FC = () => {
@@ -60,6 +61,7 @@ export const MoreMenu: FC = () => {
         <LanguageComponent label={t('language', 'Language')} />
         <ChromeExtensionComponent />
         <AttachToFeedbackIcon label={t('send_feedback', 'Send feedback')} />
+        <SourceCodeComponent />
       </div>
     </div>
   );

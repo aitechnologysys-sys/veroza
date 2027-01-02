@@ -7,6 +7,7 @@ import { EmailActivity } from '@gitroom/orchestrator/activities/email.activity';
 import { IntegrationsActivity } from '@gitroom/orchestrator/activities/integrations.activity';
 import { MetaActivity } from '@gitroom/orchestrator/activities/meta.activity';
 import { YouTubeDataActivity } from '@gitroom/orchestrator/activities/youtube.data.activity';
+import { InfluencerActivity } from '@gitroom/orchestrator/activities/influencer.activity';
 import { VideoActivity } from '@gitroom/orchestrator/activities/video.activity';
 import { MediaActivity } from '@gitroom/orchestrator/activities/media.activity';
 import { ClippingActivity } from '@gitroom/orchestrator/activities/clipping.activity';
@@ -20,6 +21,7 @@ const activities = [
   IntegrationsActivity,
   MetaActivity,
   YouTubeDataActivity,
+  InfluencerActivity,
   VideoActivity,
   MediaActivity,
   ClippingActivity,

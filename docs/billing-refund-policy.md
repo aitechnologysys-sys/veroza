@@ -66,6 +66,16 @@ a number and moves nothing. It still previews with `create_prorations` and
 `billing_cycle_anchor: 'now'`, so for a downgrade the quoted figure is
 approximate; it is display-only.
 
+## Influencer free months
+
+An influencer's free month (`docs/influencer-codes.md`) is a customer balance
+credit taken off their next bill, not a refund: no settled charge is reversed.
+It is the one credit given without an admin. It is given once per reward step,
+only to a customer who is paying, and the balance must not be paid out in cash.
+
+A refund of a referred customer's first payment made before the referral counts
+means it never counts. A refund after that does not take the free month back.
+
 ## The Stripe billing portal
 
 `createBillingPortalLink()` pins an explicit portal **configuration** rather than

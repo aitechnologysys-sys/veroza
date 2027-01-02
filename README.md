@@ -62,12 +62,11 @@ To have the project up and running, please follow the [Quick Start Guide](./docs
 
 ## Postaryx Compliance
 
-- Postaryx is an open-source, self-hosted social media scheduling tool that supports platforms like X (formerly Twitter), Bluesky, Mastodon, Discord, and others.
-- Postaryx hosted service uses official, platform-approved OAuth flows.
-- Postaryx does not automate or scrape content from social media platforms.
-- Postaryx does not collect, store, or proxy API keys or access tokens from users.
-- Postaryx never ask users to paste API keys into our hosted product.
-- Postaryx Users always authenticate directly with the social platform (e.g., X, Discord, etc.), ensuring platform compliance and data privacy.
+- Postaryx is an open-source social media scheduling tool, built on [Postiz](https://github.com/gitroomhq/postiz-app). You can use our hosted service or host it yourself. It supports platforms like X (formerly Twitter), Bluesky, Mastodon, Discord, and others.
+- Most platforms are connected through their own official sign-in (OAuth), so Postaryx never sees your password for them.
+- Postaryx stores the access token a platform gives it when you connect a channel, because it needs the token to publish for you.
+- Some platforms, such as Bluesky, Lemmy, WordPress, Dev.to and Nostr, are connected with a password or key that you type in. Postaryx stores it for the same reason. Skool is connected with a browser extension, and Postaryx stores that site's login cookies.
+- Disconnecting a channel erases its stored tokens, password, key or cookies from the channel's record.
 
 ## Star History
 
@@ -75,7 +74,7 @@ To have the project up and running, please follow the [Quick Start Guide](./docs
 
 ## License
 
-This repository's source code is available under the [AGPL-3.0 license](LICENSE).
+This repository is a modified version of [Postiz](https://github.com/gitroomhq/postiz-app). Its source code is available under the [AGPL-3.0 license](LICENSE).
 
 ---
 

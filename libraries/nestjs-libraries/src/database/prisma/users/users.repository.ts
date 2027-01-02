@@ -11,10 +11,13 @@ import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/emai
 import { TimezoneDto } from '@gitroom/nestjs-libraries/dtos/users/timezone.dto';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 
+// Tokens carry whole seconds: this also ends a login made in the same second.
+const endOfThisSecond = () => new Date(Date.now() + 1000);
+
 @Injectable()
 export class UsersRepository {
   constructor(
-    private _user: PrismaRepository<'user'>,
+    private _user: PrismaRepository<'user' | 'userTwoStep'>,
     private _transaction: PrismaTransaction
   ) {}
 
@@ -49,6 +52,11 @@ export class UsersRepository {
       activated: target.activated,
     };
 
+    // The second step belongs to the login, not to the account it opens.
+    const twoSteps = await this._user.model.userTwoStep.findMany({
+      where: { userId: { in: [current.id, target.id] } },
+    });
+
     // (email, providerName) is unique and checked per-statement, so park the
     // current user on a throwaway email first, then fill each freed slot
     await this._transaction.model.$transaction([
@@ -63,6 +71,15 @@ export class UsersRepository {
       this._user.model.user.update({
         where: { id: current.id },
         data: targetCredentials,
+      }),
+      this._user.model.userTwoStep.deleteMany({
+        where: { userId: { in: [current.id, target.id] } },
+      }),
+      this._user.model.userTwoStep.createMany({
+        data: twoSteps.map((row) => ({
+          ...row,
+          userId: row.userId === current.id ? target.id : current.id,
+        })),
       }),
     ]);
 
@@ -184,6 +201,8 @@ export class UsersRepository {
       return;
     }
 
+    await this._user.model.userTwoStep.deleteMany({ where: { userId } });
+
     const hash = (value: string) =>
       createHash('md5').update(value).digest('hex');
 
@@ -218,7 +237,15 @@ export class UsersRepository {
       },
       data: {
         password: AuthService.hashPassword(password),
+        sessionsValidAfter: endOfThisSecond(),
       },
+    });
+  }
+
+  endAllSessions(id: string) {
+    return this._user.model.user.update({
+      where: { id },
+      data: { sessionsValidAfter: endOfThisSecond() },
     });
   }
 

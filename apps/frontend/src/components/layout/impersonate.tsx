@@ -922,6 +922,21 @@ const ViewStats = () => {
   );
 };
 
+const ViewInfluencers = () => {
+  const t = useT();
+  const handleClick = useCallback(() => {
+    window.location.href = '/admin/influencers';
+  }, []);
+  return (
+    <div
+      className="px-[10px] rounded-[4px] bg-green-700 text-white cursor-pointer whitespace-nowrap"
+      onClick={handleClick}
+    >
+      {t('view_influencers', 'Influencers')}
+    </div>
+  );
+};
+
 const ImportDebugPost = () => {
   const { openModal } = useModals();
   const t = useT();
@@ -1209,6 +1224,7 @@ export const Impersonate = () => {
                 <AddAnnouncement />
                 <ViewErrors />
                 <ViewStats />
+                <ViewInfluencers />
               </div>
             )}
           </div>

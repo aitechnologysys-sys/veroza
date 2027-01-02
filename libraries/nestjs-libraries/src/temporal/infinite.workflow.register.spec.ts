@@ -12,15 +12,19 @@ describe('InfiniteWorkflowRegister', () => {
       client: { getRawClient: () => ({ workflow: { start } }) },
     } as any);
 
-  it('starts the YouTube purge on every deployment, even without RUN_CRON', async () => {
+  it('starts the YouTube purge and the influencer check on every deployment, even without RUN_CRON', async () => {
     delete process.env.RUN_CRON;
     const start = jest.fn(async () => undefined);
 
     await withStart(start).onModuleInit();
 
-    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(2);
     expect(start).toHaveBeenCalledWith('youtubeDataPurgeWorkflow', {
       workflowId: 'youtube-data-purge-workflow',
+      taskQueue: 'main',
+    });
+    expect(start).toHaveBeenCalledWith('influencerRewardWorkflow', {
+      workflowId: 'influencer-reward-workflow',
       taskQueue: 'main',
     });
   });
@@ -37,6 +41,7 @@ describe('InfiniteWorkflowRegister', () => {
 
     expect(start.mock.calls.map((c: any[]) => c[0])).toEqual([
       'youtubeDataPurgeWorkflow',
+      'influencerRewardWorkflow',
       'missingPostWorkflow',
       'metaDeletionReconcileWorkflow',
     ]);

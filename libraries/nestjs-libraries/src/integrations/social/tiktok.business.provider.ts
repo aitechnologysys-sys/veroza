@@ -8,6 +8,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import dayjs from 'dayjs';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
+import { tiktokTokenExpiry } from '@gitroom/nestjs-libraries/integrations/social/tiktok.token.expiry';
 import {
   BadBody,
   Disconnect,
@@ -344,21 +345,20 @@ export class TiktokBusinessProvider
       );
     }
 
-    const { access_token, refresh_token, open_id } = response.data;
+    const { access_token, refresh_token, expires_in, open_id } = response.data;
 
-    const { display_name, profile_image, username } =
-      await this.fetchUserInformation(access_token, open_id);
-
+    // No profile call here: TikTok has already invalidated the previous refresh
+    // token, so a failure after this point would lose the new one.
     return {
       refreshToken: refresh_token,
-      expiresIn: dayjs().add(23, 'hours').unix() - dayjs().unix(),
+      expiresIn: tiktokTokenExpiry(expires_in),
       accessToken: access_token,
       // open_id is stored verbatim: it doubles as the business_id parameter of
       // every Business API call, so it must not be normalized.
       id: open_id,
-      name: display_name,
-      picture: profile_image || '',
-      username: username,
+      name: '',
+      picture: '',
+      username: '',
     };
   }
 
@@ -428,7 +428,8 @@ export class TiktokBusinessProvider
       );
     }
 
-    const { access_token, refresh_token, scope, open_id } = response.data;
+    const { access_token, refresh_token, expires_in, scope, open_id } =
+      response.data;
 
     this.checkScopes(this.scopes, scope);
 
@@ -440,7 +441,7 @@ export class TiktokBusinessProvider
       name: display_name,
       accessToken: access_token,
       refreshToken: refresh_token,
-      expiresIn: dayjs().add(23, 'hours').unix() - dayjs().unix(),
+      expiresIn: tiktokTokenExpiry(expires_in),
       picture: profile_image || '',
       username: username,
     };

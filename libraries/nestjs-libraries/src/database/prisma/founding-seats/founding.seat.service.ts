@@ -41,6 +41,10 @@ export class FoundingSeatService {
     return taken < OPEN_FOUNDING_SEATS;
   }
 
+  hasEverSubscribed(organizationId: string) {
+    return this._repository.hasEverSubscribed(organizationId);
+  }
+
   async reserve(organizationId: string, now = new Date()): Promise<ReserveResult> {
     if (await this._repository.hasEverSubscribed(organizationId)) {
       return 'ineligible';

@@ -3,7 +3,9 @@ import {
   Controller,
   Get,
   HttpException,
+  Param,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
@@ -14,6 +16,11 @@ import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/adm
 import dayjs from 'dayjs';
 import { YouTubeDataDeletionService } from '@gitroom/nestjs-libraries/database/prisma/deletion/youtube.data.deletion.service';
 import { YouTubeDataDeletionRequestDto } from '@gitroom/nestjs-libraries/dtos/integrations/youtube.data.deletion.request.dto';
+import { InfluencerService } from '@gitroom/nestjs-libraries/database/prisma/influencers/influencer.service';
+import {
+  CreateInfluencerDto,
+  UpdateInfluencerDto,
+} from '@gitroom/nestjs-libraries/dtos/admin/influencer.dto';
 
 @ApiTags('Admin')
 @Controller('/admin')
@@ -21,7 +28,8 @@ export class AdminController {
   constructor(
     private _errorsService: ErrorsService,
     private _adminStatsService: AdminStatsService,
-    private _youtubeDataDeletionService: YouTubeDataDeletionService
+    private _youtubeDataDeletionService: YouTubeDataDeletionService,
+    private _influencerService: InfluencerService
   ) {}
 
   private assertSuperAdmin(user: User) {
@@ -61,6 +69,44 @@ export class AdminController {
       filter,
       body.confirm === true
     );
+  }
+
+  @Get('/influencers')
+  async listInfluencers(@GetUserFromRequest() user: User) {
+    this.assertSuperAdmin(user);
+    return this._influencerService.list();
+  }
+
+  @Get('/influencers/:id')
+  async getInfluencer(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string
+  ) {
+    this.assertSuperAdmin(user);
+    const influencer = await this._influencerService.get(id);
+    if (!influencer) {
+      throw new HttpException('Influencer not found', 404);
+    }
+    return influencer;
+  }
+
+  @Post('/influencers')
+  async createInfluencer(
+    @GetUserFromRequest() user: User,
+    @Body() body: CreateInfluencerDto
+  ) {
+    this.assertSuperAdmin(user);
+    return this._influencerService.create(body);
+  }
+
+  @Put('/influencers/:id')
+  async updateInfluencer(
+    @GetUserFromRequest() user: User,
+    @Param('id') id: string,
+    @Body() body: UpdateInfluencerDto
+  ) {
+    this.assertSuperAdmin(user);
+    return this._influencerService.update(id, body);
   }
 
   @Get('/errors')

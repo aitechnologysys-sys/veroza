@@ -22,6 +22,10 @@ import {
 } from '@gitroom/nestjs-libraries/services/payment/payment.provider.interface';
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
 import { FoundingSeatService } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.service';
+import {
+  InfluencerService,
+  InviteProblem,
+} from '@gitroom/nestjs-libraries/database/prisma/influencers/influencer.service';
 
 // Pinned explicitly rather than inheriting whatever the installed stripe-node
 // happens to pin. The Stripe webhook endpoint must be configured with this same
@@ -85,6 +89,30 @@ const FOUNDING_COUPONS_CACHE_MS = 5 * 60_000;
 // Stripe's minimum is 30 minutes; the seat reservation outlives it.
 const FOUNDING_HOSTED_SESSION_SECONDS = 31 * 60;
 
+/** An accepted influencer code; percent is what this customer gets from it. */
+interface CheckoutInvite {
+  influencerId: string;
+  code: string;
+  name: string;
+  percent: number;
+  couponId?: string;
+}
+type InviteResult =
+  | { invite: CheckoutInvite }
+  | { problem: InviteProblem | 'try_again' };
+
+// The browser may only send a code. The influencer fields on a subscription
+// decide who gets credit, so they are written by us alone.
+const withoutInfluencerFields = (body: BillingSubscribeDto) => {
+  const {
+    influencerCode,
+    influencerId,
+    influencerPercent,
+    ...rest
+  } = body as BillingSubscribeDto & Record<string, unknown>;
+  return rest as BillingSubscribeDto;
+};
+
 @PaymentProvider({ provider: STRIPE_PROVIDER })
 export class StripeService extends PaymentProviderAbstract {
   platform: PaymentPlatform = 'web';
@@ -96,7 +124,8 @@ export class StripeService extends PaymentProviderAbstract {
     private _trackService: TrackService,
     private _billingEventsService: BillingEventsService,
     private _notificationService: NotificationService,
-    private _foundingSeatService: FoundingSeatService
+    private _foundingSeatService: FoundingSeatService,
+    private _influencerService: InfluencerService
   ) {
     super();
   }
@@ -309,6 +338,7 @@ export class StripeService extends PaymentProviderAbstract {
         );
       }
     });
+    await this.startReferral(event.data.object);
 
     await this.record(event.data.object.customer as string, {
       type: 'SUBSCRIPTION_CREATED',
@@ -340,11 +370,15 @@ export class StripeService extends PaymentProviderAbstract {
       const foundingPercent = founding
         ? (await this.getFoundingCoupons())[period]?.percent ?? 0
         : 0;
+      const discountPercent =
+        foundingPercent ||
+        Number(event.data.object.metadata.influencerPercent) ||
+        0;
       this.trackSubscription(
         event.data.object.metadata,
         event.data.object.id,
         TrackEnum.StartTrial,
-        { value: fullPrice * (1 - foundingPercent / 100) }
+        { value: fullPrice * (1 - discountPercent / 100) }
       ).catch((err) => {});
     }
 
@@ -1082,8 +1116,13 @@ export class StripeService extends PaymentProviderAbstract {
     price: string,
     userId: string,
     allowTrial: boolean,
-    founding: FoundingCoupon | null
+    founding: FoundingCoupon | null,
+    inviteResult: InviteResult | null
   ) {
+    const invite =
+      inviteResult && 'invite' in inviteResult ? inviteResult.invite : null;
+    const couponId = founding?.id ?? invite?.couponId;
+
     const user = await this._userService.getUserById(userId);
 
     try {
@@ -1104,9 +1143,9 @@ export class StripeService extends PaymentProviderAbstract {
     } catch (err) {}
 
     // Check for auto-apply promotion code (only for monthly plans, and never
-    // on top of the founding discount)
+    // on top of the founding or influencer discount)
     let autoApplyPromoCode: string | null = null;
-    if (!founding && body.period === 'MONTHLY') {
+    if (!couponId && body.period === 'MONTHLY') {
       autoApplyPromoCode = await this.findAutoApplyPromotionCode();
     }
 
@@ -1126,6 +1165,12 @@ export class StripeService extends PaymentProviderAbstract {
           userId,
           uniqueId,
           ud,
+          ...(invite
+            ? {
+                influencerId: invite.influencerId,
+                influencerPercent: invite.percent,
+              }
+            : {}),
         },
       },
       ...(body.datafast_session_id && body.datafast_visitor_id
@@ -1137,8 +1182,8 @@ export class StripeService extends PaymentProviderAbstract {
           }
         : {}),
       // Stripe rejects a session that has both.
-      ...(founding
-        ? { discounts: [{ coupon: founding.id }] }
+      ...(couponId
+        ? { discounts: [{ coupon: couponId }] }
         : { allow_promotion_codes: body.period === 'MONTHLY' }),
       line_items: [
         {
@@ -1154,6 +1199,18 @@ export class StripeService extends PaymentProviderAbstract {
       ...(autoApplyPromoCode ? { auto_apply_coupon: autoApplyPromoCode } : {}),
       ...(founding
         ? { founding: { percent: founding.percent, period: body.period } }
+        : {}),
+      ...(invite
+        ? {
+            invite: {
+              code: invite.code,
+              name: invite.name,
+              percent: invite.percent,
+            },
+          }
+        : {}),
+      ...(inviteResult && 'problem' in inviteResult
+        ? { inviteProblem: inviteResult.problem }
         : {}),
     };
   }
@@ -1253,7 +1310,9 @@ export class StripeService extends PaymentProviderAbstract {
           tier: metadata?.billing || null,
           period: metadata?.period || null,
           description: invoice.lines.data[0]?.description || null,
-          amount: invoice.total,
+          // What was charged: a free month given as credit is already taken off.
+          amount: invoice.amount_due,
+          total: invoice.total,
           currency: invoice.currency,
           created: invoice.created,
           periodEnd: Math.max(
@@ -1504,15 +1563,17 @@ export class StripeService extends PaymentProviderAbstract {
         },
       }));
 
+    const founding = await this.foundingOfferFor(organizationId, body.period);
     return this.createEmbeddedCheckout(
       uniqueId,
       id,
       customer,
-      body,
+      withoutInfluencerFields(body),
       findPrice!.id,
       userId,
       allowTrial,
-      await this.foundingOfferFor(organizationId, body.period)
+      founding,
+      await this.inviteFor(body, organizationId, userId, founding)
     );
   }
 
@@ -1523,6 +1584,7 @@ export class StripeService extends PaymentProviderAbstract {
     body: BillingSubscribeDto,
     allowTrial: boolean
   ) {
+    body = withoutInfluencerFields(body);
     const id = makeId(10);
     const priceData = pricing[body.billing];
     const org = await this._organizationService.getOrgById(organizationId);
@@ -2347,8 +2409,11 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   // Postaryx: the founding offer (features/founding-offer).
-  private static foundingCoupons: { value: FoundingCoupons; at: number } | null =
-    null;
+  private static foundingCoupons: {
+    value: FoundingCoupons;
+    at: number;
+    failed?: boolean;
+  } | null = null;
 
   /** Founding coupons in Stripe (metadata founding=true + period), cached. */
   async getFoundingCoupons(): Promise<FoundingCoupons> {
@@ -2381,6 +2446,7 @@ export class StripeService extends PaymentProviderAbstract {
       StripeService.foundingCoupons = {
         value: last,
         at: Date.now() - FOUNDING_COUPONS_CACHE_MS + 30_000,
+        failed: true,
       };
       return last;
     }
@@ -2449,5 +2515,289 @@ export class StripeService extends PaymentProviderAbstract {
     return (await this._foundingSeatService.isEligible(organizationId))
       ? coupon
       : null;
+  }
+
+  /**
+   * The influencer code this customer sent, checked. The founding price wins
+   * while they can get it; the code then only credits the influencer.
+   */
+  private async inviteFor(
+    body: BillingSubscribeDto,
+    organizationId: string,
+    userId: string,
+    founding: FoundingCoupon | null
+  ): Promise<InviteResult | null> {
+    if (!body.influencerCode) {
+      return null;
+    }
+    try {
+      return await this.checkInvite(
+        body.influencerCode,
+        organizationId,
+        userId,
+        founding
+      );
+    } catch (err) {
+      // A problem with the code must not stop someone from buying.
+      console.error('influencer_code_check_failed', organizationId, err);
+      return { problem: 'try_again' };
+    }
+  }
+
+  private async checkInvite(
+    code: string,
+    organizationId: string,
+    userId: string,
+    founding: FoundingCoupon | null
+  ): Promise<InviteResult> {
+    const result = await this._influencerService.checkCode(
+      code,
+      organizationId,
+      userId
+    );
+    if ('problem' in result) {
+      return result;
+    }
+    if (founding) {
+      return { invite: { ...result.invite, percent: 0 } };
+    }
+    // Stripe didn't answer, so "no founding price" may be wrong: don't lock
+    // the customer into the smaller discount.
+    if (
+      StripeService.foundingCoupons?.failed &&
+      (await this._foundingSeatService.isEligible(organizationId))
+    ) {
+      return { problem: 'try_again' };
+    }
+    return {
+      invite: {
+        ...result.invite,
+        couponId: await this.influencerCoupon(result.invite.percent),
+      },
+    };
+  }
+
+  // One Stripe coupon per percent. Never labelled `founding` or `autoapply`:
+  // those labels are how the other offers are found.
+  private async influencerCoupon(percent: number) {
+    const id = `influencer_${percent}_12m`;
+    const isCode = (err: unknown, code: string) =>
+      (err as { code?: string })?.code === code;
+    try {
+      return (await stripe.coupons.retrieve(id)).id;
+    } catch (err) {
+      if (!isCode(err, 'resource_missing')) {
+        throw err;
+      }
+    }
+    try {
+      await stripe.coupons.create({
+        id,
+        name: 'Invite code',
+        percent_off: percent,
+        duration: 'repeating',
+        duration_in_months: 12,
+        metadata: { service: 'postaryx', influencer: 'true' },
+      });
+    } catch (err) {
+      // Another customer's checkout created it a moment ago.
+      if (!isCode(err, 'resource_already_exists')) {
+        throw err;
+      }
+    }
+    return id;
+  }
+
+  // Must never fail the webhook: the customer would be left without a plan.
+  // The daily check picks up a referral that is missed here.
+  private async startReferral(subscription: Stripe.Subscription) {
+    const { influencerId, influencerPercent } = subscription.metadata;
+    if (!influencerId) {
+      return;
+    }
+    try {
+      const organizationId = await this.orgIdByCustomer(
+        subscription.customer as string
+      );
+      if (organizationId) {
+        await this._influencerService.startReferral({
+          influencerId,
+          organizationId,
+          stripeSubscriptionId: subscription.id,
+          percent: Number(influencerPercent) || 0,
+        });
+      }
+    } catch (err) {
+      console.error('influencer_referral_start_failed', subscription.id, err);
+    }
+  }
+
+  /** What the daily influencer check needs to know about a subscription. */
+  async getReferredSubscription(subscriptionId: string) {
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+    const invoices = await stripe.invoices.list({
+      subscription: subscriptionId,
+      status: 'paid',
+      limit: 100,
+    });
+    const [first] = invoices.data
+      .filter((invoice) => invoice.amount_paid > 0)
+      .sort((a, b) => a.created - b.created);
+
+    return {
+      active: subscription.status === 'active',
+      ended:
+        subscription.status === 'canceled' ||
+        subscription.status === 'incomplete_expired',
+      unpaid: subscription.status === 'unpaid',
+      yearly: subscription.items.data[0]?.price.recurring?.interval === 'year',
+      cancelledAt: subscription.canceled_at
+        ? new Date(subscription.canceled_at * 1000)
+        : null,
+      firstPayment: first
+        ? {
+            invoiceId: first.id!,
+            paidAt: new Date(
+              (first.status_transitions.paid_at ?? first.created) * 1000
+            ),
+          }
+        : null,
+    };
+  }
+
+  /** False once the whole payment went back, by refund or dispute. */
+  async isInvoicePaymentKept(invoiceId: string) {
+    const invoice = await stripe.invoices.retrieve(invoiceId, {
+      expand: ['payments'],
+    });
+    const charges: Stripe.Charge[] = [];
+    for (const { status, payment } of invoice.payments?.data ?? []) {
+      if (status !== 'paid' || !payment.payment_intent) {
+        continue;
+      }
+      const intent = await stripe.paymentIntents.retrieve(
+        typeof payment.payment_intent === 'string'
+          ? payment.payment_intent
+          : payment.payment_intent.id,
+        { expand: ['latest_charge'] }
+      );
+      if (intent.latest_charge && typeof intent.latest_charge !== 'string') {
+        charges.push(intent.latest_charge);
+      }
+    }
+    return (
+      !charges.length ||
+      charges.some(
+        (charge) => !charge.disputed && charge.amount_refunded < charge.amount
+      )
+    );
+  }
+
+  /** Subscriptions of the last week that carry an influencer and still run. */
+  async recentInfluencerSubscriptions() {
+    const now = Math.floor(Date.now() / 1000);
+    const weekAgo = now - 7 * 24 * 60 * 60;
+    // A new one may still be cancelled for a bad card.
+    const hourAgo = now - 60 * 60;
+    // Without a status Stripe leaves cancelled ones out: a failed card or a
+    // duplicate must not use up the customer's one referral.
+    const subscriptions = await stripe.subscriptions
+      .list({ created: { gte: weekAgo, lte: hourAgo }, limit: 100 })
+      .autoPagingToArray({ limit: 10_000 });
+    return subscriptions
+      .filter(
+        ({ status, metadata }) =>
+          metadata.influencerId &&
+          (status === 'active' || status === 'trialing' || status === 'past_due')
+      )
+      .map((subscription) => ({
+        customer: subscription.customer as string,
+        influencerId: subscription.metadata.influencerId,
+        stripeSubscriptionId: subscription.id,
+        percent: Number(subscription.metadata.influencerPercent) || 0,
+      }));
+  }
+
+  /**
+   * Gives a customer one month of their own plan, at the price they pay, as
+   * credit for their next bill. Null when they aren't paying right now.
+   */
+  async creditFreeMonth(
+    customer: string | null | undefined,
+    rewardId: string
+  ): Promise<{
+    amount: number;
+    currency: string;
+    stripeTransactionId: string;
+  } | null> {
+    if (!customer?.startsWith('cus_')) {
+      return null;
+    }
+
+    // Stripe forgets idempotency keys after a day, so a credit from a run that
+    // stopped before saving is found by the reward id on it.
+    const transactions = await stripe.customers
+      .listBalanceTransactions(customer, { limit: 100 })
+      .autoPagingToArray({ limit: 10_000 });
+    const existing = transactions.find(
+      ({ metadata }) => metadata?.rewardId === rewardId
+    );
+    if (existing) {
+      return {
+        amount: -existing.amount,
+        currency: existing.currency,
+        stripeTransactionId: existing.id,
+      };
+    }
+
+    const subscriptions = await stripe.subscriptions.list({
+      customer,
+      status: 'active',
+      expand: ['data.discounts.source.coupon'],
+    });
+    const subscription = subscriptions.data.find((f) => !f.cancel_at);
+    const price = subscription?.items.data[0]?.price;
+    if (!subscription || !price?.unit_amount) {
+      return null;
+    }
+    // "Active" starts an hour before the first charge. A credit in that hour
+    // would pay it, and the founding seat waits for a real payment.
+    const paid = await stripe.invoices.list({
+      subscription: subscription.id,
+      status: 'paid',
+      limit: 100,
+    });
+    if (!paid.data.some((invoice) => invoice.amount_paid > 0)) {
+      return null;
+    }
+
+    const planPrice = this.mapSubscriptionDiscounts(subscription).reduce(
+      (amount, { type, value }) =>
+        type === 'percentage'
+          ? amount * (1 - value / 100)
+          : amount - value * 100,
+      price.unit_amount
+    );
+    const amount = Math.round(
+      planPrice / (price.recurring?.interval === 'year' ? 12 : 1)
+    );
+    if (amount <= 0) {
+      return null;
+    }
+    const transaction = await stripe.customers.createBalanceTransaction(
+      customer,
+      {
+        amount: -amount,
+        currency: price.currency,
+        description: 'Free month for bringing new customers',
+        metadata: { service: 'postaryx', rewardId },
+      },
+      { idempotencyKey: `influencer-reward-${rewardId}` }
+    );
+    return {
+      amount,
+      currency: price.currency,
+      stripeTransactionId: transaction.id,
+    };
   }
 }

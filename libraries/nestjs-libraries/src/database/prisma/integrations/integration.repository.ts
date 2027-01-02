@@ -258,6 +258,7 @@ export class IntegrationRepository {
           token: '',
           refreshToken: null,
           tokenExpiration: null,
+          customInstanceDetails: null,
         },
       });
     }
@@ -494,6 +495,7 @@ export class IntegrationRepository {
             not: upsert.id,
           },
           rootInternalId: rootId,
+          deletedAt: null,
         },
         data: {
           token,
@@ -914,10 +916,10 @@ export class IntegrationRepository {
    * Erases the stored authorization for an integration.
    *
    * `token` is non-nullable in the schema, so it is blanked rather than
-   * unset; `refreshToken` and `tokenExpiration` are nulled outright. After
-   * this the row retains only non-credential metadata — enough to show a
-   * disconnected channel in the interface, nothing that can reach the
-   * platform.
+   * unset; `refreshToken`, `tokenExpiration` and `customInstanceDetails` (the
+   * password or key typed by the user) are nulled outright. After this the
+   * row retains only non-credential metadata — enough to show a disconnected
+   * channel in the interface, nothing that can reach the platform.
    */
   clearIntegrationCredentials(org: string, id: string) {
     return this._integration.model.integration.update({
@@ -929,6 +931,7 @@ export class IntegrationRepository {
         token: '',
         refreshToken: null,
         tokenExpiration: null,
+        customInstanceDetails: null,
         refreshNeeded: false,
         refreshNeededAt: null,
         inBetweenSteps: false,
@@ -957,6 +960,7 @@ export class IntegrationRepository {
         token: '',
         refreshToken: null,
         tokenExpiration: null,
+        customInstanceDetails: null,
         refreshNeeded: false,
         refreshNeededAt: null,
         inBetweenSteps: false,

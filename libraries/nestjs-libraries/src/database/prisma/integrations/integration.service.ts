@@ -11,7 +11,6 @@ import { logRevocationFailure } from '@gitroom/nestjs-libraries/helpers/revocati
 import {
   AnalyticsData,
   AuthTokenDetails,
-  SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import {
   daysForTrend,
@@ -206,21 +205,6 @@ export class IntegrationService {
     );
   }
 
-  async refreshToken(provider: SocialProvider, refresh: string) {
-    try {
-      const { refreshToken, accessToken, expiresIn } =
-        await provider.refreshToken(refresh);
-
-      if (!refreshToken || !accessToken || !expiresIn) {
-        return false;
-      }
-
-      return { refreshToken, accessToken, expiresIn };
-    } catch (e) {
-      return false;
-    }
-  }
-
   async disconnectChannel(orgId: string, integration: Integration, err = '') {
     await this._integrationRepository.disconnectChannel(orgId, integration.id);
     await this.informAboutRefreshError(orgId, integration, err);
@@ -363,41 +347,15 @@ export class IntegrationService {
   async refreshTokens() {
     const integrations = await this._integrationRepository.needsToBeRefreshed();
     for (const integration of integrations) {
-      const provider = this._integrationManager.getSocialIntegration(
-        integration.providerIdentifier
-      );
-
-      const data = await this.refreshToken(provider, integration.refreshToken!);
-
-      if (!data) {
-        const flagged = await this._integrationRepository.refreshNeeded(
-          integration.organizationId,
-          integration.id
+      try {
+        await this._refreshIntegrationService.refresh(integration);
+      } catch (err) {
+        // one channel must not stop the others
+        console.error(
+          `Could not refresh ${integration.providerIdentifier} integration ${integration.id}`,
+          (err as Error)?.message
         );
-        if (flagged) {
-          await this.informAboutRefreshError(
-            integration.organizationId,
-            integration
-          );
-        }
-        continue;
       }
-
-      const { refreshToken, accessToken, expiresIn } = data;
-
-      await this.createOrUpdateIntegration(
-        undefined,
-        !!provider.oneTimeToken,
-        integration.organizationId,
-        integration.name,
-        undefined,
-        'social',
-        integration.internalId,
-        integration.providerIdentifier,
-        accessToken,
-        refreshToken,
-        expiresIn
-      );
     }
   }
 

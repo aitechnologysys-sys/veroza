@@ -15,7 +15,7 @@ export interface FoundingSeats {
   percents?: { MONTHLY: number; YEARLY: number };
 }
 
-const useFoundingSeats = (enabled: boolean) => {
+export const useFoundingSeats = (enabled: boolean) => {
   const fetch = useFetch();
   return useSWR<FoundingSeats>(
     enabled ? '/public/founding-seats' : null,

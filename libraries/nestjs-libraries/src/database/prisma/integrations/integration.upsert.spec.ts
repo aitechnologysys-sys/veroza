@@ -191,3 +191,38 @@ describe('integration upsert — row identity and metadata', () => {
     expect(upsert.mock.calls[0][0].update).not.toHaveProperty('rootInternalId');
   });
 });
+
+it('a shared login never puts a token back on a disconnected channel', async () => {
+  const updateMany = jest.fn(async (_query: any) => ({ count: 0 }));
+  const integration = {
+    upsert: jest.fn(async () => ({ id: EXISTING_ROW })),
+    findFirst: jest.fn(async () => ({ rootInternalId: ACCOUNT_ID })),
+    updateMany,
+  };
+  const repository = new IntegrationRepository(
+    { model: { integration } } as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    new EncryptionService()
+  );
+  await repository.createOrUpdateIntegration(
+    undefined,
+    true, // oneTimeToken: LinkedIn shares one login between profile and pages
+    ORG,
+    'Example',
+    undefined,
+    'social',
+    ACCOUNT_ID,
+    'linkedin',
+    'SYNTHETIC-access-token'
+  );
+
+  expect(updateMany.mock.calls[0][0].where).toEqual({
+    id: { not: EXISTING_ROW },
+    rootInternalId: ACCOUNT_ID,
+    deletedAt: null,
+  });
+});

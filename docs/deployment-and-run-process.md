@@ -631,12 +631,13 @@ Production schema changes live in `docs/migrations/` as reviewed SQL (generated 
 | 6 | `2026-12-11-integration-refresh-needed-at.sql` | 2026-12-11 | `Integration.refreshNeededAt` + `metadataRefreshedAt` + `metadataWarnedAt` (nullable) and an index, for the YouTube data purge (`fix/youtube-data-deletion`). Apply before deploying that branch | **Yes** | Not yet |
 | 7 | `2026-12-11-post-release-refreshed-at.sql` | 2026-12-11 | `Post.releaseRefreshedAt` (nullable), backfilled for existing YouTube video IDs, for the YouTube data purge (`fix/youtube-data-deletion`). Apply before deploying that branch | **Yes** | Not yet |
 | 8 | `2026-12-25-post-approvals.sql` | 2026-12-25 | `PostApproval` and `PostApprovalEvent` tables + 2 enums for client approvals (`feat/client-approvals`). Apply before deploying that branch | **Yes** | Not yet |
+| 10 | `2027-01-01-erase-disconnected-channel-credentials.sql` | 2027-01-01 | Nothing: erases `Integration.customInstanceDetails` (typed passwords, keys, cookies) on channels disconnected earlier (`fix/disconnect-and-source-link`, PR #59). **Apply after the rollout (C11)**, not in C7 | **No:** erases data on purpose, no schema change | Not yet |
 
 Dependencies: 3 needs 2, and 4 needs 2 and 3. File 1 is independent but goes first;
 5, 6, 7 and 8 are independent of each other and go after 4.
 Every database that runs this code (production, staging, any other install) needs
-all eight, each applied once. C4 and C7 above were written for the Nov 2026 sync and
-cover files 1–4; for 5 to 8 use the check query and apply command in
+all of them, each applied once. C4 and C7 above were written for the Nov 2026 sync and
+cover files 1–4; for 5 and up use the check query and apply command in
 [migrations/README.md](./migrations/README.md). The authoritative per-database ledger, with who and when,
 is in [migrations/README.md](./migrations/README.md#ledger). Update both after applying.
 
@@ -704,6 +705,7 @@ configuration beyond §5.1, but they change what users and integrations see:
 | Change | What to expect | If something breaks |
 |---|---|---|
 | **CSRF check** (`apps/backend/src/services/auth/csrf.origin.check.ts`) | A POST/PUT/PATCH/DELETE authenticated by the `auth` cookie is refused (`403 Cross-site request blocked`) unless its `Origin` is `FRONTEND_URL`, `MAIN_URL` or `CANVA_APP_ORIGIN`. Webhooks, the public API (API key), MCP, widgets and server-side calls are unaffected | Every save in the app failing = the browser origin doesn't match `FRONTEND_URL`. See D3 |
+| **Logins end** (`apps/backend/src/services/auth/session.token.ts`) | A login ends after 30 days without use, with "Sign out everywhere" in Settings, and with a password reset. Reset and activation links are no longer accepted as a login. A login sent in the `auth` header (none in production) is not renewed: it ends 30 days after login, even when used every day | **Before every deploy until 1 March 2027: `OLD_LOGINS_END` must be at least 30 days away**, or people who were away are signed out. Going back to an older version makes ended logins work again until they expire, so after a break-in fix forward |
 | **No framing** (`apps/frontend/next.config.js`) | Every app page sends `X-Frame-Options: DENY` and `frame-ancestors 'none'` | Nothing embeds the app today. If something must, it needs its own exception |
 | **OAuth/MCP app approval is admin-only** | Only ADMIN members can approve "connect this app to your workspace". Others get "Only workspace admins can connect apps" | Ask a workspace admin to connect it |
 | **Dynamic client registration** | Rate-limited to 20 registrations per IP per hour, and web redirects only on `DCR_VERIFIED_DOMAINS` | — |

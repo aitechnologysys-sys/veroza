@@ -54,7 +54,8 @@ export class RefreshIntegrationService {
       !!socialProvider.oneTimeToken,
       integration.organizationId,
       integration.name,
-      integration.picture!,
+      // no picture: it would be uploaded again before the new tokens are saved
+      undefined,
       'social',
       integration.internalId,
       integration.providerIdentifier,
@@ -113,11 +114,72 @@ export class RefreshIntegrationService {
       });
   }
 
+  // Valid tokens another refresh saved after this copy of the channel was read.
+  private newerStoredTokens(
+    integration: Integration,
+    stored: Integration
+  ): AuthTokenDetails | false {
+    if (
+      stored.internalId !== integration.internalId ||
+      stored.providerIdentifier !== integration.providerIdentifier ||
+      !stored.refreshToken ||
+      stored.refreshToken === integration.refreshToken ||
+      stored.token === integration.token ||
+      !stored.tokenExpiration ||
+      stored.tokenExpiration.getTime() <= Date.now()
+    ) {
+      return false;
+    }
+
+    return {
+      id: stored.internalId,
+      name: stored.name,
+      username: stored.profile || '',
+      picture: stored.picture || '',
+      accessToken: stored.token,
+      refreshToken: stored.refreshToken,
+      expiresIn: Math.floor(
+        (stored.tokenExpiration.getTime() - Date.now()) / 1000
+      ),
+    };
+  }
+
   private async refreshProcess(
     integration: Integration,
     socialProvider: SocialProvider,
     cause = ''
   ): Promise<AuthTokenDetails | false> {
+    // The post workflow keeps its copy of the channel for days (delayed comments,
+    // plugs) and only updates the access token on it. With refresh token rotation
+    // that copy's refresh token is already spent, so work from the stored one.
+    if (socialProvider.canRefreshToken !== false) {
+      const stored = await this._integrationService.getIntegrationById(
+        integration.organizationId,
+        integration.id
+      );
+      const newer =
+        stored &&
+        !stored.refreshNeeded &&
+        !stored.inBetweenSteps &&
+        !stored.deletedAt &&
+        this.newerStoredTokens(integration, stored);
+      if (newer) {
+        return newer;
+      }
+      if (
+        stored?.refreshToken &&
+        !stored.deletedAt &&
+        stored.internalId === integration.internalId &&
+        stored.providerIdentifier === integration.providerIdentifier
+      ) {
+        integration = {
+          ...integration,
+          token: stored.token,
+          refreshToken: stored.refreshToken,
+        };
+      }
+    }
+
     // A provider with no refresh grant (Instagram via Facebook: the stored
     // page token can only be replaced by a fresh authorization) must not be
     // asked to refresh. Calling it would spend a request to fail, and would
@@ -159,26 +221,9 @@ export class RefreshIntegrationService {
         ) {
           break;
         }
-        if (
-          stored.internalId === integration.internalId &&
-          stored.providerIdentifier === integration.providerIdentifier &&
-          stored.refreshToken &&
-          stored.refreshToken !== integration.refreshToken &&
-          stored.token !== integration.token &&
-          stored.tokenExpiration &&
-          stored.tokenExpiration.getTime() > Date.now()
-        ) {
-          return {
-            id: stored.internalId,
-            name: stored.name,
-            username: stored.profile || '',
-            picture: stored.picture || '',
-            accessToken: stored.token,
-            refreshToken: stored.refreshToken,
-            expiresIn: Math.floor(
-              (stored.tokenExpiration.getTime() - Date.now()) / 1000
-            ),
-          };
+        const newer = this.newerStoredTokens(integration, stored);
+        if (newer) {
+          return newer;
         }
         if (attempt < 2) {
           await timer(1000 * (attempt + 1));

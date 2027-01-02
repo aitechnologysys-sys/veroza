@@ -196,6 +196,10 @@ export class UsersService {
     return this._usersRepository.updatePassword(id, password);
   }
 
+  endAllSessions(id: string) {
+    return this._usersRepository.endAllSessions(id);
+  }
+
   getPersonal(userId: string) {
     return this._usersRepository.getPersonal(userId);
   }

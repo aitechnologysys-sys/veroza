@@ -392,7 +392,8 @@ export class NoAuthIntegrationsController {
       !provider ||
       typeof provider !== 'string' ||
       'timeLimit' in payload || // team invite token
-      'expires' in payload // password reset token
+      'expires' in payload || // password reset token
+      'purpose' in payload // login, activation or reset token
     ) {
       throw new HttpException('Invalid token payload', 400);
     }

@@ -614,6 +614,7 @@
     "billing_invite_founding": "კოდი {{code}} დამატებულია თქვენს შეკვეთაში და იღებთ დამფუძნებელი წევრის ფასს.",
     "billing_invite_on_order": "კოდი {{code}} დამატებულია თქვენს შეკვეთაში.",
     "billing_invite_remove": "წაშლა",
+    "billing_invite_until": "შემქმნელის კოდი გაძლევთ {{percent}}% ფასდაკლებას {{date}}-მდე. ამის შემდეგ იხდით ჩვეულებრივ ფასს.",
     "billing_invite_ask": "შემქმნელმა მოგიწვიათ? დაამატეთ მისი კოდი",
     "billing_founding_eyebrow": "Founding 100",
     "billing_founding_label": "დამფუძნებელი",

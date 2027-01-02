@@ -2060,7 +2060,10 @@ export class StripeService extends PaymentProviderAbstract {
       });
   }
 
-  private async getActiveStripeSubscription(paymentId?: string | null) {
+  private async getActiveStripeSubscription(
+    paymentId?: string | null,
+    statuses: Stripe.Subscription.Status[] = ['active', 'trialing']
+  ) {
     if (!paymentId || !paymentId.startsWith('cus_')) {
       return undefined;
     }
@@ -2071,7 +2074,7 @@ export class StripeService extends PaymentProviderAbstract {
         status: 'all',
         expand: ['data.discounts.source.coupon'],
       })
-    ).data.find((f) => f.status === 'active' || f.status === 'trialing');
+    ).data.find((f) => statuses.includes(f.status));
   }
 
   async getCouponInfo(organizationId: string) {
@@ -2606,6 +2609,37 @@ export class StripeService extends PaymentProviderAbstract {
       }
     }
     return id;
+  }
+
+  /** The influencer discount this org pays with now; null once it ended. */
+  async getInviteDiscount(organizationId: string) {
+    const org = await this._organizationService.getOrgById(organizationId);
+    // Past due too: the bill they still have to pay has the discount.
+    const subscription = await this.getActiveStripeSubscription(
+      org?.paymentId,
+      ['active', 'trialing', 'past_due']
+    );
+    for (const discount of subscription?.discounts ?? []) {
+      const coupon =
+        typeof discount === 'string' ? null : discount.source?.coupon;
+      if (
+        typeof discount === 'string' ||
+        !coupon ||
+        typeof coupon === 'string' ||
+        coupon.metadata?.influencer !== 'true' ||
+        !coupon.percent_off ||
+        (discount.end && discount.end * 1000 <= Date.now())
+      ) {
+        continue;
+      }
+      return {
+        percent: coupon.percent_off,
+        endsAt: discount.end
+          ? new Date(discount.end * 1000).toISOString()
+          : null,
+      };
+    }
+    return null;
   }
 
   // Must never fail the webhook: the customer would be left without a plan.

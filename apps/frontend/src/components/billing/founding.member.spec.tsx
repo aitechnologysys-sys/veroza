@@ -8,7 +8,8 @@ import { SWRConfig } from 'swr';
 const mockFetch = jest.fn();
 jest.mock('@gitroom/helpers/utils/custom.fetch', () => ({ useFetch: () => mockFetch }));
 jest.mock('@gitroom/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string) => fallback,
+  useT: () => (_key: string, fallback: string, values: Record<string, unknown> = {}) =>
+    fallback.replace(/{{(\w+)}}/g, (_match, name) => String(values[name])),
 }));
 const mockCloseCurrent = jest.fn();
 jest.mock('@gitroom/frontend/components/layout/new-modal', () => ({
@@ -20,8 +21,9 @@ jest.mock('@gitroom/react/form/button', () => ({
 
 import {
   FoundingMemberCard,
+  InviteDiscountNote,
   confirmFoundingCancel,
-  planFoundingPercent,
+  planDiscountPercent,
   useFoundingMembership,
 } from '@gitroom/frontend/components/billing/founding.member';
 
@@ -58,20 +60,46 @@ describe('FoundingMemberCard', () => {
   });
 });
 
-describe('planFoundingPercent', () => {
+describe('planDiscountPercent', () => {
   it("gives a member the founding percent of the period they're looking at", () => {
-    expect(planFoundingPercent(MEMBER, 'STANDARD', 'MONTHLY')).toBe(20);
-    expect(planFoundingPercent(MEMBER, 'PRO', 'YEARLY')).toBe(45);
+    expect(planDiscountPercent(MEMBER, 'STANDARD', 'MONTHLY')).toBe(20);
+    expect(planDiscountPercent(MEMBER, 'PRO', 'YEARLY')).toBe(45);
   });
 
   it('never puts a founding price on the FREE card', () => {
-    expect(planFoundingPercent(MEMBER, 'FREE', 'YEARLY')).toBeUndefined();
+    expect(planDiscountPercent(MEMBER, 'FREE', 'YEARLY')).toBeUndefined();
   });
 
   it('gives nothing to non-members, before the status loads, or without known percents', () => {
-    expect(planFoundingPercent({ member: false }, 'STANDARD', 'YEARLY')).toBeUndefined();
-    expect(planFoundingPercent(undefined, 'STANDARD', 'YEARLY')).toBeUndefined();
-    expect(planFoundingPercent({ ...MEMBER, percents: null }, 'STANDARD', 'YEARLY')).toBeUndefined();
+    expect(planDiscountPercent({ member: false }, 'STANDARD', 'YEARLY')).toBeUndefined();
+    expect(planDiscountPercent(undefined, 'STANDARD', 'YEARLY')).toBeUndefined();
+    expect(planDiscountPercent({ ...MEMBER, percents: null }, 'STANDARD', 'YEARLY')).toBeUndefined();
+  });
+});
+
+describe('an influencer discount', () => {
+  const INVITED = { member: false, invite: { percent: 10, endsAt: '2028-01-02T12:00:00.000Z' } };
+
+  it('is on every paid card, monthly and yearly', () => {
+    expect(planDiscountPercent(INVITED, 'STANDARD', 'MONTHLY')).toBe(10);
+    expect(planDiscountPercent(INVITED, 'PRO', 'YEARLY')).toBe(10);
+    expect(planDiscountPercent(INVITED, 'FREE', 'MONTHLY')).toBeUndefined();
+  });
+
+  it('says until when it lasts', () => {
+    render(<InviteDiscountNote membership={INVITED} />);
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your creator code takes 10% off until 2 Jan, 2028. After that you pay the regular price.'
+    );
+  });
+
+  it.each([
+    ['before the status loads', undefined],
+    ['without a code', { member: false }],
+    ['when Stripe gives no end date', { member: false, invite: { percent: 10, endsAt: null } }],
+  ])('shows no note %s', (_label, membership) => {
+    const { container } = render(<InviteDiscountNote membership={membership} />);
+    expect(container.innerHTML).toBe('');
   });
 });
 

@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "הקוד {{code}} נוסף לרכישה שלך, ואתה מקבל את מחיר המייסדים.",
   "billing_invite_on_order": "הקוד {{code}} נוסף לרכישה שלך.",
   "billing_invite_remove": "הסר",
+  "billing_invite_until": "קוד היוצר שלך נותן {{percent}}% הנחה עד {{date}}. לאחר מכן תשלם את המחיר הרגיל.",
   "billing_invite_ask": "יוצר תוכן הזמין אותך? הוסף את הקוד שלו",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "מייסדים",

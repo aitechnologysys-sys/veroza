@@ -7,7 +7,10 @@ const COUPONS = {
 };
 
 function makeService() {
-  const stripe = { getFoundingCoupons: jest.fn().mockResolvedValue(COUPONS) };
+  const stripe = {
+    getFoundingCoupons: jest.fn().mockResolvedValue(COUPONS),
+    getInviteDiscount: jest.fn().mockResolvedValue(null),
+  };
   const seats = {
     getCount: jest.fn().mockResolvedValue({ total: 100, left: 63, filledAt: null }),
     isMember: jest.fn().mockResolvedValue(false),
@@ -77,6 +80,34 @@ describe('seatsStatus', () => {
 describe('membership', () => {
   it('says "not a member" for everyone else', async () => {
     await expect(makeService().service.membership('org_1')).resolves.toEqual({ member: false });
+  });
+
+  it('gives a customer with an influencer code their discount', async () => {
+    const { service, stripe } = makeService();
+    const invite = { percent: 10, endsAt: '2028-01-02T12:00:00.000Z' };
+    stripe.getInviteDiscount.mockResolvedValue(invite);
+
+    await expect(service.membership('org_1')).resolves.toEqual({ member: false, invite });
+  });
+
+  it("doesn't ask Stripe about a code when there is no subscription, or for a founding member", async () => {
+    const { service, stripe, seats, subscriptions } = makeService();
+    subscriptions.getSubscription.mockResolvedValue(null);
+    await service.membership('org_1');
+    seats.isMember.mockResolvedValue(true);
+    await service.membership('org_1');
+
+    expect(stripe.getInviteDiscount).not.toHaveBeenCalled();
+  });
+
+  it('still answers when Stripe is down', async () => {
+    const { service, stripe } = makeService();
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    stripe.getInviteDiscount.mockRejectedValue(new Error('down'));
+
+    await expect(service.membership('org_1')).resolves.toEqual({ member: false });
+    expect(log).toHaveBeenCalledWith('invite_discount_lookup_failed', 'org_1', expect.any(Error));
+    log.mockRestore();
   });
 
   it('gives a member the percent of their current period and of both periods', async () => {

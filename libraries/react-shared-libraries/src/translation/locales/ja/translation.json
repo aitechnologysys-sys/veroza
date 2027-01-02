@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "コード {{code}} がご注文に適用され、創設メンバー価格でご利用いただけます。",
   "billing_invite_on_order": "コード {{code}} がご注文に適用されています。",
   "billing_invite_remove": "削除",
+  "billing_invite_until": "クリエイターコードにより{{date}}まで{{percent}}%割引されます。その後は通常料金になります。",
   "billing_invite_ask": "クリエイターからの紹介ですか？コードを追加",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "創設メンバー",

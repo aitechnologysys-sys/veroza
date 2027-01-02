@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "{{code}} কোডটি আপনার অর্ডারে যোগ হয়েছে, এবং আপনি প্রতিষ্ঠাতা সদস্যের মূল্য পাচ্ছেন।",
   "billing_invite_on_order": "{{code}} কোডটি আপনার অর্ডারে যোগ হয়েছে।",
   "billing_invite_remove": "সরান",
+  "billing_invite_until": "আপনার ক্রিয়েটর কোডে {{date}} পর্যন্ত {{percent}}% ছাড়। এরপর আপনি নিয়মিত মূল্য দেবেন।",
   "billing_invite_ask": "কোনো ক্রিয়েটর কি আপনাকে পাঠিয়েছেন? তাঁর কোড যোগ করুন",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "প্রতিষ্ঠাতা",

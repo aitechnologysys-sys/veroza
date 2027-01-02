@@ -48,6 +48,10 @@ numbers change later. Switching a code off only stops new customers.
    as a customer balance credit in Stripe, so their founding price stays. It
    comes off their next bill. If they are not paying, it waits.
 
+The Billing page shows the discounted price and the date the discount ends.
+Both come from the Stripe subscription, through `GET /billing/founding`
+(`StripeService.getInviteDiscount`).
+
 The admin page is `/admin/influencers` (super admins, link in the admin bar).
 It warns when an open referral has not been checked for 48 hours; look at the
 orchestrator logs for `influencer_daily_check_failed`.

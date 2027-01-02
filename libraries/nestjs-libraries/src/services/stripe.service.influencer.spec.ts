@@ -70,6 +70,46 @@ describe('a customer with a 12-month discount', () => {
   });
 });
 
+describe('the discount shown on the billing page', () => {
+  const NOW = Math.floor(Date.now() / 1000);
+  const code = { id: 'influencer_10_12m', percent_off: 10, metadata: { influencer: 'true' } };
+  const withDiscounts = (discounts: unknown[], status = 'active') => {
+    const ctx = makeStripeService();
+    (ctx.service as any)._organizationService.getOrgById.mockResolvedValue({ ...ORG, paymentId: 'cus_1' });
+    mockStripe.subscriptions.list.mockResolvedValue({ data: [{ id: 'sub_1', status, discounts }] });
+    return ctx.service.getInviteDiscount(ORG.id);
+  };
+
+  it.each(['active', 'trialing', 'past_due'])('is the code, with its end date (%s)', async (status) => {
+    const end = NOW + 86_400;
+    await expect(withDiscounts([{ end, source: { coupon: code } }], status)).resolves.toEqual({
+      percent: 10,
+      endsAt: new Date(end * 1000).toISOString(),
+    });
+    // without this Stripe sends ids only, and the discount is never found
+    expect(mockStripe.subscriptions.list).toHaveBeenCalledWith(
+      expect.objectContaining({ customer: 'cus_1', expand: ['data.discounts.source.coupon'] })
+    );
+  });
+
+  it('has no end date when Stripe gives none', async () => {
+    await expect(withDiscounts([{ end: null, source: { coupon: code } }])).resolves.toEqual({ percent: 10, endsAt: null });
+  });
+
+  it.each([
+    ['there is no discount', []],
+    ['it ended', [{ end: NOW - 60, source: { coupon: code } }]],
+    ['it is another coupon', [{ end: null, source: { coupon: { ...code, metadata: {} } } }]],
+    ['Stripe sent only ids', ['di_1', { end: null, source: { coupon: 'influencer_10_12m' } }]],
+  ])('is nothing when %s', async (_label, discounts) => {
+    await expect(withDiscounts(discounts)).resolves.toBeNull();
+  });
+
+  it('is nothing for a cancelled subscription', async () => {
+    await expect(withDiscounts([{ end: null, source: { coupon: code } }], 'canceled')).resolves.toBeNull();
+  });
+});
+
 const LENA = { influencerId: 'inf_1', code: 'LENA', name: 'Lena Park', percent: 10 };
 const withCode = (period: 'MONTHLY' | 'YEARLY', extra = {}) =>
   ({ billing: 'PRO', period, influencerCode: 'LENA', ...extra }) as any;

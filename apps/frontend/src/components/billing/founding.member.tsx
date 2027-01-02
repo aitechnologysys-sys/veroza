@@ -6,6 +6,7 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { Button } from '@gitroom/react/form/button';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
+import { fromUtc } from '@gitroom/frontend/components/layout/set.timezone';
 
 type Period = 'MONTHLY' | 'YEARLY';
 
@@ -14,6 +15,8 @@ export interface FoundingMembership {
   period?: Period | null;
   percent?: number | null;
   percents?: Record<Period, number> | null;
+  /** An influencer code's discount, for customers without the founding price. */
+  invite?: { percent: number; endsAt: string | null };
 }
 
 export const useFoundingMembership = () => {
@@ -24,17 +27,22 @@ export const useFoundingMembership = () => {
 };
 
 /**
- * The founding percent a billing-page plan card shows: only for members, never
- * on the FREE card, and only when the coupons' percents are known.
+ * The percent off a billing-page plan card shows, never on the FREE card: a
+ * member's founding percent (when the coupons' percents are known), or else
+ * the influencer discount, which Stripe keeps on a change of plan or period.
  */
-export const planFoundingPercent = (
+export const planDiscountPercent = (
   membership: FoundingMembership | undefined,
   planName: string,
   period: Period
-) =>
-  membership?.member && planName !== 'FREE'
+) => {
+  if (!membership || planName === 'FREE') {
+    return undefined;
+  }
+  return membership.member
     ? membership.percents?.[period] ?? undefined
-    : undefined;
+    : membership.invite?.percent;
+};
 
 type Translate = (key: string, fallback: string) => string;
 
@@ -86,6 +94,29 @@ export const FoundingMemberCard: FC<{
           </strong>
         )}
       </span>
+    </div>
+  );
+};
+
+/** On the billing page, for customers who pay with an influencer code. */
+export const InviteDiscountNote: FC<{ membership?: FoundingMembership }> = ({
+  membership,
+}) => {
+  const t = useT();
+  if (!membership?.invite?.endsAt) {
+    return null;
+  }
+  const { percent, endsAt } = membership.invite;
+  return (
+    <div
+      role="status"
+      className="rounded-[12px] border border-cardAccentBorder bg-accentSoft px-[16px] py-[12px] text-[14px]"
+    >
+      {t(
+        'billing_invite_until',
+        'Your creator code takes {{percent}}% off until {{date}}. After that you pay the regular price.',
+        { percent, date: fromUtc(endsAt).format('D MMM, YYYY') }
+      )}
     </div>
   );
 };

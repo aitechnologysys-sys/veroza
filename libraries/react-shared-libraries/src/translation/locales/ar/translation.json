@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "الرمز {{code}} مضاف إلى طلبك، وستحصل على سعر الأعضاء المؤسسين.",
   "billing_invite_on_order": "الرمز {{code}} مضاف إلى طلبك.",
   "billing_invite_remove": "إزالة",
+  "billing_invite_until": "رمز صانع المحتوى يمنحك خصم {{percent}}% حتى {{date}}. بعد ذلك تدفع السعر العادي.",
   "billing_invite_ask": "هل دعاك صانع محتوى؟ أضف رمزه",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "عضو مؤسس",

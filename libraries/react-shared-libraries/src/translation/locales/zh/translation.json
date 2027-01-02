@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "代码 {{code}} 已添加到您的订单，您将享受创始会员价。",
   "billing_invite_on_order": "代码 {{code}} 已添加到您的订单。",
   "billing_invite_remove": "移除",
+  "billing_invite_until": "创作者代码为您提供 {{percent}}% 的折扣，有效期至 {{date}}。之后按正常价格付费。",
   "billing_invite_ask": "是创作者推荐您来的吗？添加其代码",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "创始会员",

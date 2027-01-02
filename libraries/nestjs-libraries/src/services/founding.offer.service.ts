@@ -49,10 +49,11 @@ export class FoundingOfferService {
     };
   }
 
-  /** The org's own founding status, for the billing page. */
+  /** The org's own founding status or influencer discount, for the billing page. */
   async membership(organizationId: string) {
     if (!(await this._foundingSeatService.isMember(organizationId))) {
-      return { member: false as const };
+      const invite = await this.inviteDiscount(organizationId);
+      return { member: false as const, ...(invite && { invite }) };
     }
     const subscription = await this._subscriptionService.getSubscription(organizationId);
     const period = subscription?.period ?? null;
@@ -63,5 +64,18 @@ export class FoundingOfferService {
         ? { MONTHLY: coupons.MONTHLY.percent, YEARLY: coupons.YEARLY.percent }
         : null;
     return { member: true as const, period, percent: period ? coupons[period]?.percent ?? null : null, percents };
+  }
+
+  private async inviteDiscount(organizationId: string) {
+    if (!(await this._subscriptionService.getSubscription(organizationId))) {
+      return null;
+    }
+    try {
+      return await this._stripeService.getInviteDiscount(organizationId);
+    } catch (err) {
+      // The billing page then shows the regular price instead of an error.
+      console.error('invite_discount_lookup_failed', organizationId, err);
+      return null;
+    }
   }
 }

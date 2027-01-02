@@ -9,8 +9,9 @@ import ReactLoading from '@gitroom/frontend/components/layout/loading';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import {
   FoundingMemberCard,
+  InviteDiscountNote,
   confirmFoundingCancel,
-  planFoundingPercent,
+  planDiscountPercent,
   useFoundingMembership,
 } from '@gitroom/frontend/components/billing/founding.member';
 import {
@@ -255,7 +256,9 @@ const PlanCard: FC<{
   loading: boolean;
   disabled: boolean;
   note?: React.ReactNode;
-  foundingPercent?: number;
+  discountPercent?: number;
+  /** Whose discount it is; the founding offer when left out. */
+  discountLabel?: string;
 }> = (props) => {
   const {
     name,
@@ -266,7 +269,8 @@ const PlanCard: FC<{
     loading,
     disabled,
     note,
-    foundingPercent,
+    discountPercent,
+    discountLabel,
   } = props;
   const t = useT();
   const features = useBillingFeatures(name);
@@ -309,8 +313,8 @@ const PlanCard: FC<{
       </div>
       <div className="flex items-baseline gap-[6px]">
         <div className="text-[40px] leading-[48px] font-[600] tracking-tight tabular-nums">
-          {foundingPercent ? (
-            <PriceFigure price={foundingPrice(price, foundingPercent)} />
+          {discountPercent ? (
+            <PriceFigure price={foundingPrice(price, discountPercent)} />
           ) : (
             `$${price}`
           )}
@@ -326,12 +330,13 @@ const PlanCard: FC<{
             : t('billing_per_month', '/ month')}
         </div>
       </div>
-      {!!foundingPercent && (
+      {!!discountPercent && (
         <div className="-mt-[12px]">
           <FoundingPriceLine
             regular={price}
-            percent={foundingPercent}
+            percent={discountPercent}
             inverted={current}
+            label={discountLabel}
           />
         </div>
       )}
@@ -980,6 +985,9 @@ export const MainBillingComponent: FC<{
           viewing={yearly ? 'YEARLY' : 'MONTHLY'}
         />
       )}
+      {isGeneral && !subscription?.cancelAt && (
+        <InviteDiscountNote membership={foundingMembership} />
+      )}
       {subscription?.cancelAt && isGeneral && (
         <div className="flex items-center gap-[12px] rounded-[12px] border border-[#FFAC30]/30 bg-[#FFAC30]/10 px-[16px] py-[12px] text-[14px]">
           <div className="w-[8px] h-[8px] rounded-full bg-[#FFAC30] shrink-0" />
@@ -1015,11 +1023,15 @@ export const MainBillingComponent: FC<{
                 yearly ? pricing[name].year_price : pricing[name].month_price
               }
               yearly={yearly}
-              foundingPercent={planFoundingPercent(
+              discountPercent={planDiscountPercent(
                 foundingMembership,
                 name,
                 yearly ? 'YEARLY' : 'MONTHLY'
               )}
+              discountLabel={
+                foundingMembership?.invite &&
+                t('billing_invite_label', 'Creator code')
+              }
               current={currentPackage === name}
               action={{
                 ...action,

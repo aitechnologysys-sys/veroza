@@ -1026,6 +1026,7 @@
   "billing_invite_founding": "Code {{code}} is on your order, and you get the founding price.",
   "billing_invite_on_order": "Code {{code}} is on your order.",
   "billing_invite_remove": "Remove",
+  "billing_invite_until": "Your creator code takes {{percent}}% off until {{date}}. After that you pay the regular price.",
   "billing_invite_ask": "Did a creator send you? Add their code",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "Founding",

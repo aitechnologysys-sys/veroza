@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "Mã {{code}} đã có trong đơn hàng và bạn được hưởng giá thành viên sáng lập.",
   "billing_invite_on_order": "Mã {{code}} đã có trong đơn hàng của bạn.",
   "billing_invite_remove": "Xóa",
+  "billing_invite_until": "Mã của nhà sáng tạo giúp bạn được giảm {{percent}}% đến {{date}}. Sau đó bạn trả giá thông thường.",
   "billing_invite_ask": "Một nhà sáng tạo đã giới thiệu bạn? Thêm mã của họ",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "Sáng lập",

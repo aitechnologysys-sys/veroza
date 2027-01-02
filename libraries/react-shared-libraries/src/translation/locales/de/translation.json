@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "Der Code {{code}} ist in Ihrer Bestellung enthalten, und Sie erhalten den Gründungspreis.",
   "billing_invite_on_order": "Der Code {{code}} ist in Ihrer Bestellung enthalten.",
   "billing_invite_remove": "Entfernen",
+  "billing_invite_until": "Ihr Creator-Code gibt Ihnen bis {{date}} {{percent}}% Rabatt. Danach zahlen Sie den regulären Preis.",
   "billing_invite_ask": "Hat Sie ein Creator eingeladen? Code hinzufügen",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "Gründungspreis",

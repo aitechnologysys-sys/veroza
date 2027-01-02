@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "Код {{code}} добавлен к вашему заказу, и вы получаете цену основателя.",
   "billing_invite_on_order": "Код {{code}} добавлен к вашему заказу.",
   "billing_invite_remove": "Удалить",
+  "billing_invite_until": "Код автора даёт скидку {{percent}}% до {{date}}. Затем вы платите обычную цену.",
   "billing_invite_ask": "Вас пригласил автор? Добавьте его код",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "Основатель",

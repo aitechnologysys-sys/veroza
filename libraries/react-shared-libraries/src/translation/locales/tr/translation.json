@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "{{code}} kodu siparişinize eklendi ve kurucu üye fiyatından yararlanıyorsunuz.",
   "billing_invite_on_order": "{{code}} kodu siparişinize eklendi.",
   "billing_invite_remove": "Kaldır",
+  "billing_invite_until": "İçerik üretici kodunuz {{date}} tarihine kadar %{{percent}} indirim sağlar. Sonrasında normal fiyatı ödersiniz.",
   "billing_invite_ask": "Sizi bir içerik üretici mi davet etti? Kodunu ekleyin",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "Kurucu üye",

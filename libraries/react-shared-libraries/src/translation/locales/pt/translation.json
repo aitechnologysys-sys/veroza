@@ -1021,6 +1021,7 @@
   "billing_invite_founding": "O código {{code}} está no seu pedido e você recebe o preço de fundador.",
   "billing_invite_on_order": "O código {{code}} está no seu pedido.",
   "billing_invite_remove": "Remover",
+  "billing_invite_until": "Seu código do criador dá {{percent}}% de desconto até {{date}}. Depois disso, você paga o preço normal.",
   "billing_invite_ask": "Um criador indicou você? Adicione o código dele",
   "billing_founding_eyebrow": "Founding 100",
   "billing_founding_label": "Fundador",

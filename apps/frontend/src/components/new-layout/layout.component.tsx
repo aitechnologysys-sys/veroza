@@ -35,6 +35,7 @@ import { TopMenu } from '@gitroom/frontend/components/layout/top.menu';
 import NotificationComponent from '@gitroom/frontend/components/notifications/notification.component';
 import { OrganizationSelector } from '@gitroom/frontend/components/layout/organization.selector';
 import { PreConditionComponent } from '@gitroom/frontend/components/layout/pre-condition.component';
+import { SourceCodeComponent } from '@gitroom/frontend/components/layout/source.code.component';
 import { MoreMenu } from '@gitroom/frontend/components/new-layout/more.menu';
 import { HeaderTarget } from '@gitroom/frontend/components/new-layout/header.slot';
 import { NewPost } from '@gitroom/frontend/components/launches/new.post';
@@ -108,7 +109,12 @@ export const LayoutComponent = ({ children }: { children: ReactNode }) => {
                 </div>
               )}
               {user.tier === 'FREE' && isGeneral && billingEnabled ? (
-                <FirstBillingComponent />
+                <>
+                  <FirstBillingComponent />
+                  <div className="flex justify-center pt-[24px] text-[14px] text-textItemBlur">
+                    <SourceCodeComponent />
+                  </div>
+                </>
               ) : (
                 <>
                   <div className="[&>*]:mb-[8px]">

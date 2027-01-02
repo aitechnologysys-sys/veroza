@@ -5,7 +5,6 @@ import {
   NestMiddleware,
 } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
-import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { User } from '@prisma/client';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
@@ -13,6 +12,12 @@ import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.man
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
+import {
+  createLogin,
+  hasEnded,
+  readLogin,
+  setLogin,
+} from '@gitroom/backend/services/auth/session.token';
 import { isCrossSiteCookieRequest } from '@gitroom/backend/services/auth/csrf.origin.check';
 
 export const removeAuth = (res: Response) => {
@@ -56,14 +61,14 @@ export class AuthMiddleware implements NestMiddleware {
       // Verify the JWT signature only. Never trust authorization-relevant
       // claims (id, isSuperAdmin, activated) from the token body — always
       // re-resolve the user from the database using the id.
-      const payload = AuthService.verifyJWT(auth) as User | null;
+      const login = readLogin(auth);
       const orgHeader = req.cookies.showorg || req.headers.showorg;
 
-      if (!payload?.id || typeof payload.id !== 'string') {
+      if (!login) {
         throw new HttpForbiddenException();
       }
 
-      let user = (await this._userService.getUserById(payload.id)) as User | null;
+      let user = (await this._userService.getUserById(login.id)) as User | null;
 
       if (!user) {
         throw new HttpForbiddenException();
@@ -71,6 +76,16 @@ export class AuthMiddleware implements NestMiddleware {
 
       if (!user.activated) {
         throw new HttpForbiddenException();
+      }
+
+      // signed before "sign out everywhere" or a password reset
+      if (hasEnded(login, user.sessionsValidAfter)) {
+        throw new HttpForbiddenException();
+      }
+
+      // A login sent as a header comes from a caller that keeps no cookies.
+      if (login.renew && (!req.headers.auth || process.env.NOT_SECURED)) {
+        setLogin(res, createLogin(user));
       }
 
       const impersonate = req.cookies.impersonate || req.headers.impersonate;

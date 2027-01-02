@@ -154,7 +154,8 @@ export class PublicController {
         !pricing[load.billing] ||
         'timeLimit' in load || // team invite token
         'providerName' in load || // login token (full User row)
-        'expires' in load // password reset token
+        'expires' in load || // password reset token
+        'purpose' in load // login, activation or reset token
       ) {
         return { success: false };
       }

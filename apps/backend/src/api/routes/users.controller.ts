@@ -367,6 +367,21 @@ export class UsersController {
     return this.logout(response);
   }
 
+  @Post('/logout-everywhere')
+  async logoutEverywhere(
+    @GetUserFromRequest() user: User,
+    @Req() req: Request,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    if (req.cookies.impersonate || req.headers.impersonate) {
+      throw new HttpException('Not available while impersonating', 400);
+    }
+
+    await this._userService.endAllSessions(user.id);
+
+    return this.logout(response);
+  }
+
   @Post('/logout')
   logout(@Res({ passthrough: true }) response: Response) {
     response.header('logout', 'true');

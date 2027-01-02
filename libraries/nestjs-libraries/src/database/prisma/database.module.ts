@@ -3,6 +3,8 @@ import { PrismaRepository, PrismaService, PrismaTransaction } from './prisma.ser
 import { OrganizationRepository } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.repository';
 import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/organizations/organization.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
+import { TwoStepRepository } from '@gitroom/nestjs-libraries/database/prisma/two-step/two.step.repository';
+import { TwoStepService } from '@gitroom/nestjs-libraries/database/prisma/two-step/two.step.service';
 import { UsersRepository } from '@gitroom/nestjs-libraries/database/prisma/users/users.repository';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
 import { SubscriptionRepository } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.repository';
@@ -82,6 +84,8 @@ import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/foundin
     PrismaTransaction,
     UsersService,
     UsersRepository,
+    TwoStepRepository,
+    TwoStepService,
     OrganizationService,
     OrganizationRepository,
     SubscriptionService,

@@ -23,7 +23,8 @@ export class EnterpriseController {
       !payload || typeof payload !== 'object' ||
       'providerName' in payload || // login token (full User row)
       'orgId' in payload || // team invite token
-      'expires' in payload // password reset token
+      'expires' in payload || // password reset token
+      'purpose' in payload // login, activation or reset token
     ) {
       throw new Error('Invalid enterprise token');
     }

@@ -35,7 +35,7 @@ const build = (overrides: any = {}) => {
   };
   const service = new AuthService(users as any, organizations as any, { sendEmailSync: send } as any, {
     getProvider: () => ({ getToken: async () => 'token', getUser: async () => ({ id: 'google-1' }) }),
-  } as any);
+  } as any, { challengeFor: async (): Promise<string | null> => null } as any);
   const linkFrom = () => send.mock.calls[0][2].match(/auth\/[a-z]+\/([^"]+)"/)[1];
 
   return { service, organizations, users, send, linkFrom, user };

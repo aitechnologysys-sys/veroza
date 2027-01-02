@@ -16,6 +16,10 @@ import {
 import dayjs from 'dayjs';
 import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/forgot-return.password.dto';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
+import {
+  TwoStepError,
+  TwoStepService,
+} from '@gitroom/nestjs-libraries/database/prisma/two-step/two.step.service';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
 
 @Injectable()
@@ -24,7 +28,8 @@ export class AuthService {
     private _userService: UsersService,
     private _organizationService: OrganizationService,
     private _emailService: EmailService,
-    private _providerManager: AuthProviderManager
+    private _providerManager: AuthProviderManager,
+    private _twoStepService: TwoStepService
   ) {}
   async canRegister(provider: string) {
     if (
@@ -43,7 +48,11 @@ export class AuthService {
     ip: string,
     userAgent: string,
     addToOrg?: boolean | { orgId: string; role: 'USER' | 'ADMIN'; id: string }
-  ) {
+  ): Promise<{
+    jwt?: string;
+    addedOrg?: { organizationId: string } | boolean | null;
+    challenge?: string;
+  }> {
     if (provider === Provider.LOCAL) {
       if (process.env.DISALLOW_PLUS && body.email.includes('+')) {
         throw new Error('Email with plus sign is not allowed');
@@ -92,6 +101,11 @@ export class AuthService {
         throw new Error('Invalid user name or password');
       }
 
+      const challenge = await this._twoStepService.challengeFor(user.id);
+      if (challenge) {
+        return { challenge };
+      }
+
       // Existing user logging in with a valid team invite: join the inviting
       // org. Done BEFORE the activation gate on purpose, so a not-yet-activated
       // user still gets the membership recorded -- the same model as a brand-new
@@ -122,6 +136,32 @@ export class AuthService {
       ip,
       userAgent
     );
+
+    const addedOrg =
+      addToOrg && typeof addToOrg !== 'boolean'
+        ? await this._organizationService.addUserToOrg(
+            user.id,
+            addToOrg.id,
+            addToOrg.orgId,
+            addToOrg.role
+          )
+        : false;
+    return { addedOrg, jwt: createLogin(user) };
+  }
+
+  // The second half of a login, after routeAuth answered with a challenge.
+  async loginWithCode(
+    challenge: string,
+    code: string,
+    addToOrg?: boolean | { orgId: string; role: 'USER' | 'ADMIN'; id: string }
+  ) {
+    const userId = this._twoStepService.readChallenge(challenge);
+    const user = userId && (await this._userService.getUserById(userId));
+    if (!user || !user.activated || user.providerName !== Provider.LOCAL) {
+      throw new TwoStepError('two_step_expired');
+    }
+
+    await this._twoStepService.checkCode(user.id, code);
 
     const addedOrg =
       addToOrg && typeof addToOrg !== 'boolean'

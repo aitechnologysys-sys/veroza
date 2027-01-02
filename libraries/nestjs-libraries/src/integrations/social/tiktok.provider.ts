@@ -8,6 +8,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import dayjs from 'dayjs';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
+import { tiktokTokenExpiry } from '@gitroom/nestjs-libraries/integrations/social/tiktok.token.expiry';
 import {
   BadBody,
   Disconnect,
@@ -303,7 +304,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       refresh_token: refreshToken,
     };
 
-    const { access_token, refresh_token, ...all } = await (
+    const response = await (
       await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -313,30 +314,30 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       })
     ).json();
 
-    const {
-      data: {
-        user: { avatar_url, display_name, open_id, username },
-      },
-    } = await (
-      await fetch(
-        'https://open.tiktokapis.com/v2/user/info/?fields=open_id,avatar_url,display_name,union_id,username',
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${access_token}`,
-          },
-        }
-      )
-    ).json();
+    if (!response?.access_token) {
+      const asString = JSON.stringify(response);
+      throw new BadBody(
+        'tiktok',
+        asString,
+        Buffer.from('{}'),
+        this.handleErrors(asString)?.value ||
+          response?.error_description ||
+          'Could not refresh the TikTok access token'
+      );
+    }
 
+    const { access_token, refresh_token, expires_in, open_id } = response;
+
+    // No profile call here: TikTok has already invalidated the previous refresh
+    // token, so a failure after this point would lose the new one.
     return {
       refreshToken: refresh_token,
-      expiresIn: dayjs().add(23, 'hours').unix() - dayjs().unix(),
+      expiresIn: tiktokTokenExpiry(expires_in),
       accessToken: access_token,
-      id: open_id.replace(/-/g, ''),
-      name: display_name,
-      picture: avatar_url || '',
-      username: username,
+      id: open_id?.replace(/-/g, '') || '',
+      name: '',
+      picture: '',
+      username: '',
     };
   }
 
@@ -380,7 +381,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       }${process?.env?.FRONTEND_URL}/integrations/social/tiktok`,
     };
 
-    const { access_token, refresh_token, scope } = await (
+    const { access_token, refresh_token, expires_in, scope } = await (
       await fetch('https://open.tiktokapis.com/v2/oauth/token/', {
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -413,7 +414,7 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
       name: display_name,
       accessToken: access_token,
       refreshToken: refresh_token,
-      expiresIn: dayjs().add(23, 'hours').unix() - dayjs().unix(),
+      expiresIn: tiktokTokenExpiry(expires_in),
       picture: avatar_url,
       username: username,
     };

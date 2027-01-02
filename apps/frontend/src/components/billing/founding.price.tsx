@@ -53,10 +53,12 @@ export const FoundingPriceLine: FC<{
   percent: number;
   /** On the Ember gradient of the current plan card. */
   inverted?: boolean;
-}> = ({ regular, percent, inverted }) => {
+  /** Whose discount it is; the founding offer when left out. */
+  label?: string;
+}> = ({ regular, percent, inverted, label }) => {
   const t = useT();
   return (
-    <div className="flex items-center gap-[8px] font-mono text-[12px] tabular-nums">
+    <div className="flex min-w-0 items-center gap-[8px] whitespace-nowrap font-mono text-[12px] tabular-nums mobile:gap-[5px]">
       <span
         className={clsx(
           'line-through',
@@ -67,12 +69,14 @@ export const FoundingPriceLine: FC<{
       </span>
       <span
         className={clsx(
-          'uppercase tracking-[0.08em]',
+          'flex min-w-0 gap-[0.6em] uppercase tracking-[0.08em] mobile:tracking-normal',
           // full white: anything less is under 4.5:1 on solid Ember
           inverted ? 'text-white' : 'text-newTextColor/70'
         )}
       >
-        {t('billing_founding_label', 'Founding')}{' '}
+        <span className="truncate">
+          {label || t('billing_founding_label', 'Founding')}
+        </span>{' '}
         <span className={inverted ? 'text-white' : 'text-accentText'}>
           −{percent}%
         </span>

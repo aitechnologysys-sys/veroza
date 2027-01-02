@@ -67,6 +67,9 @@ import { AnalyticsCacheService } from '@gitroom/nestjs-libraries/redis/analytics
 import { BillingEventsService } from '@gitroom/nestjs-libraries/database/prisma/billing-events/billing.events.service';
 import { AdminStatsRepository } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.repository';
 import { AdminStatsService } from '@gitroom/nestjs-libraries/database/prisma/admin-stats/admin-stats.service';
+import { InfluencerService } from '@gitroom/nestjs-libraries/database/prisma/influencers/influencer.service';
+import { InfluencerRewardService } from '@gitroom/nestjs-libraries/services/influencer.reward.service';
+import { InfluencerRepository } from '@gitroom/nestjs-libraries/database/prisma/influencers/influencer.repository';
 import { FoundingSeatRepository } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.repository';
 import { FoundingSeatService } from '@gitroom/nestjs-libraries/database/prisma/founding-seats/founding.seat.service';
 import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/founding.offer.service';
@@ -149,6 +152,9 @@ import { FoundingOfferService } from '@gitroom/nestjs-libraries/services/foundin
     AnalyticsCacheService,
     BillingEventsService,
     FoundingSeatRepository,
+    InfluencerService,
+    InfluencerRepository,
+    InfluencerRewardService,
     FoundingSeatService,
     FoundingOfferService,
   ],

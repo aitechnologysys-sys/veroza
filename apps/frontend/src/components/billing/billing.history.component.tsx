@@ -16,6 +16,7 @@ interface Invoice {
   period: string | null;
   description: string | null;
   amount: number;
+  total?: number;
   currency: string;
   created: number;
   periodEnd: number;
@@ -110,7 +111,8 @@ export const BillingHistory: FC<{ modal?: boolean }> = ({ modal }) => {
   const rows = useMemo(
     () =>
       (data || [])
-        .filter((invoice) => invoice.amount >= MIN_AMOUNT)
+        // By the price before credit, so a bill paid by a free month still shows.
+        .filter((invoice) => (invoice.total ?? invoice.amount) >= MIN_AMOUNT)
         .map((invoice) => ({
           ...invoice,
           plan: invoice.tier

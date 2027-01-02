@@ -3,17 +3,17 @@
 import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 
 export const mockStripe = {
-  customers: { create: jest.fn(), update: jest.fn() },
+  customers: { create: jest.fn(), update: jest.fn(), listBalanceTransactions: jest.fn(), createBalanceTransaction: jest.fn() },
   products: { list: jest.fn(), create: jest.fn() },
   prices: { list: jest.fn(), create: jest.fn() },
   promotionCodes: { list: jest.fn() },
-  coupons: { list: jest.fn(), create: jest.fn() },
+  coupons: { list: jest.fn(), create: jest.fn(), retrieve: jest.fn() },
   checkout: { sessions: { create: jest.fn() } },
   subscriptions: { list: jest.fn(), retrieve: jest.fn(), update: jest.fn(), cancel: jest.fn() },
   invoices: { list: jest.fn(), createPreview: jest.fn(), retrieve: jest.fn(), pay: jest.fn() },
   paymentMethods: { retrieve: jest.fn(), list: jest.fn() },
   charges: { list: jest.fn() },
-  paymentIntents: { create: jest.fn(), cancel: jest.fn() },
+  paymentIntents: { create: jest.fn(), cancel: jest.fn(), retrieve: jest.fn() },
   billingPortal: {
     sessions: { create: jest.fn() },
     configurations: { list: jest.fn(), create: jest.fn(), update: jest.fn() },
@@ -55,6 +55,10 @@ export function makeStripeService() {
     isMember: jest.fn().mockResolvedValue(false),
     getCount: jest.fn(),
   };
+  const influencers = {
+    checkCode: jest.fn().mockResolvedValue({ problem: 'unknown' }),
+    startReferral: jest.fn(),
+  };
   const service = new StripeService(
     subscriptionService as any,
     organizationService as any,
@@ -62,9 +66,10 @@ export function makeStripeService() {
     {} as any,
     billingEvents as any,
     {} as any,
-    foundingSeats as any
+    foundingSeats as any,
+    influencers as any
   );
-  return { service, subscriptionService, billingEvents, foundingSeats };
+  return { service, subscriptionService, billingEvents, foundingSeats, influencers };
 }
 
 export function stubCatalog(billing: string, period: 'MONTHLY' | 'YEARLY') {

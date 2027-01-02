@@ -11,6 +11,7 @@ import clsx from 'clsx';
 import { VariableContextComponent } from '@gitroom/react/helpers/variable.context';
 import { Fragment } from 'react';
 import UtmSaver from '@gitroom/helpers/utils/utm.saver';
+import { InviteSaver } from '@gitroom/frontend/components/billing/invite.code';
 import { DubAnalytics } from '@gitroom/frontend/components/layout/dubAnalytics';
 import { FacebookComponent } from '@gitroom/frontend/components/layout/facebook.component';
 import { PlausibleComponent } from '@gitroom/frontend/components/layout/plausible.component';
@@ -157,6 +158,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             >
               <LayoutContext>
                 <UtmSaver />
+                <InviteSaver />
                 {children}
               </LayoutContext>
             </Plausible>

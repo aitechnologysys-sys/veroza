@@ -48,7 +48,8 @@ SELECT
   EXISTS (SELECT 1 FROM information_schema.columns
           WHERE table_name = 'User'
             AND column_name = 'sessionsValidAfter')                AS f11,
-  to_regclass('"UserTwoStep"') IS NOT NULL                         AS f12;
+  to_regclass('"UserTwoStep"') IS NOT NULL                         AS f12,
+  to_regclass('"InfluencerReward"') IS NOT NULL                    AS f13;
 SQL
 ```
 
@@ -66,7 +67,7 @@ docker exec postaryx-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_D
 Delete this dump once the deploy is confirmed, and in any case within 5 days (see
 step D6 in [../deployment-and-run-process.md](../deployment-and-run-process.md)).
 
-**4. Apply every file that showed `f`, one at a time, in order (1 → 9, then 11 and 12; file 10 comes in step 6)**
+**4. Apply every file that showed `f`, one at a time, in order (1 → 9, then 11, 12 and 13; file 10 comes in step 6)**
 
 ```bash
 docker exec -i postaryx-postgres sh -c \
@@ -76,7 +77,7 @@ docker exec -i postaryx-postgres sh -c \
 
 If a file fails, nothing from it is applied. **Stop here and don't deploy.**
 
-**5. Run step 2 again.** `f1` to `f9`, `f11` and `f12` must now be `t`.
+**5. Run step 2 again.** `f1` to `f9`, `f11`, `f12` and `f13` must now be `t`.
 
 **6. Deploy the new code**
 
@@ -138,6 +139,7 @@ pnpm dev
 | 10 | `2027-01-01-erase-disconnected-channel-credentials.sql` | Nothing. Erases the typed passwords, keys and cookies still stored for channels disconnected earlier (`fix/disconnect-and-source-link`, PR #59). **Apply after deploying that branch** |
 | 11 | `2026-12-29-user-sessions-valid-after.sql` | `User.sessionsValidAfter`, the moment before which logins are refused (`feat/sign-out-everywhere`). **Apply before deploying that branch**, and check that `OLD_LOGINS_END` in `session.token.ts` is at least 30 days away |
 | 12 | `2026-12-29-user-two-step.sql` | Two-step login: the `UserTwoStep` table (`feat/two-step-login`). **Apply before deploying that branch** |
+| 13 | `2026-12-28-influencers.sql` | Influencer codes: the `Influencer`, `InfluencerReferral` and `InfluencerReward` tables (`feat/influencer-coupons`). **Apply before deploying that branch** |
 
 Files 2–4 come with the upstream sync (`chore/upstream-sync-2026-11-07`). If step 2
 shows `f1` as `f` on production today, apply file 1 now; don't wait for the sync.
@@ -163,6 +165,7 @@ Add a row each time you apply a file to a database.
 | production | 10 | not yet | |
 | production | 11 | not yet | |
 | production | 12 | not yet | |
+| production | 13 | not yet | |
 
 ---
 

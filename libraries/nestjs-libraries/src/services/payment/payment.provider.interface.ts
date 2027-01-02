@@ -15,6 +15,8 @@ export interface PaymentInvoice {
   description: string | null;
   // minor units (cents)
   amount: number;
+  // before credit was taken off, when the provider knows it
+  total?: number;
   currency: string;
   // unix seconds
   created: number;
